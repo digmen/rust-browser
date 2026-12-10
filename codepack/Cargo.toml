@@ -1,0 +1,10 @@
+[package]
+name = "codepack"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+zstd = "0.13"
+
+[profile.release]
+lto = true
