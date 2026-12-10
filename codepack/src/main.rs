@@ -103,4 +103,36 @@ fn main() {
         assert!(ok, "невызванная функция восстановилась с ошибкой");
         println!("{:>6} K | {:>6.1} MB | {:>6.1} MB | {:>5.1} MB | {:>9.2} мс", group / 1024, mb(hot), mb(packed), mb(hot + packed), worst as f64 / 1e6);
     }
+
+    // Режим 3: каждый невызванный участок сжат ОТДЕЛЬНО, без соседей.
+    // Без словаря и с общим словарём, который лежит открытым и общий на все вкладки.
+    let mut pieces: Vec<&[u8]> = vec![]; let mut hot = 0usize;
+    for (src, mark) in &code {
+        let mut s = 0;
+        for i in 1..=src.len() {
+            if i == src.len() || mark[i] != mark[s] {
+                if mark[s] == 1 || i - s < 64 { hot += i - s } else { pieces.push(&src[s..i]) }
+                s = i;
+            }
+        }
+    }
+    let cold: usize = pieces.iter().map(|p| p.len()).sum();
+    let biggest = pieces.iter().map(|p| p.len()).max().unwrap();
+    println!("\nКаждый невызванный участок сжат отдельно ({} участков, средний {:.1} KB, самый большой {:.0} KB)",
+        pieces.len(), cold as f64 / pieces.len() as f64 / 1024.0, biggest as f64 / 1024.0);
+    println!("{:>12} | {:>9} | {:>9} | {:>8} | {:>8} | {:>14}", "словарь", "открыто", "сжато", "словарь", "ИТОГО", "вызов: средн/макс");
+    for dict_kb in [0usize, 64, 112, 256, 1024] {
+        let dict = if dict_kb == 0 { vec![] } else { zstd::dict::from_samples(&pieces, dict_kb * 1024).unwrap() };
+        let mut c = zstd::bulk::Compressor::with_dictionary(19, &dict).unwrap();
+        let mut d = zstd::bulk::Decompressor::with_dictionary(&dict).unwrap();
+        let (mut packed, mut sum, mut worst, mut ok) = (0usize, 0u128, 0u128, true);
+        for p in &pieces {
+            let z = c.compress(p).unwrap(); packed += z.len();
+            let t = Instant::now(); let raw = d.decompress(&z, p.len()).unwrap(); let ns = t.elapsed().as_nanos();
+            sum += ns; worst = worst.max(ns); ok &= raw.as_slice() == *p;
+        }
+        assert!(ok, "участок восстановился с ошибкой");
+        println!("{:>9} KB | {:>6.1} MB | {:>6.1} MB | {:>5.2} MB | {:>5.1} MB | {:>6.3} / {:.2} мс", dict_kb, mb(hot), mb(packed), mb(dict.len()),
+            mb(hot + packed + dict.len()), sum as f64 / pieces.len() as f64 / 1e6, worst as f64 / 1e6);
+    }
 }
