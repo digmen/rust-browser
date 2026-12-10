@@ -1,0 +1,13 @@
+[package]
+name = "jspack"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+oxc = { version = "0.162.0", features = ["serialize"] }
+rustc-hash = "2.1.4"
+serde = "1.0.230"
+serde_json = { version = "1.0.157", features = ["unbounded_depth"] }
+
+[profile.release]
+lto = true
