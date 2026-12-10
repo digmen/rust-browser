@@ -9,6 +9,8 @@ use serde_json::Value;
 use std::cell::{RefCell, UnsafeCell};
 use std::rc::Rc;
 use std::time::Instant;
+#[path = "../jsre.rs"] mod jsre;
+#[global_allocator] static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 // ---------- разбор (как в jsrun) ----------
 fn fix_surrogates(j: String) -> String {
@@ -57,7 +59,7 @@ fn unescape(s: &str) -> String {
 enum Op {
     Undef, Null, True, False, Int, Const, Load, Store, Tee, LoadUp, StoreUp, TeeUp, Bin, Un, ToNum, Inc, Dec,
     Jmp, JF, JT, JFK, JTK, JNK, GetProp, SetProp, GetElem, SetElem, UpdProp, UpdElem, Dup, Dup2, Pop,
-    MethodGet, MethodGetE, Call, CallM, New, Ret, RetU, Closure, MkArr, NewObj, InitProp, InitElem, This, Unsup,
+    MethodGet, MethodGetE, Regex, Call, CallM, New, Ret, RetU, Closure, MkArr, NewObj, InitProp, InitElem, This, Unsup,
     OptJ, DefJ, IterKeys, IterVals, IterNext, TryPush, TryPop, Throw, DelProp, DelElem,
     // склеенные пары
     LL, LBin, IBin, BinJF, IncL, DecL, LBinJF, IBinJF, SetElemP, SetPropP, LLGetElem, LGetProp, LLSetElemP,
@@ -115,7 +117,7 @@ const NOC: u32 = u32::MAX;
 #[derive(Default)]
 struct Comp { strs: Vec<String>, str_id: FxHashMap<String, u32>, consts: Vec<K>, const_id: FxHashMap<String, u32>,
     fns: Vec<FnOut>, fs: Vec<FnC>, bad: FxHashMap<String, usize>, bad_nodes: usize, last_top: Vec<(u32, u32)>,
-    unsup: FxHashMap<String, usize>, unsup_nodes: usize, chain: Vec<u32>, tmp: u32 }
+    unsup: FxHashMap<String, usize>, unsup_nodes: usize, chain: Vec<u32>, tmp: u32, regexes: Vec<String> }
 
 fn ty(v: &Value) -> &str { v.get("type").and_then(|t| t.as_str()).unwrap_or("") }
 fn is_fn(t: &str) -> bool { matches!(t, "FunctionExpression" | "FunctionDeclaration" | "ArrowFunctionExpression") }
@@ -381,7 +383,7 @@ impl Comp {
         match ty(e) {
             "Identifier" => { let n = e["name"].as_str().unwrap(); if n == "undefined" { self.e(Op::Undef, 0) } else { self.load(n) } }
             "Literal" => {
-                if e.get("regex").map_or(false, |r| !r.is_null()) { let k = self.konst(K::S(e["raw"].as_str().unwrap_or("").to_string())); self.e(Op::Const, k); self.unsup("regex"); return; }
+                if e.get("regex").map_or(false, |r| !r.is_null()) { self.regexes.push(e["raw"].as_str().unwrap_or("").to_string()); let k = self.konst(K::S(e["raw"].as_str().unwrap_or("").to_string())); self.e(Op::Regex, k); return; }
                 if e.get("bigint").map_or(false, |r| !r.is_null()) { self.e(Op::Undef, 0); self.unsup("bigint"); return; }
                 match &e["value"] {
                     Value::Null => self.e(Op::Null, 0), Value::Bool(b) => self.e(if *b { Op::True } else { Op::False }, 0),
@@ -573,13 +575,18 @@ impl Code {
 
 // ---------- значения ----------
 #[derive(Clone)]
-enum V { U, N, B(bool), F(f64), S(Rc<str>), A(Rc<RefCell<Vec<V>>>), O(Rc<RefCell<Vec<(u32, V)>>>), C(Rc<Clo>), Nat(Nat), It(Rc<RefCell<(Vec<V>, usize)>>) }
+enum V { U, N, B(bool), F(f64), S(Rc<str>), A(Rc<RefCell<Vec<V>>>), O(Rc<RefCell<Vec<(u32, V)>>>), C(Rc<Clo>), Nat(Nat), It(Rc<RefCell<(Vec<V>, usize)>>), Re(Rc<ReObj>) }
 #[derive(Clone, Copy, PartialEq)]
-enum Nat { Log, Floor, Sqrt, Abs, Max, Min, ArrayCtor, Push, Pop, CharCodeAt, Join }
+enum Nat { Log, Floor, Sqrt, Abs, Max, Min, ArrayCtor, Push, Pop, CharCodeAt, Join,
+    ReTest, ReExec, Match, MatchAll, Replace, ReplaceAll, Split, Search, RegExpCtor,
+    IndexOf, Slice, Substring, ToLower, ToUpper, Trim, CharAt, StartsWith, EndsWith, Includes, StringCtor }
+// выражение: исходник хранится всегда, разобранный вид строится при первом использовании и общий у всех копий одного литерала
+type ReCell = Rc<std::cell::OnceCell<Result<jsre::Regex, String>>>;
+struct ReObj { pat: Rc<str>, flags: Rc<str>, comp: ReCell, last: std::cell::Cell<usize> }
 struct Clo { fid: u32, env: Rc<Frame> }
 struct Frame { s: UnsafeCell<Vec<V>>, up: Option<Rc<Frame>>, this: V }
 
-#[inline(always)] fn heap(v: &V) -> bool { matches!(v, V::S(_) | V::A(_) | V::O(_) | V::C(_) | V::It(_)) }
+#[inline(always)] fn heap(v: &V) -> bool { matches!(v, V::S(_) | V::A(_) | V::O(_) | V::C(_) | V::It(_) | V::Re(_)) }
 #[inline(always)] fn drop_v(v: V) { if heap(&v) { drop(v) } else { std::mem::forget(v) } }
 #[inline(always)] fn set_v(x: &mut V, r: V) { if heap(x) { *x = r } else { unsafe { std::ptr::write(x, r) } } }
 fn truthy(v: &V) -> bool { match v { V::U | V::N => false, V::B(b) => *b, V::F(f) => *f != 0.0 && !f.is_nan(), V::S(s) => !s.is_empty(), _ => true } }
@@ -600,7 +607,7 @@ fn to_s(v: &V) -> Rc<str> {
         V::S(s) => s.clone(), V::F(f) => num_str(*f).into(), V::U => "undefined".into(), V::N => "null".into(),
         V::B(b) => (if *b { "true" } else { "false" }).into(),
         V::A(a) => a.borrow().iter().map(|x| match x { V::U | V::N => "".to_string(), x => to_s(x).to_string() }).collect::<Vec<_>>().join(",").into(),
-        V::O(_) => "[object Object]".into(), _ => "function".into(),
+        V::O(_) => "[object Object]".into(), V::Re(r) => format!("/{}/{}", r.pat, r.flags).into(), _ => "function".into(),
     }
 }
 fn to_n(v: &V) -> f64 {
@@ -611,7 +618,7 @@ fn seq_eq(a: &V, b: &V) -> bool {
     match (a, b) {
         (V::U, V::U) | (V::N, V::N) => true, (V::B(x), V::B(y)) => x == y, (V::F(x), V::F(y)) => x == y,
         (V::S(x), V::S(y)) => x == y, (V::A(x), V::A(y)) => Rc::ptr_eq(x, y), (V::O(x), V::O(y)) => Rc::ptr_eq(x, y),
-        (V::C(x), V::C(y)) => Rc::ptr_eq(x, y), (V::Nat(x), V::Nat(y)) => x == y, _ => false,
+        (V::C(x), V::C(y)) => Rc::ptr_eq(x, y), (V::Re(x), V::Re(y)) => Rc::ptr_eq(x, y), (V::Nat(x), V::Nat(y)) => x == y, _ => false,
     }
 }
 #[inline(always)]
@@ -652,7 +659,7 @@ struct FnRt { start: u32, nslots: u32, nparams: u32, labels: Vec<u32>, leaf: boo
 struct VM<'a> {
     code: &'a Code, ins: &'a [Ins], fns: &'a [FnRt], consts: Vec<V>,
     keys: Vec<Rc<str>>, key_id: FxHashMap<Rc<str>, u32>, k_length: u32,
-    st: Vec<V>, out: String, steps: u64, exc: Option<V>, pool: Vec<Vec<V>>,
+    st: Vec<V>, out: String, steps: u64, exc: Option<V>, pool: Vec<Vec<V>>, re_lit: Vec<Option<ReCell>>,
 }
 
 impl<'a> VM<'a> {
@@ -668,7 +675,17 @@ impl<'a> VM<'a> {
             V::O(m) => m.borrow().iter().find(|(x, _)| *x == k).map_or(V::U, |(_, v)| v.clone()),
             V::A(a) if k == self.k_length => V::F(a.borrow().len() as f64),
             V::S(s) if k == self.k_length => V::F(s.encode_utf16().count() as f64),
-            V::A(_) | V::S(_) => match &*self.keys[k as usize] { "push" => V::Nat(Nat::Push), "pop" => V::Nat(Nat::Pop), "charCodeAt" => V::Nat(Nat::CharCodeAt), "join" => V::Nat(Nat::Join), _ => V::U },
+            V::A(_) => match &*self.keys[k as usize] { "push" => V::Nat(Nat::Push), "pop" => V::Nat(Nat::Pop), "join" => V::Nat(Nat::Join), "slice" => V::Nat(Nat::Slice), "indexOf" => V::Nat(Nat::IndexOf), "includes" => V::Nat(Nat::Includes), _ => V::U },
+            V::S(_) => V::Nat(match &*self.keys[k as usize] {
+                "charCodeAt" => Nat::CharCodeAt, "match" => Nat::Match, "matchAll" => Nat::MatchAll, "replace" => Nat::Replace, "replaceAll" => Nat::ReplaceAll,
+                "split" => Nat::Split, "search" => Nat::Search, "indexOf" => Nat::IndexOf, "slice" => Nat::Slice, "substring" => Nat::Substring,
+                "toLowerCase" => Nat::ToLower, "toUpperCase" => Nat::ToUpper, "trim" => Nat::Trim, "charAt" => Nat::CharAt,
+                "startsWith" => Nat::StartsWith, "endsWith" => Nat::EndsWith, "includes" => Nat::Includes, _ => return V::U }),
+            V::Re(r) => match &*self.keys[k as usize] {
+                "test" => V::Nat(Nat::ReTest), "exec" => V::Nat(Nat::ReExec), "lastIndex" => V::F(r.last.get() as f64),
+                "source" => V::S(r.pat.clone()), "flags" => V::S(r.flags.clone()), "global" => V::B(r.flags.contains('g')),
+                "ignoreCase" => V::B(r.flags.contains('i')), "multiline" => V::B(r.flags.contains('m')), "sticky" => V::B(r.flags.contains('y')), "unicode" => V::B(r.flags.contains('u')),
+                _ => V::U },
             V::U | V::N => panic!("чтение свойства {} у undefined/null", self.keys[k as usize]),
             _ => V::U,
         }
@@ -677,6 +694,7 @@ impl<'a> VM<'a> {
         match o {
             V::O(m) => { let mut m = m.borrow_mut(); if let Some(x) = m.iter_mut().find(|(x, _)| *x == k) { x.1 = v; } else { m.push((k, v)); } }
             V::A(a) if k == self.k_length => { a.borrow_mut().resize(to_n(&v) as usize, V::U); }
+            V::Re(r) if &*self.keys[k as usize] == "lastIndex" => r.last.set(to_n(&v).max(0.0) as usize),
             _ => panic!("запись свойства в такое значение не поддержана"),
         }
     }
@@ -714,6 +732,8 @@ impl<'a> VM<'a> {
     }
     fn native(&mut self, n: Nat, this: V, args: &[V]) -> V {
         let a0 = || args.first().map_or(f64::NAN, to_n);
+        if matches!(n, Nat::ReTest | Nat::ReExec | Nat::Match | Nat::MatchAll | Nat::Replace | Nat::ReplaceAll | Nat::Split | Nat::Search | Nat::RegExpCtor) { return self.re_native(n, this, args); }
+        if matches!(n, Nat::IndexOf | Nat::Slice | Nat::Substring | Nat::ToLower | Nat::ToUpper | Nat::Trim | Nat::CharAt | Nat::StartsWith | Nat::EndsWith | Nat::Includes) { return str_native(n, this, args); }
         match n {
             Nat::Log => { let s: Vec<String> = args.iter().map(|a| to_s(a).to_string()).collect(); self.out.push_str(&s.join(" ")); self.out.push('\n'); V::U }
             Nat::Floor => V::F(a0().floor()), Nat::Sqrt => V::F(a0().sqrt()), Nat::Abs => V::F(a0().abs()),
@@ -724,6 +744,8 @@ impl<'a> VM<'a> {
             Nat::Pop => match this { V::A(a) => a.borrow_mut().pop().unwrap_or(V::U), _ => panic!("pop") },
             Nat::Join => match this { V::A(a) => { let sep = args.first().map_or(",".into(), to_s); V::S(a.borrow().iter().map(|x| match x { V::U | V::N => "".to_string(), x => to_s(x).to_string() }).collect::<Vec<_>>().join(&sep).into()) } _ => panic!("join") },
             Nat::CharCodeAt => match this { V::S(s) => { let i = args.first().map_or(0.0, to_n) as usize; s.encode_utf16().nth(i).map_or(V::F(f64::NAN), |u| V::F(u as f64)) } _ => panic!("charCodeAt") },
+            Nat::StringCtor => V::S(args.first().map_or("".into(), to_s)),
+            _ => unreachable!(),
         }
     }
     fn invoke(&mut self, f: V, this: V, n: usize) -> V {
@@ -862,12 +884,18 @@ impl<'a> VM<'a> {
                     let n = a as usize; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
                     let this = V::O(Rc::new(RefCell::new(Vec::new())));
                     sync!(); let r = self.invoke(fv, this.clone(), n); top = fp; check!();
-                    push!(if matches!(r, V::O(_) | V::A(_) | V::C(_)) { r } else { this })
+                    push!(if matches!(r, V::O(_) | V::A(_) | V::C(_) | V::Re(_)) { r } else { this })
                 }
                 Op::Ret => { let v = pop!(); sync!(); return v }
                 Op::RetU => { sync!(); return V::U }
                 Op::Closure => push!(V::C(Rc::new(Clo { fid: a, env: unsafe { me.unwrap_unchecked() }.clone() }))),
                 Op::MkArr => { sync!(); let n = self.st.len() - a as usize; let xs: Vec<V> = self.st.drain(n..).collect(); reload!(); push!(V::A(Rc::new(RefCell::new(xs)))) }
+                Op::Regex => {
+                    let cell = self.re_lit[a as usize].get_or_insert_with(|| Rc::new(std::cell::OnceCell::new())).clone();
+                    let V::S(raw) = &self.consts[a as usize] else { unreachable!() };
+                    let li = raw.rfind('/').unwrap();
+                    push!(V::Re(Rc::new(ReObj { pat: raw[1..li].into(), flags: raw[li + 1..].into(), comp: cell, last: std::cell::Cell::new(0) })))
+                }
                 Op::NewObj => push!(V::O(Rc::new(RefCell::new(Vec::with_capacity(4))))),
                 Op::InitProp => { let v = pop!(); let o = last!().clone(); self.set_prop(&o, a, v) }
                 Op::InitElem => { let v = pop!(); let k = pop!(); let o = last!().clone(); self.set_elem(&o, &k, v) }
@@ -911,6 +939,243 @@ impl<'a> VM<'a> {
     }
 }
 
+// ---------- строки и регулярные выражения ----------
+fn u16s(v: &V) -> Vec<u16> { match v { V::S(s) => s.encode_utf16().collect(), v => to_s(v).encode_utf16().collect() } }
+fn mkstr(u: &[u16]) -> V { V::S(String::from_utf16_lossy(u).into()) }
+fn arr(xs: Vec<V>) -> V { V::A(Rc::new(RefCell::new(xs))) }
+fn find16(h: &[u16], n: &[u16], from: usize) -> Option<usize> {
+    if n.is_empty() { return if from <= h.len() { Some(from) } else { None }; }
+    if n.len() > h.len() { return None; }
+    (from..=h.len() - n.len()).find(|&i| &h[i..i + n.len()] == n)
+}
+// индекс JS: отрицательный считается от конца
+fn rel(x: Option<&V>, len: usize, def: usize) -> usize {
+    match x { None | Some(V::U) => def, Some(v) => { let f = to_n(v); let f = if f.is_nan() { 0.0 } else { f.trunc() };
+        if f < 0.0 { (len as f64 + f).max(0.0) as usize } else { (f as usize).min(len) } } }
+}
+fn str_native(n: Nat, this: V, args: &[V]) -> V {
+    let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
+    if let V::A(xs) = &this {
+        let xs = xs.borrow();
+        return match n {
+            Nat::Slice => { let (b, e) = (rel(args.first(), xs.len(), 0), rel(args.get(1), xs.len(), xs.len())); arr(if b < e { xs[b..e].to_vec() } else { vec![] }) }
+            Nat::IndexOf => V::F(xs.iter().position(|x| seq_eq(x, &a(0))).map_or(-1.0, |i| i as f64)),
+            Nat::Includes => V::B(xs.iter().any(|x| seq_eq(x, &a(0)) || (matches!((x, a(0)), (V::F(p), V::F(q)) if p.is_nan() && q.is_nan())))),
+            _ => panic!("метод массива не поддержан"),
+        };
+    }
+    let s = u16s(&this);
+    match n {
+        Nat::IndexOf => { let from = rel(args.get(1), s.len(), 0); V::F(find16(&s, &u16s(&a(0)), from).map_or(-1.0, |i| i as f64)) }
+        Nat::Includes => V::B(find16(&s, &u16s(&a(0)), rel(args.get(1), s.len(), 0)).is_some()),
+        Nat::Slice => { let (b, e) = (rel(args.first(), s.len(), 0), rel(args.get(1), s.len(), s.len())); if b < e { mkstr(&s[b..e]) } else { V::S("".into()) } }
+        Nat::Substring => {
+            let c = |x: Option<&V>, d: usize| match x { None | Some(V::U) => d, Some(v) => { let f = to_n(v); if f.is_nan() || f < 0.0 { 0 } else { (f as usize).min(s.len()) } } };
+            let (x, y) = (c(args.first(), 0), c(args.get(1), s.len())); mkstr(&s[x.min(y)..x.max(y)])
+        }
+        Nat::ToLower => match &this { V::S(t) => V::S(t.to_lowercase().into()), _ => V::U },
+        Nat::ToUpper => match &this { V::S(t) => V::S(t.to_uppercase().into()), _ => V::U },
+        Nat::Trim => match &this { V::S(t) => V::S(t.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}').into()), _ => V::U },
+        Nat::CharAt => { let i = args.first().map_or(0.0, to_n); if i >= 0.0 && (i as usize) < s.len() { mkstr(&s[i as usize..i as usize + 1]) } else { V::S("".into()) } }
+        Nat::StartsWith => { let p = u16s(&a(0)); let at = rel(args.get(1), s.len(), 0); V::B(s[at..].starts_with(&p)) }
+        Nat::EndsWith => { let p = u16s(&a(0)); let e = rel(args.get(1), s.len(), s.len()); V::B(s[..e].ends_with(&p)) }
+        _ => unreachable!(),
+    }
+}
+type Caps = Vec<Option<(usize, usize)>>;
+// строка для поиска: ASCII ищется прямо по байтам (индексы те же, что в UTF-16), остальное — в UTF-16
+enum Txt { A(Rc<str>), W(Vec<u16>) }
+impl Txt {
+    fn of(v: &V) -> Txt { let s = match v { V::S(s) => s.clone(), v => to_s(v) }; if s.is_ascii() { Txt::A(s) } else { Txt::W(s.encode_utf16().collect()) } }
+    fn len(&self) -> usize { match self { Txt::A(s) => s.len(), Txt::W(w) => w.len() } }
+    fn unit(&self, i: usize) -> u16 { match self { Txt::A(s) => s.as_bytes()[i] as u16, Txt::W(w) => w[i] } }
+    fn sub(&self, a: usize, b: usize) -> V {
+        match self { Txt::A(s) => if a == 0 && b == s.len() { V::S(s.clone()) } else { V::S(s[a..b].into()) }, Txt::W(w) => mkstr(&w[a..b]) }
+    }
+    fn push(&self, a: usize, b: usize, out: &mut String) { if a < b { match self { Txt::A(s) => out.push_str(&s[a..b]), Txt::W(w) => out.push_str(&String::from_utf16_lossy(&w[a..b])) } } }
+    fn exec(&self, re: &jsre::Regex, at: usize) -> Option<Caps> { match self { Txt::A(s) => re.exec(s.as_bytes(), at), Txt::W(w) => re.exec(&w[..], at) } }
+    fn find(&self, n: &Txt, from: usize) -> Option<usize> {
+        match (self, n) {
+            (Txt::A(h), Txt::A(n)) => { if from > h.len() { return None; } if n.is_empty() { return Some(from); } h[from..].find(&**n).map(|i| i + from) }
+            _ => { let h: Vec<u16> = (0..self.len()).map(|i| self.unit(i)).collect(); let n: Vec<u16> = (0..n.len()).map(|i| n.unit(i)).collect(); find16(&h, &n, from) }
+        }
+    }
+    fn whole(&self) -> V { self.sub(0, self.len()) }
+}
+impl<'a> VM<'a> {
+    fn compiled<'r>(&mut self, r: &'r ReObj) -> Option<&'r jsre::Regex> {
+        match r.comp.get_or_init(|| jsre::Regex::new(&r.pat, &r.flags)) {
+            Ok(x) => Some(x),
+            Err(e) => { self.exc = Some(V::S(format!("SyntaxError: Invalid regular expression: /{}/: {}", r.pat, e).into())); None }
+        }
+    }
+    fn new_re(&mut self, pat: Rc<str>, flags: Rc<str>) -> Rc<ReObj> { Rc::new(ReObj { pat, flags, comp: Rc::new(std::cell::OnceCell::new()), last: std::cell::Cell::new(0) }) }
+    // exec с учётом lastIndex (для g и y)
+    fn re_exec(&mut self, r: &ReObj, s: &Txt) -> Option<Caps> {
+        let re = self.compiled(r)?;
+        let gy = re.global || re.sticky;
+        let st = if gy { r.last.get() } else { 0 };
+        if st > s.len() { r.last.set(0); return None; }
+        let m = s.exec(re, st);
+        if gy { r.last.set(m.as_ref().map_or(0, |m| m[0].unwrap().1)); }
+        m
+    }
+    fn match_val(&mut self, s: &Txt, m: &Caps) -> V { arr(m.iter().map(|x| x.map_or(V::U, |(a, b)| s.sub(a, b))).collect()) }
+    // все совпадения (для g): пустое совпадение сдвигает поиск на один знак
+    fn all_matches(&mut self, r: &ReObj, s: &Txt) -> Option<Vec<Caps>> {
+        let re = self.compiled(r)?; let mut out = Vec::new(); let mut at = 0;
+        while at <= s.len() {
+            let Some(m) = s.exec(re, at) else { break };
+            let (a, b) = m[0].unwrap();
+            at = if a == b { b + if re.unicode && b + 1 < s.len() && (0xd800..0xdc00).contains(&s.unit(b)) { 2 } else { 1 } } else { b };
+            out.push(m);
+            if re.sticky && at != b { break; }
+        }
+        r.last.set(0);
+        Some(out)
+    }
+    fn to_re(&mut self, v: &V) -> Rc<ReObj> {
+        match v { V::Re(r) => r.clone(), V::U => self.new_re("(?:)".into(), "".into()), v => { let p = to_s(v); self.new_re(p, "".into()) } }
+    }
+    // подстановка в строку замены: $$ $& $` $' $1..$99 $<имя>
+    fn expand(&self, rep: &Txt, s: &Txt, m: &Caps, names: &[(String, usize)], out: &mut String) {
+        let (ms, me) = m[0].unwrap(); let d = |c: u16| (c as u32).wrapping_sub(48) < 10;
+        let (mut i, mut lit) = (0, 0);
+        while i < rep.len() {
+            if rep.unit(i) != 36 || i + 1 >= rep.len() { i += 1; continue; }
+            let n = rep.unit(i + 1);
+            let piece: Option<(Option<(usize, usize)>, usize)> = match n {
+                36 => { rep.push(lit, i + 1, out); i += 2; lit = i; continue; }
+                38 => Some((Some((ms, me)), 2)),
+                96 => Some((Some((0, ms)), 2)),
+                39 => Some((Some((me, s.len())), 2)),
+                60 if !names.is_empty() => (i + 2..rep.len()).find(|&p| rep.unit(p) == 62).map(|p| {
+                    let nm: String = String::from_utf16_lossy(&(i + 2..p).map(|t| rep.unit(t)).collect::<Vec<_>>());
+                    (names.iter().find(|x| x.0 == nm).and_then(|&(_, g)| m[g]), p + 1 - i)
+                }),
+                _ if d(n) => {
+                    let one = (n - 48) as usize;
+                    let two = if i + 2 < rep.len() && d(rep.unit(i + 2)) { Some(one * 10 + (rep.unit(i + 2) - 48) as usize) } else { None };
+                    let (g, len) = match two { Some(t) if t >= 1 && t < m.len() => (t, 3), _ => (one, 2) };
+                    if g >= 1 && g < m.len() { Some((m[g], len)) } else { None }
+                }
+                _ => None,
+            };
+            match piece {
+                Some((r, len)) => { rep.push(lit, i, out); if let Some((a, b)) = r { s.push(a, b, out); } i += len; lit = i; }
+                None => i += 1,
+            }
+        }
+        rep.push(lit, rep.len(), out);
+    }
+    fn call_fn(&mut self, f: &V, args: Vec<V>) -> Option<V> {
+        let n = args.len(); self.st.extend(args);
+        let r = self.invoke(f.clone(), V::U, n);
+        if self.exc.is_some() { None } else { Some(r) }
+    }
+    fn replace_with(&mut self, s: &Txt, ms: Vec<Caps>, rep: &V, names: &[(String, usize)]) -> V {
+        if ms.is_empty() { return s.whole(); }
+        let mut out = String::with_capacity(s.len()); let mut last = 0;
+        let rs = if matches!(rep, V::C(_) | V::Nat(_)) { None } else { Some(Txt::of(rep)) };
+        for m in &ms {
+            let (a, b) = m[0].unwrap();
+            s.push(last, a, &mut out);
+            match &rs {
+                Some(r) => self.expand(r, s, m, names, &mut out),
+                None => {
+                    let mut xs: Vec<V> = m.iter().map(|x| x.map_or(V::U, |(a, b)| s.sub(a, b))).collect();
+                    xs.push(V::F(a as f64)); xs.push(s.whole());
+                    if !names.is_empty() {
+                        let o: Vec<(u32, V)> = names.iter().map(|(nm, g)| (self.key(nm.as_str().into()), m[*g].map_or(V::U, |(a, b)| s.sub(a, b)))).collect();
+                        xs.push(V::O(Rc::new(RefCell::new(o))));
+                    }
+                    let Some(r) = self.call_fn(rep, xs) else { return V::U };
+                    push_s(&mut out, &r);
+                }
+            }
+            last = b;
+        }
+        s.push(last, s.len(), &mut out);
+        V::S(out.into())
+    }
+    fn re_native(&mut self, n: Nat, this: V, args: &[V]) -> V {
+        let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
+        match n {
+            Nat::RegExpCtor => {
+                let (p, f) = match (a(0), a(1)) { (V::Re(r), V::U) => (r.pat.clone(), r.flags.clone()), (V::Re(r), f) => (r.pat.clone(), to_s(&f)), (V::U, f) => ("(?:)".into(), if matches!(f, V::U) { "".into() } else { to_s(&f) }), (p, V::U) => (to_s(&p), "".into()), (p, f) => (to_s(&p), to_s(&f)) };
+                let r = self.new_re(p, f); if self.compiled(&r).is_none() { return V::U; } V::Re(r)
+            }
+            Nat::ReTest | Nat::ReExec => {
+                let V::Re(r) = &this else { panic!("test/exec не у выражения") };
+                let s = Txt::of(&a(0));
+                match self.re_exec(r, &s) { Some(m) => if n == Nat::ReTest { V::B(true) } else { self.match_val(&s, &m) }, None => if n == Nat::ReTest { V::B(false) } else { V::N } }
+            }
+            Nat::Match | Nat::MatchAll | Nat::Search => {
+                let s = Txt::of(&this); let r = self.to_re(&a(0));
+                let Some(re) = self.compiled(&r) else { return V::U }; let (g, sticky) = (re.global, re.sticky);
+                if n == Nat::Search { let m = if sticky { None } else { s.exec(self.compiled(&r).unwrap(), 0) }; return V::F(m.map_or(-1.0, |m| m[0].unwrap().0 as f64)); }
+                if n == Nat::MatchAll {
+                    if !g { self.exc = Some(V::S("TypeError: matchAll requires a global RegExp".into())); return V::U; }
+                    let Some(ms) = self.all_matches(&r, &s) else { return V::U };
+                    return arr(ms.iter().map(|m| self.match_val(&s, m)).collect());
+                }
+                if !g { r.last.set(0); return match self.re_exec(&r, &s) { Some(m) => self.match_val(&s, &m), None => V::N }; }
+                let Some(ms) = self.all_matches(&r, &s) else { return V::U };
+                if ms.is_empty() { V::N } else { arr(ms.iter().map(|m| { let (x, y) = m[0].unwrap(); s.sub(x, y) }).collect()) }
+            }
+            Nat::Replace | Nat::ReplaceAll => {
+                let s = Txt::of(&this);
+                match a(0) {
+                    V::Re(r) => {
+                        let Some(re) = self.compiled(&r) else { return V::U }; let g = re.global; let names = re.names.clone();
+                        if n == Nat::ReplaceAll && !g { self.exc = Some(V::S("TypeError: replaceAll must be called with a global RegExp".into())); return V::U; }
+                        let ms = if g { let Some(ms) = self.all_matches(&r, &s) else { return V::U }; ms } else { self.re_exec(&r, &s).into_iter().collect() };
+                        self.replace_with(&s, ms, &a(1), &names)
+                    }
+                    p => {
+                        let p = Txt::of(&p); let mut ms = Vec::new(); let mut at = 0;
+                        while let Some(i) = s.find(&p, at) { ms.push(vec![Some((i, i + p.len()))]); if n == Nat::Replace { break; } at = i + p.len().max(1); if at > s.len() { break; } }
+                        self.replace_with(&s, ms, &a(1), &[])
+                    }
+                }
+            }
+            Nat::Split => {
+                let s = Txt::of(&this);
+                let lim = match a(1) { V::U => u32::MAX as usize, v => (to_n(&v) as i64 as u64 & 0xffff_ffff) as usize };
+                let mut out: Vec<V> = Vec::new();
+                if lim == 0 { return arr(out); }
+                match a(0) {
+                    V::U => out.push(s.whole()),
+                    V::Re(r) => {
+                        let Some(re) = self.compiled(&r) else { return V::U };
+                        if s.len() == 0 { if s.exec(re, 0).is_none() { out.push(s.whole()); } return arr(out); }
+                        let (mut p, mut q) = (0usize, 0usize);
+                        while q < s.len() {
+                            let Some(m) = s.exec(re, q) else { break };
+                            let (ms, e) = m[0].unwrap();
+                            if ms >= s.len() { break; }
+                            if e == p { q = ms + 1; continue; }
+                            out.push(s.sub(p, ms)); if out.len() == lim { return arr(out); }
+                            for g in &m[1..] { out.push(g.map_or(V::U, |(a, b)| s.sub(a, b))); if out.len() == lim { return arr(out); } }
+                            p = e; q = if e == ms { e + 1 } else { e };
+                        }
+                        out.push(s.sub(p, s.len()));
+                    }
+                    sep => {
+                        let sep = Txt::of(&sep);
+                        if sep.len() == 0 { for i in 0..s.len() { out.push(s.sub(i, i + 1)); if out.len() == lim { break; } } return arr(out); }
+                        let mut at = 0;
+                        while let Some(i) = s.find(&sep, at) { out.push(s.sub(at, i)); if out.len() == lim { return arr(out); } at = i + sep.len(); }
+                        out.push(s.sub(at, s.len()));
+                    }
+                }
+                out.truncate(lim); arr(out)
+            }
+            _ => unreachable!(),
+        }
+    }
+}
+
 fn varint(x: u32) -> usize { match x { 0..=127 => 1, 128..=16383 => 2, 16384..=2097151 => 3, _ => 4 } }
 
 fn main() { std::thread::Builder::new().stack_size(1 << 30).spawn(run).unwrap().join().unwrap(); }
@@ -939,6 +1204,7 @@ fn run() {
         }
     }
 
+    if let Some(i) = args.iter().position(|a| a == "--regex-dump") { std::fs::write(&args[i + 1], cp.regexes.join("\n")).unwrap(); }
     // раскладка: все функции подряд; метки начала функций и переходов
     let nofuse = args.iter().any(|x| x == "--nofuse");
     if !nofuse { for f in cp.fns.iter_mut() { fuse(f); fuse(f); fuse(f); } }
@@ -976,7 +1242,8 @@ fn run() {
     let keys: Vec<Rc<str>> = cp.strs.iter().map(|s| Rc::from(s.as_str())).collect();
     let key_id: FxHashMap<Rc<str>, u32> = keys.iter().enumerate().map(|(i, k)| (k.clone(), i as u32)).collect();
     let k_length = cp.str_id.get("length").copied().unwrap_or(u32::MAX - 1);
-    let mut vm = VM { code: &code, ins: &ins, fns: &fns, consts, keys, key_id, k_length, st: Vec::with_capacity(1 << 21), out: String::new(), steps: 0, exc: None, pool: Vec::new() };
+    let re_lit = vec![None; consts.len()];
+    let mut vm = VM { code: &code, ins: &ins, fns: &fns, consts, keys, key_id, k_length, st: Vec::with_capacity(1 << 21), out: String::new(), steps: 0, exc: None, pool: Vec::new(), re_lit };
     let _ = vm.steps;
 
     let mk_obj = |vm: &mut VM, xs: &[(&str, Nat)]| { let v: Vec<(u32, V)> = xs.iter().map(|(k, n)| (vm.key((*k).into()), V::Nat(*n))).collect(); V::O(Rc::new(RefCell::new(v))) };
@@ -988,7 +1255,7 @@ fn run() {
         vm.out.clear();
         let mut s = vec![V::U; nslots];
         for (name, slot) in &top_names {
-            s[*slot as usize] = match name.as_str() { "console" => console.clone(), "Math" => math.clone(), "Array" => V::Nat(Nat::ArrayCtor), _ => V::U };
+            s[*slot as usize] = match name.as_str() { "console" => console.clone(), "Math" => math.clone(), "Array" => V::Nat(Nat::ArrayCtor), "RegExp" => V::Nat(Nat::RegExpCtor), "String" => V::Nat(Nat::StringCtor), _ => V::U };
         }
         let frame = Rc::new(Frame { s: UnsafeCell::new(s), up: None, this: V::U });
         let t0 = Instant::now();
