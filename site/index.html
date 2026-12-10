@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Нативный сайт</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="top">
+  <div class="logo">Рустик</div>
+  <div class="nav">
+    <div class="link">Главная</div>
+    <div class="link">Как работает</div>
+    <div class="link">Замеры</div>
+  </div>
+</div>
+<div class="page">
+  <div class="hero">
+    <h1>Сайт без движка V8</h1>
+    <p>Эту страницу собрали заранее: разобрали HTML и CSS и посчитали все стили ещё до запуска. Программа на Rust только раскладывает блоки и рисует пиксели. Этот же файл открывается в Chrome и выглядит так же.</p>
+    <div class="row">
+      <button class="btn" data-action="inc:count">Нажми меня</button>
+      <button class="btn ghost" data-action="toggle:details">Подробнее</button>
+    </div>
+    <div class="count-row">
+      <div class="label">Нажатий:</div>
+      <div id="count" class="count">0</div>
+    </div>
+    <div id="details" class="details hidden">
+      <p>Кнопки работают без JavaScript-движка: действие «прибавить» и «показать/скрыть» уже вшито в программу. В Chrome то же самое делает маленький скрипт app.js.</p>
+    </div>
+  </div>
+  <div class="cards">
+    <div class="card">
+      <h2>Заранее</h2>
+      <p>Разбор HTML и каскад CSS сделаны при сборке. В запущенной программе нет парсера.</p>
+    </div>
+    <div class="card">
+      <h2>Нативно</h2>
+      <p>Раскладка и отрисовка текста идут сразу в пиксели окна, без GPU-процесса и без вкладок.</p>
+    </div>
+    <div class="card">
+      <h2>Совместимо</h2>
+      <p>Тот же сайт в Chrome. Скрипт сравнения меряет, где блоки разошлись по пикселям.</p>
+    </div>
+  </div>
+</div>
+<div class="footer">Сделано на Rust · 11.12.2026</div>
+<script src="app.js"></script>
+</body>
+</html>
