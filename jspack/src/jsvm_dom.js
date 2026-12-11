@@ -327,6 +327,7 @@ function cloneNode(n, deep, doc) {
 
 const NodeList = iface('NodeList', null);
 const HTMLCollection = iface('HTMLCollection', null);
+const HTMLAllCollection = iface('HTMLAllCollection', null);
 function mkList(C, xs) { const l = Object.create(C.prototype); for (let i = 0; i < xs.length; i++) l[i] = xs[i]; hide(l, '_n', xs.length); return l; }
 def(NodeList.prototype, {
   get length() { return this._n; }, item(i) { return this[i] || null; },
@@ -390,9 +391,16 @@ function hasClass(n, c) { const v = attrGet(n, 'class'); if (v === null) return 
 // ---------- атрибуты ----------
 function attrIdx(n, name) { const a = n[S.attrs]; for (let i = 0; i < a.length; i++) if (a[i].n === name) return i; return -1; }
 function attrGet(n, name) { const a = n[S.attrs]; for (let i = 0; i < a.length; i++) if (a[i].n === name) return a[i].v; return null; }
+// обработчик из атрибута onclick="…": собирается при первом вызове, как в Chrome
+function inlineHandler(el, an, code) {
+  const type = an.slice(2); if (commonEvents.indexOf(type) < 0) return;
+  let f = null;
+  el['on' + type] = function (event) { if (!f) { try { f = Function('event', code); } catch (e) { report(e); f = () => {}; } } return f.call(this, event); };
+}
 function attrSet(n, name, v, ns) {
   v = String(v); const a = n[S.attrs]; const i = attrIdx(n, name); const old = i >= 0 ? a[i].v : null;
   if (i >= 0) a[i].v = v; else a.push({ n: name, v, ns: ns || null });
+  if (name.length > 2 && name[0] === 'o' && name[1] === 'n' && n[S.type] === 1) inlineHandler(n, name, v);
   attrChanged(n, name, old, v);
 }
 function attrDel(n, name) { const i = attrIdx(n, name); if (i < 0) return; const old = n[S.attrs][i].v; n[S.attrs].splice(i, 1); attrChanged(n, name, old, null); }
@@ -528,11 +536,11 @@ def(Element.prototype, {
   },
   get shadowRoot() { const r = this[S.shadow]; return r && r._mode === 'open' ? r : null; },
   get assignedSlot() { return assignedSlotOf(this); },
-  getBoundingClientRect() { return mkRect(0, 0, 0, 0); },
+  getBoundingClientRect() { return mkRect(0, 0, estW(this), 0); },
   getClientRects() { return []; },
   scrollIntoView() {}, scrollIntoViewIfNeeded() {}, scroll() {}, scrollTo() {}, scrollBy() {},
   get scrollTop() { return this._st || 0; }, set scrollTop(v) { this._st = +v || 0; }, get scrollLeft() { return this._sl || 0; }, set scrollLeft(v) { this._sl = +v || 0; },
-  get scrollWidth() { return 0; }, get scrollHeight() { return 0; }, get clientWidth() { return this === document.documentElement ? G.innerWidth : 0; }, get clientHeight() { return this === document.documentElement ? G.innerHeight : 0; },
+  get scrollWidth() { return 0; }, get scrollHeight() { return 0; }, get clientWidth() { return estW(this); }, get clientHeight() { return this === document.documentElement ? G.innerHeight : 0; },
   get clientTop() { return 0; }, get clientLeft() { return 0; },
   requestFullscreen() { return Promise.reject(new TypeError('Permissions check failed')); },
   setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture() { return false; },
@@ -551,6 +559,21 @@ function adjacent(el, pos, nodes) {
 const DOMRectReadOnly = iface('DOMRectReadOnly', null, function DOMRectReadOnly(x, y, w, h) { Object.assign(this, rectFields(x || 0, y || 0, w || 0, h || 0)); });
 const DOMRect = iface('DOMRect', DOMRectReadOnly, function DOMRect(x, y, w, h) { Object.assign(this, rectFields(x || 0, y || 0, w || 0, h || 0)); });
 function rectFields(x, y, w, h) { return { x, y, width: w, height: h, top: y, left: x, right: x + w, bottom: y + h }; }
+// Раскладки внутри движка пока нет. Видимый элемент считаем шириной окна, скрытый — нулём.
+// Так страницы, которые раскладывают сетку по ширине колонки (лента YouTube), хотя бы начинают рисовать.
+const noBox = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE', 'NOSCRIPT', 'BR', 'svg:defs']);
+function estW(el) {
+  if (!el || !el.isConnected) return 0;
+  for (let n = el; n; ) {
+    if (n.nodeType === 1) {
+      if (noBox.has(n.tagName) || n.hasAttribute('hidden')) return 0;
+      const st = n.style; if (st && st.display === 'none') return 0;
+    }
+    const p = n.parentNode; n = p && p.nodeType === 11 && p.host ? p.host : p;
+    if (n && n.nodeType === 9) break;
+  }
+  return G.innerWidth;
+}
 function mkRect(x, y, w, h) { const r = Object.create(DOMRect.prototype); Object.assign(r, rectFields(x, y, w, h)); return r; }
 DOMRectReadOnly.prototype.toJSON = function () { return rectFields(this.x, this.y, this.width, this.height); };
 function mkAnimation() {
@@ -600,8 +623,8 @@ def(HTMLElement.prototype, {
   get isContentEditable() { for (let n = this; n && n[S.type] === 1; n = n[S.parent]) { const v = attrGet(n, 'contenteditable'); if (v === '' || v === 'true') return true; if (v === 'false') return false; } return false; },
   get spellcheck() { return attrGet(this, 'spellcheck') !== 'false'; }, set spellcheck(v) { attrSet(this, 'spellcheck', v ? 'true' : 'false'); },
   get translate() { return attrGet(this, 'translate') !== 'no'; },
-  get offsetParent() { return null; }, get offsetTop() { return 0; }, get offsetLeft() { return 0; }, get offsetWidth() { return 0; }, get offsetHeight() { return 0; },
-  focus() { if (document._active !== this) { const old = document._active; document._active = this; if (old) fire(old, 'blur', {}, G.FocusEvent); fire(this, 'focus', {}, G.FocusEvent); } },
+  get offsetParent() { return null; }, get offsetTop() { return 0; }, get offsetLeft() { return 0; }, get offsetWidth() { return estW(this); }, get offsetHeight() { return 0; },
+  focus() { if (document._active !== this) { const old = document._active; document._active = this; if (old) { fire(old, 'blur', {}, G.FocusEvent); fire(old, 'focusout', { bubbles: true, composed: true, relatedTarget: this }, G.FocusEvent); } fire(this, 'focus', {}, G.FocusEvent); fire(this, 'focusin', { bubbles: true, composed: true, relatedTarget: old || null }, G.FocusEvent); } },
   blur() { if (document._active === this) { document._active = null; fire(this, 'blur', {}, G.FocusEvent); } },
   click() { if (this.disabled) return; fire(this, 'click', { bubbles: true, cancelable: true, composed: true }, MouseEvent); },
   attachInternals() { return { setFormValue() {}, setValidity() {}, states: new Set(), form: null, labels: [], role: null, ariaLabel: null }; },
@@ -745,15 +768,16 @@ def(SVGElement.prototype, {
 const SVGGraphicsElement = iface('SVGGraphicsElement', SVGElement);
 const svgClass = {};
 for (const [n, tags] of [['SVGSVGElement', ['svg']], ['SVGGElement', ['g']], ['SVGPathElement', ['path']], ['SVGCircleElement', ['circle']], ['SVGRectElement', ['rect']], ['SVGLineElement', ['line']], ['SVGPolygonElement', ['polygon']],
-  ['SVGPolylineElement', ['polyline']], ['SVGEllipseElement', ['ellipse']], ['SVGTextElement', ['text']], ['SVGUseElement', ['use']], ['SVGDefsElement', ['defs']], ['SVGSymbolElement', ['symbol']], ['SVGImageElement', ['image']], ['SVGForeignObjectElement', ['foreignobject']]]) {
+  ['SVGPolylineElement', ['polyline']], ['SVGEllipseElement', ['ellipse']], ['SVGTextElement', ['text']], ['SVGUseElement', ['use']], ['SVGDefsElement', ['defs']], ['SVGSymbolElement', ['symbol']], ['SVGImageElement', ['image']], ['SVGForeignObjectElement', ['foreignObject']]]) {
   const C = iface(n, SVGGraphicsElement); for (const t of tags) svgClass[t] = C;
 }
-for (const [n, tags] of [['SVGClipPathElement', ['clippath']], ['SVGMaskElement', ['mask']], ['SVGLinearGradientElement', ['lineargradient']], ['SVGRadialGradientElement', ['radialgradient']], ['SVGStopElement', ['stop']], ['SVGTitleElement', ['title']], ['SVGFilterElement', ['filter']], ['SVGPatternElement', ['pattern']], ['SVGAnimateElement', ['animate']]]) {
+for (const [n, tags] of [['SVGClipPathElement', ['clipPath']], ['SVGMaskElement', ['mask']], ['SVGLinearGradientElement', ['linearGradient']], ['SVGRadialGradientElement', ['radialGradient']], ['SVGStopElement', ['stop']], ['SVGTitleElement', ['title']], ['SVGFilterElement', ['filter']], ['SVGPatternElement', ['pattern']], ['SVGAnimateElement', ['animate']]]) {
   const C = iface(n, SVGElement); for (const t of tags) svgClass[t] = C;
 }
 def(G.SVGSVGElement.prototype, { createSVGPoint() { return { x: 0, y: 0, matrixTransform() { return this; } }; }, createSVGMatrix() { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }; }, pauseAnimations() {}, unpauseAnimations() {}, suspendRedraw() { return 0; }, unsuspendRedraw() {} });
 const MathMLElement = iface('MathMLElement', Element);
 
+const svgTagFix = new Map(["altGlyph", "altGlyphDef", "altGlyphItem", "animateColor", "animateMotion", "animateTransform", "clipPath", "feBlend", "feColorMatrix", "feComponentTransfer", "feComposite", "feConvolveMatrix", "feDiffuseLighting", "feDisplacementMap", "feDistantLight", "feDropShadow", "feFlood", "feFuncA", "feFuncB", "feFuncG", "feFuncR", "feGaussianBlur", "feImage", "feMerge", "feMergeNode", "feMorphology", "feOffset", "fePointLight", "feSpecularLighting", "feSpotLight", "feTile", "feTurbulence", "foreignObject", "glyphRef", "linearGradient", "radialGradient", "textPath"].map(t => [t.toLowerCase(), t])), svgAttrFix = new Map(["attributeName", "attributeType", "baseFrequency", "baseProfile", "calcMode", "clipPathUnits", "diffuseConstant", "edgeMode", "filterUnits", "glyphRef", "gradientTransform", "gradientUnits", "kernelMatrix", "kernelUnitLength", "keyPoints", "keySplines", "keyTimes", "lengthAdjust", "limitingConeAngle", "markerHeight", "markerUnits", "markerWidth", "maskContentUnits", "maskUnits", "numOctaves", "pathLength", "patternContentUnits", "patternTransform", "patternUnits", "pointsAtX", "pointsAtY", "pointsAtZ", "preserveAlpha", "preserveAspectRatio", "primitiveUnits", "refX", "refY", "repeatCount", "repeatDur", "requiredExtensions", "requiredFeatures", "specularConstant", "specularExponent", "spreadMethod", "startOffset", "stdDeviation", "stitchTiles", "surfaceScale", "systemLanguage", "tableValues", "targetX", "targetY", "textLength", "viewBox", "viewTarget", "xChannelSelector", "yChannelSelector", "zoomAndPan"].map(t => [t.toLowerCase(), t]));
 function protoFor(name, ns, doc) {
   if (ns === SVG_NS) return (svgClass[name] || SVGElement).prototype;
   if (ns === MATH_NS) return MathMLElement.prototype;
@@ -770,7 +794,7 @@ const validName = (n) => /^[A-Za-z_:][^\s"'>\/=\x00-\x1f]*$/.test(n);
 function createElement(doc, name, ns, is, attrs, sync) {
   ns = ns === undefined ? HTML_NS : ns;
   const el = Object.create(protoFor(name, ns, doc)); initElement(el, name, ns, doc);
-  if (attrs) for (const a of attrs) el[S.attrs].push(a);
+  if (attrs) for (const a of attrs) { el[S.attrs].push(a); if (a.n.length > 2 && a.n[0] === 'o' && a.n[1] === 'n') inlineHandler(el, a.n, a.v); }
   if (ns === HTML_NS && name.indexOf('-') > 0) {
     el[S.ce] = 'undefined';
     const d = ceDefs.get(name);
@@ -1001,7 +1025,10 @@ function serialize(n) {
   if (t === 10) return '<!DOCTYPE ' + n[S.name] + '>';
   if (t === 9 || t === 11) return serializeKids(n);
   let s = '<' + n[S.name];
-  for (const a of n[S.attrs]) s += ' ' + a.n + '="' + escAttr(a.v) + '"';
+  const live = n[S.name] === 'input' || n[S.name] === 'textarea';
+  for (const a of n[S.attrs]) if (!(live && a.n === 'value')) s += ' ' + a.n + '="' + escAttr(a.v) + '"';
+  if (live && n.value) s += ' value="' + escAttr(String(n.value)) + '"';
+  if (n === focused()) s += ' data-focus=""';
   s += '>';
   if (n[S.ns] === HTML_NS && voidEls.has(n[S.name])) return s;
   s += serializeKids(n[S.name] === 'template' ? n.content : n);
@@ -1037,7 +1064,7 @@ TreeBuilder.prototype = {
   comment(t) { const n = Object.create(Comment.prototype); n[S.type] = 8; n[S.parent] = null; n[S.doc] = this.doc; n[S.data] = t; if (!this.ctx && !this.html) { insertNodes(this.doc, [n], null, true); return; } this.append(n); },
   start(name, attrs, selfClose) {
     const top = this.stack[this.stack.length - 1];
-    const inForeign = top && top[S.ns] && top[S.ns] !== HTML_NS && !(top[S.ns] === SVG_NS && (top[S.name] === 'foreignobject' || top[S.name] === 'desc' || top[S.name] === 'title'));
+    const inForeign = top && top[S.ns] && top[S.ns] !== HTML_NS && !(top[S.ns] === SVG_NS && (top[S.name] === 'foreignObject' || top[S.name] === 'desc' || top[S.name] === 'title'));
     const al = []; for (let i = 0; i < attrs.length; i += 2) al.push({ n: attrs[i], v: attrs[i + 1], ns: null });
     if (!this.ctx) {
       if (name === 'html') { if (!this.html) { this.ensureHtml(); for (const a of al) this.html[S.attrs].push(a); } else for (const a of al) if (attrIdx(this.html, a.n) < 0) this.html[S.attrs].push(a); return null; }
@@ -1048,6 +1075,7 @@ TreeBuilder.prototype = {
     let ns = HTML_NS;
     if (inForeign) ns = top[S.ns];
     if (name === 'svg') ns = SVG_NS; else if (name === 'math') ns = MATH_NS;
+    if (ns === SVG_NS) { name = svgTagFix.get(name) || name; for (const a of al) a.n = svgAttrFix.get(a.n) || a.n; }
     if (ns === HTML_NS) {
       if (closesP.has(name)) { const i = this.inScope('p'); if (i >= 0) this.popTo(i); }
       if (name === 'li') { const i = this.inScope('li'); if (i >= 0) this.popTo(i); }
@@ -1072,7 +1100,7 @@ TreeBuilder.prototype = {
     if (name === 'p' && this.inScope('p') < 0) { this.start('p', [], false); }
     for (let i = this.stack.length - 1; i >= 0; i--) {
       const n = this.stack[i]; if (n === this.root || n === this.html || n === this.body) return null;
-      if (n[S.name] === name) { this.popTo(i); return n; }
+      if (n[S.name] === name || (n[S.ns] !== HTML_NS && n[S.name].toLowerCase() === name)) { this.popTo(i); return n; }
       if (n[S.name] === 'template' && name !== 'template') return null;
     }
     return null;
@@ -1130,6 +1158,7 @@ def(Document.prototype, {
   get fullscreenElement() { return null; }, get fullscreenEnabled() { return true; }, get webkitFullscreenElement() { return null; }, get webkitIsFullScreen() { return false; }, get pictureInPictureElement() { return null; }, get pictureInPictureEnabled() { return true; }, get pointerLockElement() { return null; },
   exitFullscreen() { return Promise.resolve(); }, webkitExitFullscreen() {}, exitPictureInPicture() { return Promise.resolve(); }, exitPointerLock() {},
   get scrollingElement() { return this.documentElement; },
+  get all() { if (!this._all) { const d = this; const c = Object.create(HTMLAllCollection.prototype); Object.defineProperty(c, 'length', { get() { return d.getElementsByTagName('*').length; } }); c.item = i => d.getElementsByTagName('*')[i] || null; c.namedItem = n => d.getElementById(n) || d.querySelector('[name="' + String(n).replace(/"/g, '') + '"]'); Object.defineProperty(this, '_all', { value: c, enumerable: false }); } return this._all; },
   get forms() { return this.getElementsByTagName('form'); }, get images() { return this.getElementsByTagName('img'); }, get links() { return mkList(HTMLCollection, Array.from(this.querySelectorAll('a[href],area[href]'))); },
   get scripts() { return this.getElementsByTagName('script'); }, get embeds() { return this.getElementsByTagName('embed'); }, get plugins() { return this.getElementsByTagName('embed'); }, get anchors() { return mkList(HTMLCollection, Array.from(this.querySelectorAll('a[name]'))); },
   get styleSheets() { return Object.assign([], { item(i) { return this[i] || null; } }); }, get adoptedStyleSheets() { return this._sheets || []; }, set adoptedStyleSheets(v) { this._sheets = Array.from(v); },
@@ -1265,7 +1294,7 @@ function deliverMutations() {
 // ---------- наблюдатели размеров и видимости (без раскладки: всё нулевое) ----------
 const ResizeObserver = iface('ResizeObserver', null, function ResizeObserver(cb) { hide(this, '_cb', cb); hide(this, '_t', []); });
 def(ResizeObserver.prototype, {
-  observe(t) { if (this._t.indexOf(t) >= 0) return; this._t.push(t); requestAnimationFrame(() => { if (this._t.indexOf(t) < 0) return; const r = mkRect(0, 0, 0, 0); const sz = [{ inlineSize: 0, blockSize: 0 }]; try { this._cb([{ target: t, contentRect: r, borderBoxSize: sz, contentBoxSize: sz, devicePixelContentBoxSize: sz }], this); } catch (e) { report(e); } }); },
+  observe(t) { if (this._t.indexOf(t) >= 0) return; this._t.push(t); requestAnimationFrame(() => { if (this._t.indexOf(t) < 0) return; const w = estW(t); const r = mkRect(0, 0, w, 0); const sz = [{ inlineSize: w, blockSize: 0 }]; try { this._cb([{ target: t, contentRect: r, borderBoxSize: sz, contentBoxSize: sz, devicePixelContentBoxSize: sz }], this); } catch (e) { report(e); } }); },
   unobserve(t) { const i = this._t.indexOf(t); if (i >= 0) this._t.splice(i, 1); }, disconnect() { this._t = []; },
 });
 const IntersectionObserver = iface('IntersectionObserver', null, function IntersectionObserver(cb, o) { hide(this, '_cb', cb); hide(this, '_t', []); this.root = (o && o.root) || null; this.rootMargin = (o && o.rootMargin) || '0px 0px 0px 0px'; this.thresholds = [].concat((o && o.threshold) || 0); });
@@ -1524,7 +1553,13 @@ Response.redirect = (u, s) => new Response(null, { status: s || 302, headers: { 
 const netLog = [];
 // ответ из сохранённых файлов; остальное — сетевая ошибка, как в Chrome без сети
 // host.fetch → [код, тело, [имя, значение…], адрес] или null (сетевая ошибка)
-function netGet(url, method, headers, body) { return host.fetch(url, method || 'GET', headers || [], body == null ? null : bodyText(body)); }
+// двоичное тело (сжатый gzip-запрос и т.п.) уходит как строка «один знак = один байт» с пометкой, иначе байты испортятся
+function bytesStr(u) { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return s; }
+function netGet(url, method, headers, body) {
+  if (body instanceof ArrayBuffer) return host.fetch(url, method || 'GET', headers || [], bytesStr(new Uint8Array(body)), true);
+  if (body != null && ArrayBuffer.isView(body)) return host.fetch(url, method || 'GET', headers || [], bytesStr(new Uint8Array(body.buffer, body.byteOffset, body.byteLength)), true);
+  return host.fetch(url, method || 'GET', headers || [], body == null ? null : bodyText(body));
+}
 function offline(url) { const r = netGet(url); return r && r[0] >= 200 && r[0] < 300 ? r[1] : null; }
 function respHeaders(flat) { const h = new Headers(); for (let i = 0; i + 1 < flat.length; i += 2) { const k = flat[i].toLowerCase(); if (k !== 'set-cookie') h.append(k, flat[i + 1]); } return h; }
 const statusText = { 200: 'OK', 204: 'No Content', 301: 'Moved Permanently', 302: 'Found', 304: 'Not Modified', 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 500: 'Internal Server Error' };
@@ -1900,5 +1935,75 @@ host.report = function () {
   return { elements: els, custom, undefinedCustom: undef, undefinedNames: Array.from(undefNames).sort((a, b) => b[1] - a[1]).slice(0, 15), defined: ceDefs.size,
     scripts: scriptStats, ready: document.readyState, title: document.title, url: PAGE.url, net: netLog.slice(0, 60), netCount: netLog.length, nav: navLog, listenerErrors: pageErrors.length, firstErrors: pageErrors.slice(0, 10), html: serialize(document.documentElement) };
 };
+// окно браузера: кадр страницы с номерами элементов и щелчки, пришедшие из окна
+const jidEls = [];
+function serializeJ(n) {
+  const t = n[S.type];
+  if (t !== 1) return serialize(n);
+  const k = jidEls.length; jidEls.push(n);
+  let s = '<' + n[S.name] + ' data-jid="' + k + '"';
+  for (const a of n[S.attrs]) s += ' ' + a.n + '="' + escAttr(a.v) + '"';
+  s += '>';
+  if (n[S.ns] === HTML_NS && voidEls.has(n[S.name])) return s;
+  if (n[S.name] === 'template') s += serializeKids(n.content); else for (const c of kidsOf(n)) s += serializeJ(c);
+  return s + '</' + n[S.name] + '>';
+}
+host.frame = function () { jidEls.length = 0; return JSON.stringify({ url: PAGE.url, title: document.title, nav: navLog.splice(0), html: serializeJ(document.documentElement) }); };
+host.click = function (jid, x, y) {
+  const el = jidEls[jid]; if (!el || !el[S.parent] && el !== document.documentElement) return 'нет элемента';
+  const base = { bubbles: true, cancelable: true, composed: true, view: G, clientX: x, clientY: y, screenX: x, screenY: y, pageX: x, pageY: y, button: 0, detail: 1 };
+  const P = G.PointerEvent || MouseEvent;
+  fire(el, 'pointerdown', Object.assign({ pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: 1 }, base), P);
+  fire(el, 'mousedown', Object.assign({ buttons: 1 }, base), MouseEvent);
+  try { if (typeof el.focus === 'function') el.focus(); } catch (e) { report(e); }
+  fire(el, 'pointerup', Object.assign({ pointerId: 1, pointerType: 'mouse', isPrimary: true }, base), P);
+  fire(el, 'mouseup', base, MouseEvent);
+  const ok = fire(el, 'click', base, MouseEvent);
+  if (ok) { for (let a = el; a; a = a[S.parent]) if (a[S.type] === 1 && a[S.name] === 'a' && attrGet(a, 'href') != null) { navigate(new URLp(attrGet(a, 'href'), PAGE.url).href, false); break; } }
+  return ok ? 'ok' : 'отменён';
+};
+// ввод с клавиатуры в элемент с фокусом: как в Chrome, на каждый знак keydown → keypress → beforeinput → (значение) → input → keyup
+const keyCodes = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Delete: 46 };
+function focused() { let a = document._active; while (a && a.shadowRoot && a.shadowRoot._active) a = a.shadowRoot._active; return a && a.isConnected ? a : document.body; }
+function editable(el) { return el && (el[S.name] === 'textarea' || (el[S.name] === 'input' && !/^(button|submit|checkbox|radio|reset|file|image|hidden)$/i.test(attrGet(el, 'type') || ''))); }
+function keyEv(el, type, key, extra) {
+  const code = key.length === 1 ? (/[a-z]/i.test(key) ? 'Key' + key.toUpperCase() : /[0-9]/.test(key) ? 'Digit' + key : key === ' ' ? 'Space' : '') : key;
+  const kc = key.length === 1 ? key.toUpperCase().charCodeAt(0) : keyCodes[key] || 0;
+  return fire(el, type, Object.assign({ bubbles: true, cancelable: true, composed: true, view: G, key, code, keyCode: type === 'keypress' ? key.charCodeAt(0) : kc, which: type === 'keypress' ? key.charCodeAt(0) : kc, charCode: type === 'keypress' ? key.charCodeAt(0) : 0 }, extra || {}), G.KeyboardEvent);
+}
+function edit(el, inputType, data) {
+  if (!fire(el, 'beforeinput', { bubbles: true, cancelable: true, composed: true, inputType, data }, G.InputEvent)) return;
+  if (editable(el)) { const v = String(el.value || ''); el.value = inputType === 'deleteContentBackward' ? v.slice(0, -1) : v + data; }
+  else if (el.isContentEditable) { if (inputType === 'deleteContentBackward') el.textContent = el.textContent.slice(0, -1); else el.append(data); }
+  else return;
+  fire(el, 'input', { bubbles: true, composed: true, inputType, data }, G.InputEvent);
+}
+host.type = function (text) {
+  for (const ch of String(text)) {
+    const el = focused();
+    if (keyEv(el, 'keydown', ch) && keyEv(el, 'keypress', ch)) edit(el, 'insertText', ch);
+    keyEv(el, 'keyup', ch);
+  }
+  return 'ok';
+};
+host.key = function (key) {
+  const el = focused();
+  const ok = keyEv(el, 'keydown', key);
+  if (ok && key === 'Backspace') edit(el, 'deleteContentBackward', null);
+  if (ok && key === 'Enter') {
+    keyEv(el, 'keypress', '\r');
+    const form = el && el.closest && el.closest('form');
+    if (editable(el) && el[S.name] === 'input' && form) {
+      fire(el, 'change', { bubbles: true });
+      if (fire(form, 'submit', { bubbles: true, cancelable: true, submitter: null }, G.SubmitEvent || Event)) {
+        const q = new URLSearchParams(); for (const f of form.querySelectorAll('input[name],textarea[name],select[name]')) if (!/^(submit|button|image|reset|file)$/i.test(attrGet(f, 'type') || '') && (!/^(checkbox|radio)$/i.test(attrGet(f, 'type') || '') || f.checked)) q.append(attrGet(f, 'name'), f.value);
+        const u = new URLp(attrGet(form, 'action') || PAGE.url, PAGE.url); u.search = q.toString(); navigate(u.href, false);
+      }
+    }
+  }
+  keyEv(el, 'keyup', key);
+  return ok ? 'ok' : 'отменён';
+};
+host.scrollTo = function (y) { G.scrollY = G.pageYOffset = y; fire(G, 'scroll'); fire(document, 'scroll', { bubbles: true }); };
 })(__host);
 delete globalThis.__host;

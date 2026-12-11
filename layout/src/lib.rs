@@ -1,6 +1,7 @@
 pub mod css;
 pub mod html;
 pub mod layout;
+pub mod paint;
 pub mod style;
 
 pub const UA: &str = r#"

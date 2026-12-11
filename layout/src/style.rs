@@ -418,7 +418,7 @@ fn compute(map: &HashMap<String, String>, parent: &Style, custom: Rc<HashMap<Str
         else if let Some(l) = parse_len(&v, &c) { if let Some(x) = l.resolve(Some(s.font_size)) { s.line_height = x; } }
         else if let Some(n) = parse_num(&v, &c) { s.line_height = -n; }
     }
-    if let Some(v) = kw(map, "font-weight") { s.bold = match v.as_str() { "bold" | "bolder" => true, "normal" | "lighter" => false, x => x.parse::<f32>().map(|w| w >= 600.0).unwrap_or(s.bold) }; }
+    if let Some(v) = kw(map, "font-weight") { s.bold = match v.as_str() { "bold" | "bolder" => true, "normal" | "lighter" => false, x => x.parse::<f32>().map(|w| w >= 500.0).unwrap_or(s.bold) }; }
     if let Some(v) = kw(map, "color") { if let Some(col) = parse_color(&v, parent.color) { s.color = col; } }
     if let Some(v) = kw(map, "white-space").or_else(|| kw(map, "text-wrap-mode")).or_else(|| kw(map, "text-wrap")) {
         match v.as_str() { "nowrap" => { s.nowrap = true; s.pre = false } "pre" => { s.nowrap = true; s.pre = true } "pre-wrap" | "break-spaces" => { s.nowrap = false; s.pre = true } "pre-line" | "normal" | "wrap" => { s.nowrap = false; s.pre = false } _ => {} }

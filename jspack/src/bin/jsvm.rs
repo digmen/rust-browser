@@ -1984,6 +1984,7 @@ fn run() {
         let n = vm.event_loop();
         // --after file.js: свой код после загрузки (проверки состояния страницы)
         if let Some(p) = opt("--after") { if let Err(m) = vm.run_source(&std::fs::read_to_string(&p).unwrap(), "after", false) { eprintln!("--after: {}", m); } vm.event_loop(); }
+        if args.iter().any(|a| a == "--serve") { serve(&mut vm, &h); return; }
         let kr = vm.ks("report"); let f = vm.get_prop(&h, kr);
         let rep = vm.invoke(f, h.clone(), 0);
         let kj = vm.ks("JSON"); let js = vm.get_prop(&g, kj);
@@ -2031,5 +2032,51 @@ fn run() {
             yt_files, src_bytes, yt_nodes, bad, 100.0 * bad as f64 / yt_nodes.max(1) as f64, &b[..b.len().min(12)]);
         let mut u: Vec<_> = cp.unsup.iter().collect(); u.sort_by(|x, y| y.1.cmp(x.1));
         eprintln!("переведено, но исполнитель ещё не умеет: {} мест: {:?}", cp.unsup_nodes, &u[..u.len().min(15)]);
+    }
+}
+
+// --serve: страница остаётся живой для окна браузера. В stdout кадры «FRAME <байт>\n<json>\n», из stdin команды:
+// click <jid> <x> <y> | scroll <y> | tick <мс> | quit
+fn serve(vm: &mut VM, h: &V) {
+    use std::io::{BufRead, Write};
+    let stdout = std::io::stdout();
+    let mut last = 0u64;
+    let mut emit = |vm: &mut VM, force: bool| {
+        if !vm.out.is_empty() { eprint!("{}", vm.out); vm.out.clear(); }
+        let k = vm.ks("frame"); let f = vm.get_prop(h, k);
+        let r = vm.invoke(f, h.clone(), 0);
+        if let Some(e) = vm.exc.take() { eprintln!("кадр не собран: {}", vm.to_str(&e)); return; }
+        let txt = vm.to_str(&r).to_string();
+        use std::hash::{Hash, Hasher}; let mut hs = std::collections::hash_map::DefaultHasher::new(); txt.hash(&mut hs); let hv = hs.finish();
+        if !force && hv == last { return; }
+        last = hv;
+        let mut o = stdout.lock(); let _ = write!(o, "FRAME {}\n{}\n", txt.len(), txt); let _ = o.flush();
+    };
+    emit(vm, true);
+    let stdin = std::io::stdin();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        let p: Vec<&str> = line.split_whitespace().collect();
+        let num = |i: usize| p.get(i).and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0);
+        let (call, argv, run_ms): (&str, Vec<V>, f64) = match p.first().copied() {
+            Some("click") => ("click", vec![V::F(num(1)), V::F(num(2)), V::F(num(3))], 1500.0),
+            Some("scroll") => ("scrollTo", vec![V::F(num(1))], 300.0),
+            Some("tick") => ("", vec![], num(1).max(16.0)),
+            Some("type") => ("type", vec![V::S(line.splitn(2, ' ').nth(1).unwrap_or("").into())], 300.0),
+            Some("key") => ("key", vec![V::S(p.get(1).copied().unwrap_or("").into())], 1500.0),
+            Some("quit") | None => break,
+            _ => continue,
+        };
+        if !call.is_empty() {
+            let k = vm.ks(call); let f = vm.get_prop(h, k);
+            let n = argv.len(); for a in argv { vm.st.push(a); }
+            let r = vm.invoke(f, h.clone(), n);
+            if let Some(e) = vm.exc.take() { eprintln!("{}: {}", call, vm.to_str(&e)); } else if call == "click" { eprintln!("щелчок: {}", vm.to_str(&r)); }
+        }
+        vm.lp.limit = vm.lp.clock + run_ms;
+        vm.event_loop();
+        vm.lp.clock = vm.lp.clock.max(vm.lp.limit);
+        emit(vm, call == "click" || call == "key");
+        let mut o = std::io::stdout().lock(); let _ = o.write_all(b"DONE\n"); let _ = o.flush();
     }
 }

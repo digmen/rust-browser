@@ -13,9 +13,10 @@ pub struct TextFrag { pub node: usize, pub x: f32, pub y: f32, pub w: f32, pub h
 pub struct Fonts { reg: FontVec, bold: FontVec, adv: RefCell<HashMap<(char, bool), f32>> }
 
 impl Fonts {
-    pub fn load() -> Fonts {
+    pub fn load() -> Fonts { Fonts::from_files("/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf") }
+    pub fn from_files(reg: &str, bold: &str) -> Fonts {
         let load = |p: &str| FontVec::try_from_vec(std::fs::read(p).expect("нет шрифта")).unwrap();
-        Fonts { reg: load("/System/Library/Fonts/Supplemental/Arial.ttf"), bold: load("/System/Library/Fonts/Supplemental/Arial Bold.ttf"), adv: RefCell::new(HashMap::new()) }
+        Fonts { reg: load(reg), bold: load(bold), adv: RefCell::new(HashMap::new()) }
     }
     pub fn width(&self, t: &str, fs: f32, bold: bool) -> f32 {
         let f = if bold { &self.bold } else { &self.reg };

@@ -57,9 +57,14 @@ fn to_cache(r: &Resp) {
 pub fn get(url: &str) -> Option<Resp> { request("GET", url, &[], None) }
 
 /// Запрос. None — сетевая ошибка (как «Failed to fetch» в Chrome); код 4xx/5xx — обычный ответ.
-pub fn request(method: &str, url: &str, headers: &[(String, String)], body: Option<&[u8]>) -> Option<Resp> {
+/// GET с указанной строкой браузера (например, чтобы Google Fonts отдал шрифт в TTF, а не в WOFF2).
+pub fn get_ua(url: &str, ua: &str) -> Option<Resp> { send("GET", url, &[], None, Some(ua)) }
+
+pub fn request(method: &str, url: &str, headers: &[(String, String)], body: Option<&[u8]>) -> Option<Resp> { send(method, url, headers, body, None) }
+
+fn send(method: &str, url: &str, headers: &[(String, String)], body: Option<&[u8]>, ua: Option<&str>) -> Option<Resp> {
     if !url.starts_with("http://") && !url.starts_with("https://") { return None; }
-    let cacheable = method == "GET" && immutable(url);
+    let cacheable = method == "GET" && immutable(url) && ua.is_none();
     if cacheable { if let Some(r) = from_cache(url) { return Some(r); } }
     let mut b = ureq::http::Request::builder().method(method).uri(url);
     let mut has_lang = false;
@@ -70,6 +75,7 @@ pub fn request(method: &str, url: &str, headers: &[(String, String)], body: Opti
         b = b.header(k.as_str(), v.as_str());
     }
     if !has_lang { b = b.header("accept-language", "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7"); }
+    if let Some(u) = ua { b = b.header("user-agent", u); }
     let req = b.body(body.map(|x| x.to_vec()).unwrap_or_default()).ok()?;
     let t0 = std::time::Instant::now();
     let res = agent().run(req);

@@ -5,7 +5,7 @@ struct Prom { state: u8, val: V, reacts: Vec<(V, V, V)>, handled: bool }
 enum Job { React { h: V, arg: V, ok: bool, derived: V }, Thenable { p: V, x: V, then: V }, Call { f: V, args: Vec<V> } }
 struct Timer { id: u32, at: f64, seq: u64, f: V, args: Vec<V>, every: Option<f64>, kind: u8 }
 #[derive(Default)]
-struct Loop { micro: std::collections::VecDeque<Job>, timers: Vec<Timer>, seq: u64, next_id: u32, clock: f64, unhandled: Vec<V>, errors: Vec<String> }
+struct Loop { micro: std::collections::VecDeque<Job>, timers: Vec<Timer>, seq: u64, next_id: u32, clock: f64, unhandled: Vec<V>, errors: Vec<String>, limit: f64 }
 
 fn prom_of(v: &V) -> Option<Rc<RefCell<Prom>>> {
     if let V::O(o) = v { if let Kind::Promise(p) = &o.borrow().kind { return Some(p.clone()); } }
@@ -113,7 +113,7 @@ impl VM {
     }
     // цикл событий: микрозадачи, затем таймеры по виртуальному времени (без реального ожидания)
     fn event_loop(&mut self) -> usize {
-        let limit_ms: f64 = std::env::var("JSVM_VTIME").ok().and_then(|x| x.parse().ok()).unwrap_or(10000.0);
+        let limit_ms: f64 = if self.lp.limit > 0.0 { self.lp.limit } else { std::env::var("JSVM_VTIME").ok().and_then(|x| x.parse().ok()).unwrap_or(10000.0) };
         let mut n = self.drain_micro();
         let mut tasks = 0usize;
         loop {

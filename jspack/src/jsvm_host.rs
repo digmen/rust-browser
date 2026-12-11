@@ -153,9 +153,12 @@ impl VM {
                 let mut hs: Vec<(String, String)> = Vec::new();
                 if let V::A(x) = a(2) { let x = x.borrow().clone(); for c in x.chunks(2) { if c.len() == 2 { hs.push((self.to_str(&c[0]).to_string(), self.to_str(&c[1]).to_string())); } } }
                 let body = match a(3) { V::U | V::N => None, b => Some(self.to_str(&b).to_string()) };
-                match net::request(&method, &key, &hs, body.as_deref().map(|b| b.as_bytes())) {
+                let bin = matches!(a(4), V::B(true));
+                let raw: Option<Vec<u8>> = body.as_ref().map(|b| if bin { b.chars().map(|c| c as u32 as u8).collect() } else { b.as_bytes().to_vec() });
+                match net::request(&method, &key, &hs, raw.as_deref()) {
                     None => V::N,
                     Some(r) => {
+                        if r.status >= 400 && std::env::var("NET_LOG").is_ok() { eprintln!("  запрос {:?}\n  тело {}\n  ответ {}", hs, body.as_deref().unwrap_or("").chars().take(400).collect::<String>(), r.text().chars().take(300).collect::<String>()); }
                         let h: Vec<V> = r.headers.iter().flat_map(|(k, v)| [V::S(k.as_str().into()), V::S(v.as_str().into())]).collect();
                         arr(vec![V::F(r.status as f64), V::S(r.text().into()), arr(h), V::S(r.url.as_str().into())])
                     }
