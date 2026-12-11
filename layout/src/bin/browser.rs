@@ -366,7 +366,7 @@ fn test(url: &str, acts: Vec<String>) {
         Ok(_) => {} Err(_) => { println!("нет ответа"); return; } } }
     let mut scroll = 0.0f32;
     let show = |page: &Page, scroll: f32| { let t = Instant::now(); let s = build(page, &fonts, vw, vh, 1.0); println!("  раскладка {:.0} мс, высота {:.0}, коробок {}, на экране: {}", t.elapsed().as_secs_f64() * 1000.0, s.h, s.items.len(), screen_text(&s, scroll, vh));
-        if std::env::var("BOX_DBG").is_ok() { for x in &s.items { println!("    коробка <{}> {:.0},{:.0} {:.0}×{:.0} фон {:?} рамка {:?} цвет {:?} скругл {:?}", page.dom[x.1].tag, x.2.r.x, x.2.r.y, x.2.r.w, x.2.r.h, x.2.bg, x.2.b, x.2.bc, x.2.rad); } }
+        if std::env::var("BOX_DBG").is_ok() { for x in &s.items { println!("    слой {} прозр {:.2} коробка <{}> {:.0},{:.0} {:.0}×{:.0} фон {:?} рамка {:?} цвет {:?} скругл {:?}", x.0, x.2.a, page.dom[x.1].tag, x.2.r.x, x.2.r.y, x.2.r.w, x.2.r.h, x.2.bg, x.2.b, x.2.bc, x.2.rad); } }
         let srcs: Vec<&String> = s.items.iter().filter_map(|x| x.2.src.as_ref()).collect();
         let imgs = page.dom.iter().filter(|d| d.tag == "img").count();
         if std::env::var("IMG_DBG").is_ok() { let mut m: HashMap<String, (usize, usize, usize, String)> = HashMap::new(); for (i, d) in page.dom.iter().enumerate().filter(|(_, d)| d.tag == "img") { let e = m.entry(d.attr("class").unwrap_or("-").to_string()).or_default(); e.0 += 1; if d.attr("src").map_or(false, |x| !x.is_empty()) { e.1 += 1; if e.3.is_empty() { e.3 = d.attr("src").unwrap().chars().take(60).collect(); } } if s.hits.iter().any(|h| h.1 == i) { e.2 += 1; } } for (k, v) in m { println!("    img class={k:?} всего {} с адресом {} с местом {} {}", v.0, v.1, v.2, v.3); }  for (i, _d) in page.dom.iter().enumerate().filter(|(_, d)| d.tag == "img" && d.attr("src").map_or(false, |x| x.contains("i.ytimg.com/vi"))).take(1) { let mut k = i; for _ in 0..4 { println!("    превью-предок <{} {:?}> {:?}", page.dom[k].tag, page.dom[k].attr("class").map(|c| c.chars().take(50).collect::<String>()), s.hits.iter().find(|h| h.1 == k).map(|h| (h.2.x, h.2.y, h.2.w, h.2.h))); k = page.dom[k].parent; } } }
@@ -376,9 +376,10 @@ fn test(url: &str, acts: Vec<String>) {
         let font = |p: &str| FontVec::try_from_vec(std::fs::read(p).unwrap()).unwrap();
         let (fr, fb) = (font(&fa), font(&fb)); let mut gc = HashMap::new();
         let (mut b1, mut b2) = (vec![0u32; (VW * VH) as usize], vec![0u32; (VW * VH) as usize]);
-        Canvas { buf: &mut b1, w: VW as i32, h: VH as i32, sc: 1.0 }.paint_with(&s, scroll, &fr, &fb, &mut gc, &HashMap::new());
+        let (pnb, png) = Canvas { buf: &mut b1, w: VW as i32, h: VH as i32, sc: 1.0 }.paint_with(&s, scroll, &fr, &fb, &mut gc, &HashMap::new()); if std::env::var("PIX_DBG").is_ok() { println!("  нарисовано коробок {pnb}, букв {png}, фон холста {:06x}", s.canvas); }
         Canvas { buf: &mut b2, w: VW as i32, h: VH as i32, sc: 1.0 }.paint_with(&s, scroll, &fr, &fb, &mut gc, &im);
         let diff = b1.iter().zip(&b2).filter(|(a, b)| a != b).count();
+        if std::env::var("PIX_DBG").is_ok() { let mut u: HashMap<u32, usize> = HashMap::new(); for &c in &b1 { *u.entry(c).or_default() += 1; } let mut u: Vec<_> = u.into_iter().collect(); u.sort_by_key(|x| std::cmp::Reverse(x.1)); println!("  цвета: {:?}, размер {}", &u[..u.len().min(6)], b1.len()); let w = VW as usize; println!("  не белых точек по полосам по 50 px: {}", (0..(VH as usize / 50)).map(|r| b1[r * 50 * w..(r + 1) * 50 * w].iter().filter(|&&c| c & 0xffffff != 0xffffff).count().to_string()).collect::<Vec<_>>().join(" ")); }
         let svgs: Vec<&layout::paint::Item> = s.items.iter().map(|x| &x.2).filter(|x| x.svg.is_some() && x.r.y - scroll < vh && x.r.y + x.r.h - scroll > 0.0).collect();
         let ink: usize = svgs.iter().map(|x| x.svg.as_ref().unwrap().al.iter().filter(|&&a| a > 127).count()).sum();
         println!("  значков svg на экране {}, закрашено точек {}: {}", svgs.len(), ink, svgs.iter().take(12).map(|x| format!("{:.0},{:.0} {:.0}×{:.0}", x.r.x, x.r.y, x.r.w, x.r.h)).collect::<Vec<_>>().join("; "));

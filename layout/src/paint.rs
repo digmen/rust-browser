@@ -36,7 +36,8 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
         clip[i] = pc;
         let Some(r) = l.rects[i] else { continue };
         if !fixed[i] { h = h.max(r.y + r.h); }
-        if dom[i].is_el() && s.overflow_hidden { clip[i] = inter(pc, r); }
+        // overflow корня (html, body) относится к окну и содержимое не обрезает
+        if dom[i].is_el() && s.overflow_hidden && !matches!(dom[i].tag.as_str(), "html" | "body") { clip[i] = inter(pc, r); }
         if dom[i].is_el() && s.visible && r.w > 0.0 && r.h > 0.0 { hits.push((layer[i], i, r, fixed[i], pc)); }
         if !dom[i].is_el() || !s.visible { continue; }
         let ph = matches!(dom[i].tag.as_str(), "img" | "video" | "canvas" | "iframe") && r.w > 4.0 && r.h > 4.0;
