@@ -10,7 +10,38 @@ use std::cell::{RefCell, UnsafeCell};
 use std::rc::{Rc, Weak};
 use std::time::Instant;
 #[path = "../jsre.rs"] mod jsre;
-#[global_allocator] static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+// Аллокатор-счётчик: считает живые байты и их пик (нужно для замеров памяти, PROG_DBG=1)
+struct Counting;
+static LIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static PEAK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+unsafe impl std::alloc::GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
+        use std::sync::atomic::Ordering::Relaxed;
+        let n = LIVE.fetch_add(l.size(), Relaxed) + l.size(); if n > PEAK.load(Relaxed) { PEAK.store(n, Relaxed); }
+        unsafe { mimalloc::MiMalloc.alloc(l) }
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) { LIVE.fetch_sub(l.size(), std::sync::atomic::Ordering::Relaxed); unsafe { mimalloc::MiMalloc.dealloc(p, l) } }
+    unsafe fn alloc_zeroed(&self, l: std::alloc::Layout) -> *mut u8 {
+        use std::sync::atomic::Ordering::Relaxed;
+        let n = LIVE.fetch_add(l.size(), Relaxed) + l.size(); if n > PEAK.load(Relaxed) { PEAK.store(n, Relaxed); }
+        unsafe { mimalloc::MiMalloc.alloc_zeroed(l) }
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, new: usize) -> *mut u8 {
+        use std::sync::atomic::Ordering::Relaxed;
+        if new >= l.size() { let n = LIVE.fetch_add(new - l.size(), Relaxed) + new - l.size(); if n > PEAK.load(Relaxed) { PEAK.store(n, Relaxed); } } else { LIVE.fetch_sub(l.size() - new, Relaxed); }
+        unsafe { mimalloc::MiMalloc.realloc(p, l, new) }
+    }
+}
+#[global_allocator] static ALLOC: Counting = Counting;
+unsafe extern "C" { fn mi_process_info(elapsed: *mut usize, user: *mut usize, sys: *mut usize, cur_rss: *mut usize, peak_rss: *mut usize, cur_commit: *mut usize, peak_commit: *mut usize, faults: *mut usize); }
+// «живое МБ / пик живого МБ / RSS МБ / пик RSS МБ» одной строкой
+fn mem_line() -> String {
+    use std::sync::atomic::Ordering::Relaxed;
+    let mut z = [0usize; 8];
+    unsafe { mi_process_info(&mut z[0], &mut z[1], &mut z[2], &mut z[3], &mut z[4], &mut z[5], &mut z[6], &mut z[7]); }
+    format!("live {:.0} peak {:.0} rss {:.0} peak_rss {:.0} commit {:.0}", LIVE.load(Relaxed) as f64 / 1e6, PEAK.load(Relaxed) as f64 / 1e6, z[3] as f64 / 1e6, z[4] as f64 / 1e6, z[5] as f64 / 1e6)
+}
+static PROG_DBG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 // ---------- разбор (как в jsrun) ----------
 fn fix_surrogates(j: String) -> String {
@@ -34,6 +65,7 @@ fn prog(stage: &str, a: usize, b: usize) {
     if !PROG_ON.load(std::sync::atomic::Ordering::Relaxed) { return; }
     let ms = PROG_T0.get_or_init(Instant::now).elapsed().as_millis();
     use std::io::Write; let mut o = std::io::stdout().lock(); let _ = writeln!(o, "PROG {stage} {a} {b} {ms}"); let _ = o.flush();
+    if *PROG_DBG.get_or_init(|| std::env::var("PROG_DBG").is_ok()) { eprintln!("MEM {stage} {a} {b} {ms}ms: {}", mem_line()); }
 }
 static PT: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
 fn pt_add(i: usize, t: Instant) { PT[i].fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed); }
@@ -48,7 +80,10 @@ fn parse_tree(src: &str) -> Option<Value> {
         if ret.diagnostics.has_errors() { return None; }
     }
     pt_add(0, t); let t = Instant::now();
+    let dbg = src.len() > 1_000_000 && std::env::var("PROG_DBG").is_ok();
+    if dbg { eprintln!("MEM parse {} байт: после oxc (арена {} МБ): {}", src.len(), alloc.used_bytes() / 1_000_000, mem_line()); }
     let j = fix_surrogates(ret.program.to_estree_json(false, false));
+    if dbg { eprintln!("MEM parse: JSON-строка {} МБ: {}", j.len() / 1_000_000, mem_line()); }
     pt_add(1, t); let t = Instant::now();
     let mut de = serde_json::Deserializer::from_str(&j);
     de.disable_recursion_limit();

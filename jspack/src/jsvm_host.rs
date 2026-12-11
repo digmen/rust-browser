@@ -230,6 +230,8 @@ impl VM {
             if with_value { self.throw_err(3, "Invalid or unexpected token"); }
             return Err("SyntaxError: не разобрался".into());
         };
+        let dbg_big = src.len() > 100_000 && *PROG_DBG.get_or_init(|| std::env::var("PROG_DBG").is_ok());
+        if dbg_big { eprintln!("MEM script {} байт: после разбора в дерево: {}", src.len(), mem_line()); }
         let rk = " ev";
         if with_value {
             if let Some(body) = tree.get_mut("body").and_then(|b| b.as_array_mut()) {
@@ -245,8 +247,10 @@ impl VM {
         let mut stat = std::mem::take(&mut self.host.stat);
         let (pfid, top) = load_script(self, &mut cp, &tree, false, false, &mut stat);
         self.host.stat = stat; self.host.comp = Some(cp);
+        if dbg_big { eprintln!("MEM script {} байт: после перевода (дерево ещё живо): {}", src.len(), mem_line()); }
         // большое дерево освобождаем в другом потоке, чтобы не ждать
         if src.len() > 50_000 { std::thread::spawn(move || drop(tree)); } else { drop(tree); }
+        if dbg_big { eprintln!("MEM script {} байт: после освобождения дерева: {}", src.len(), mem_line()); }
         self.host.src_bytes += src.len(); self.host.t_compile += t0.elapsed().as_secs_f64() * 1000.0;
         let t1 = Instant::now();
         let k = self.ks(rk);
