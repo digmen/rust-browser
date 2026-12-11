@@ -1834,6 +1834,77 @@ G.ImageBitmap = iface('ImageBitmap', null); G.createImageBitmap = () => Promise.
 G.WeakRef = G.WeakRef || setName(function WeakRef(t) { if (Object(t) !== t) throw new TypeError('WeakRef: target must be an object'); hide(this, '_t', t); }, 'WeakRef'); if (!G.WeakRef.prototype.deref) G.WeakRef.prototype.deref = function () { return this._t; };
 G.FinalizationRegistry = G.FinalizationRegistry || setName(function FinalizationRegistry(cb) {}, 'FinalizationRegistry'); G.FinalizationRegistry.prototype.register = G.FinalizationRegistry.prototype.register || function () {}; G.FinalizationRegistry.prototype.unregister = G.FinalizationRegistry.prototype.unregister || function () { return false; };
 G.Intl = G.Intl || {};
+(function () {
+  const loc = (l) => { l = Array.isArray(l) ? l[0] : l; return String(l || 'en-US'); };
+  const seps = (l) => /^(ru|uk|be|pl|cs|sk|bg|fr|nb|no|sv|fi|kk|ky)/.test(l) ? [/^(fr)/.test(l) ? ' ' : ' ', ','] : /^(de|es|it|pt|tr|nl|id|da|el|ro|hr|sl|sr)/.test(l) ? ['.', ','] : [',', '.'];
+  const compactWords = (l) => /^ru/.test(l) ? [[1e12, ' трлн'], [1e9, ' млрд'], [1e6, ' млн'], [1e3, ' тыс.']] : [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
+  function fmt(x, l, o) {
+    o = o || {}; x = Number(x);
+    if (x !== x) return 'NaN'; if (x === Infinity) return '∞'; if (x === -Infinity) return '-∞';
+    const [g, d] = seps(l); let suffix = '', neg = x < 0; x = Math.abs(x);
+    let minF = o.minimumFractionDigits, maxF = o.maximumFractionDigits;
+    if (o.style === 'percent') { x *= 100; suffix = '%'; if (maxF === undefined) maxF = Math.max(minF || 0, 0); }
+    if (o.notation === 'compact') {
+      for (const [v, w] of compactWords(l)) if (x >= v) { x /= v; suffix = w + suffix; break; }
+      if (maxF === undefined) maxF = x < 100 && suffix ? 1 : 0;
+    }
+    if (minF === undefined) minF = o.style === 'currency' ? 2 : 0;
+    if (maxF === undefined) maxF = Math.max(minF, o.style === 'currency' ? 2 : 3);
+    if (maxF < minF) maxF = minF;
+    let str = x.toFixed(Math.min(maxF, 100));
+    if (str.indexOf('.') >= 0) { let [i, f] = str.split('.'); while (f.length > minF && f.endsWith('0')) f = f.slice(0, -1); str = f ? i + '.' + f : i; }
+    let [ip, fp] = str.split('.');
+    if (o.useGrouping !== false && !(o.notation === 'compact' && ip.length < 5)) ip = ip.replace(/\B(?=(\d{3})+(?!\d))/g, g);
+    let r = fp ? ip + d + fp : ip;
+    if (o.style === 'currency') { const sym = { USD: '$', EUR: '€', RUB: '₽', GBP: '£', KGS: 'с' }[o.currency] || o.currency; r = /^ru/.test(l) ? r + ' ' + sym : sym + r; }
+    return (neg ? '-' : '') + r + suffix;
+  }
+  function NumberFormat(l, o) { if (!(this instanceof NumberFormat)) return new NumberFormat(l, o); this._l = loc(l); this._o = o || {}; }
+  NumberFormat.prototype.format = function (x) { return fmt(x, this._l, this._o); };
+  NumberFormat.prototype.formatToParts = function (x) { return [{ type: 'literal', value: this.format(x) }]; };
+  NumberFormat.prototype.resolvedOptions = function () { return Object.assign({ locale: this._l, numberingSystem: 'latn' }, this._o); };
+  NumberFormat.supportedLocalesOf = (l) => [].concat(l || []);
+  const MON = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const MONR = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+  const p2 = (n) => String(n).padStart(2, '0');
+  function dfmt(d, l, o, kind) {
+    d = d === undefined ? new Date() : new Date(d); if (isNaN(d)) return 'Invalid Date';
+    o = o || {}; const ru = /^ru/.test(l); const utc = o.timeZone === 'UTC';
+    const Y = utc ? d.getUTCFullYear() : d.getFullYear(), M = utc ? d.getUTCMonth() : d.getMonth(), D = utc ? d.getUTCDate() : d.getDate();
+    const h = utc ? d.getUTCHours() : d.getHours(), mi = utc ? d.getUTCMinutes() : d.getMinutes(), se = utc ? d.getUTCSeconds() : d.getSeconds();
+    const hasDate = o.year || o.month || o.day || o.dateStyle, hasTime = o.hour || o.minute || o.second || o.timeStyle;
+    const wantDate = hasDate || (!hasTime && kind !== 'time'), wantTime = hasTime || (!hasDate && kind !== 'date' && kind === 'time') || kind === 'both' && !hasDate && !hasTime;
+    let parts = [];
+    if (wantDate) {
+      if (o.month === 'long' || o.month === 'short' || o.dateStyle === 'long' || o.dateStyle === 'medium') { const mn = ru ? MONR[M] : MON[M]; const mm = o.month === 'short' || o.dateStyle === 'medium' ? mn.slice(0, 3) : mn; parts.push(ru ? D + ' ' + mm + (o.year || o.dateStyle ? ' ' + Y + ' г.' : '') : mm + ' ' + D + (o.year || o.dateStyle ? ', ' + Y : '')); }
+      else parts.push(ru ? p2(D) + '.' + p2(M + 1) + '.' + Y : (M + 1) + '/' + D + '/' + Y);
+    }
+    if (wantTime) { const h12 = o.hour12 !== undefined ? o.hour12 : !ru; const hh = h12 ? (h % 12 || 12) : p2(h); parts.push(hh + ':' + p2(mi) + (o.second || kind === 'both' || kind === 'time' && !o.hour ? ':' + p2(se) : '') + (h12 ? (h < 12 ? ' AM' : ' PM') : '')); }
+    return parts.join(ru ? ', ' : ', ');
+  }
+  function DateTimeFormat(l, o) { if (!(this instanceof DateTimeFormat)) return new DateTimeFormat(l, o); this._l = loc(l); this._o = o || {}; }
+  DateTimeFormat.prototype.format = function (d) { return dfmt(d, this._l, this._o, 'date'); };
+  DateTimeFormat.prototype.formatToParts = function (d) { return [{ type: 'literal', value: this.format(d) }]; };
+  DateTimeFormat.prototype.resolvedOptions = function () { return { locale: this._l, calendar: 'gregory', numberingSystem: 'latn', timeZone: this._o.timeZone || 'UTC' }; };
+  DateTimeFormat.supportedLocalesOf = (l) => [].concat(l || []);
+  function PluralRules(l) { this._l = loc(l); }
+  PluralRules.prototype.select = function (n) { return n === 1 ? 'one' : 'other'; };
+  function ListFormat(l, o) { this._o = o || {}; }
+  ListFormat.prototype.format = function (a) { a = Array.from(a); const w = this._o.type === 'disjunction' ? 'or' : 'and'; return a.length < 3 ? a.join(' ' + w + ' ') : a.slice(0, -1).join(', ') + ', ' + w + ' ' + a[a.length - 1]; };
+  function RelativeTimeFormat(l, o) { this._o = o || {}; }
+  RelativeTimeFormat.prototype.format = function (v, u) { u = String(u).replace(/s$/, ''); const a = Math.abs(v); const t = a + ' ' + u + (a === 1 ? '' : 's'); return v < 0 ? t + ' ago' : 'in ' + t; };
+  function Collator(l, o) { this._o = o || {}; }
+  Collator.prototype.compare = function (a, b) { a = String(a); b = String(b); if (this._o.sensitivity === 'base' || this._o.sensitivity === 'accent') { a = a.toLowerCase(); b = b.toLowerCase(); } return a < b ? -1 : a > b ? 1 : 0; };
+  function Segmenter() {} Segmenter.prototype.segment = function (s) { return Array.from(String(s)).map((c, i) => ({ segment: c, index: i, input: s })); };
+  Object.assign(G.Intl, { NumberFormat, DateTimeFormat, PluralRules, ListFormat, RelativeTimeFormat, Collator, Segmenter, getCanonicalLocales: (l) => [].concat(l || []), supportedValuesOf: () => [] });
+  const def = (o, n, f) => Object.defineProperty(o, n, { value: f, writable: true, configurable: true, enumerable: false });
+  def(Number.prototype, 'toLocaleString', function (l, o) { return fmt(this, loc(l), o); });
+  def(Date.prototype, 'toLocaleDateString', function (l, o) { return dfmt(this, loc(l), o, 'date'); });
+  def(Date.prototype, 'toLocaleTimeString', function (l, o) { return dfmt(this, loc(l), o, 'time'); });
+  def(Date.prototype, 'toLocaleString', function (l, o) { return dfmt(this, loc(l), o, 'both'); });
+  def(Array.prototype, 'toLocaleString', function (l, o) { return this.map((x) => x == null ? '' : x.toLocaleString(l, o)).join(','); });
+  def(String.prototype, 'localeCompare', function (b, l, o) { return Collator.prototype.compare.call({ _o: o || {} }, this, b); });
+})();
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 if (!G.btoa) G.btoa = function btoa(s) { s = String(s); let r = ''; for (let i = 0; i < s.length; i += 3) { const a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2); if (a > 255 || b > 255 || c > 255) throw new DOMException("Failed to execute 'btoa' on 'Window': The string to be encoded contains characters outside of the Latin1 range.", 'InvalidCharacterError'); const n = (a << 16) | ((b || 0) << 8) | (c || 0); r += B64[n >> 18 & 63] + B64[n >> 12 & 63] + (i + 1 < s.length ? B64[n >> 6 & 63] : '=') + (i + 2 < s.length ? B64[n & 63] : '='); } return r; };
@@ -1998,7 +2069,10 @@ function serializeJ(n) {
   if (t !== 1) return serialize(n);
   const k = jidEls.length; jidEls.push(n);
   let s = '<' + n[S.name] + ' data-jid="' + k + '"';
-  for (const a of n[S.attrs]) s += ' ' + a.n + '="' + escAttr(a.v) + '"';
+  const live = n[S.name] === 'input' || n[S.name] === 'textarea';
+  for (const a of n[S.attrs]) if (!(live && a.n === 'value')) s += ' ' + a.n + '="' + escAttr(a.v) + '"';
+  if (live && n.value) s += ' value="' + escAttr(String(n.value)) + '"';
+  if (n === focused()) s += ' data-focus=""';
   s += '>';
   if (n[S.ns] === HTML_NS && voidEls.has(n[S.name])) return s;
   if (n[S.name] === 'template') s += serializeKids(n.content); else for (const c of kidsOf(n)) s += serializeJ(c);
