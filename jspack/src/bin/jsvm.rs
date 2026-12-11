@@ -957,7 +957,23 @@ impl Code {
 enum V { U, H, N, B(bool), F(f64), S(Rc<str>), A(Rc<RefCell<Vec<V>>>), O(Rc<RefCell<Obj>>), C(Rc<Clo>), Nat(Nat), It(Rc<RefCell<(Vec<V>, usize)>>), Re(Rc<ReObj>),
     Sym(u32), Acc(Rc<(V, V)>), Big(Rc<i128>) }
 // объект: свойства в порядке добавления, прототип, особый вид; hidden — неперечисляемые ключи
-struct Obj { props: Vec<(u32, V)>, proto: V, kind: Kind, hidden: Vec<u32> }
+// свойства объекта: список по порядку добавления; у больших объектов поверх него строится хэш-индекс
+#[derive(Default)]
+struct Props { v: Vec<(u32, V)>, idx: Option<Box<FxHashMap<u32, u32>>> }
+impl std::ops::Deref for Props { type Target = Vec<(u32, V)>; fn deref(&self) -> &Vec<(u32, V)> { &self.v } }
+impl Props {
+    const BIG: usize = 24;
+    fn from_vec(v: Vec<(u32, V)>) -> Props { let mut p = Props { v, idx: None }; p.reindex(); p }
+    fn reindex(&mut self) { self.idx = if self.v.len() >= Self::BIG { Some(Box::new(self.v.iter().enumerate().map(|(i, x)| (x.0, i as u32)).collect())) } else { None }; }
+    #[inline] fn pos(&self, k: u32) -> Option<usize> { match &self.idx { Some(m) => m.get(&k).map(|&i| i as usize), None => self.v.iter().position(|x| x.0 == k) } }
+    #[inline] fn at(&self, k: u32) -> Option<&(u32, V)> { self.pos(k).map(|i| &self.v[i]) }
+    #[inline] fn at_mut(&mut self, k: u32) -> Option<&mut (u32, V)> { match self.pos(k) { Some(i) => Some(&mut self.v[i]), None => None } }
+    // значение по номеру места (ключ менять нельзя)
+    #[inline] fn val_mut(&mut self, i: usize) -> &mut V { &mut self.v[i].1 }
+    fn push(&mut self, x: (u32, V)) { let n = self.v.len() as u32; let k = x.0; self.v.push(x); match &mut self.idx { Some(m) => { m.insert(k, n); } None => if self.v.len() == Self::BIG { self.reindex(); } } }
+    fn retain(&mut self, f: impl FnMut(&(u32, V)) -> bool) { self.v.retain(f); self.reindex(); }
+}
+struct Obj { props: Props, proto: V, kind: Kind, hidden: Vec<u32> }
 enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), NatD(Nat, Rc<Vec<V>>), Promise(Rc<RefCell<Prom>>), Map(MapData), Set(MapData), Iter(Vec<V>, usize), Date(f64), Err, Prim(V), Buf(Bytes), Typed(TA), DView(TA), Gen(Rc<RefCell<GenSt>>) }
 #[derive(Clone)]
 struct Protos { object: V, function: V, array: V, string: V, number: V, boolean: V, bigint: V, regexp: V, symbol: V, map: V, set: V, iter: V, date: V, promise: V, genp: V, errs: Vec<V>, typed: Vec<V> }
@@ -1140,7 +1156,7 @@ impl VM {
         let prev = std::mem::replace(&mut self.dbg_key, k);
         match o {
             V::O(m) => {
-                let r = { let mb = m.borrow(); mb.props.iter().find(|(x, _)| *x == k).map(|(_, v)| v.clone()) };
+                let r = { let mb = m.borrow(); mb.props.at(k).map(|(_, v)| v.clone()) };
                 match r {
                     Some(V::Acc(a)) => self.call_getter(a.0.clone(), o),
                     Some(v) => v,
@@ -1172,7 +1188,7 @@ impl VM {
                 let p = match c.obj.get() { Some(m) => V::O(m.clone()), None => self.pr.function.clone() };
                 let r = self.lookup(p, k, o);
                 if matches!(r, V::U) && k == self.k_length { return V::F(self.fns[c.fid as usize].nparams as f64); }
-                if k == self.kk.name && c.obj.get().map_or(true, |m| !m.borrow().props.iter().any(|x| x.0 == k)) { let n = self.fns[c.fid as usize].name; return V::S(if n == u32::MAX { "".into() } else { self.keys[n as usize].clone() }); }
+                if k == self.kk.name && c.obj.get().map_or(true, |m| !m.borrow().props.pos(k).is_some()) { let n = self.fns[c.fid as usize].name; return V::S(if n == u32::MAX { "".into() } else { self.keys[n as usize].clone() }); }
                 r
             }
             V::Re(r) => match &*self.keys[k as usize] {
@@ -1200,7 +1216,7 @@ impl VM {
             let nx = match &p {
                 V::O(m) => {
                     let mb = m.borrow();
-                    if let Some((_, v)) = mb.props.iter().find(|(x, _)| *x == k) { let v = v.clone(); drop(mb); return match v { V::Acc(a) => self.call_getter(a.0.clone(), recv), v => v }; }
+                    if let Some((_, v)) = mb.props.at(k) { let v = v.clone(); drop(mb); return match v { V::Acc(a) => self.call_getter(a.0.clone(), recv), v => v }; }
                     mb.proto.clone()
                 }
                 V::C(c) => match c.obj.get() { Some(m) => V::O(m.clone()), None => self.pr.function.clone() },
@@ -1217,7 +1233,7 @@ impl VM {
                 let acc = {
                     let mut mb = m.borrow_mut();
                     let fz = !mb.hidden.is_empty() && mb.hidden.contains(&FROZEN);
-                    match mb.props.iter_mut().find(|(x, _)| *x == k) { Some(x) => { if let V::Acc(a) = &x.1 { Some(a.1.clone()) } else { if !fz { x.1 = v; } return; } } None => None }
+                    match mb.props.at_mut(k) { Some(x) => { if let V::Acc(a) = &x.1 { Some(a.1.clone()) } else { if !fz { x.1 = v; } return; } } None => None }
                 };
                 if let Some(st) = acc { self.call_setter(st, o, v); return; }
                 if self.n_setters > 0 || k == self.kk.proto { if let Some(st) = self.find_setter(o, k) { self.call_setter(st, o, v); return; } }
@@ -1246,11 +1262,11 @@ impl VM {
         let fo; let o = if let V::C(c) = o { fo = V::O(self.fobj(c)); &fo } else { o };
         let V::O(m) = o else { return };
         let mut mb = m.borrow_mut();
-        let old = mb.props.iter().position(|(x, _)| *x == k);
+        let old = mb.props.pos(k);
         let (g, st) = match old.map(|i| &mb.props[i].1) { Some(V::Acc(a)) => (a.0.clone(), a.1.clone()), _ => (V::U, V::U) };
         let acc = if set == 1 { self.n_setters += 1; (g, f) } else { (f, st) };
         let nv = V::Acc(Rc::new(acc));
-        match old { Some(i) => mb.props[i].1 = nv, None => mb.props.push((k, nv)) }
+        match old { Some(i) => *mb.props.val_mut(i) = nv, None => mb.props.push((k, nv)) }
     }
     fn get_elem(&mut self, o: &V, k: &V) -> V {
         match (o, self.elem_key(k)) {
@@ -1506,7 +1522,7 @@ impl VM {
                         let mut rb = rm.borrow_mut(); let mut tb = tm.borrow_mut();
                         tb.kind = std::mem::replace(&mut rb.kind, Kind::Plain);
                         let props = std::mem::take(&mut rb.props); let hid = std::mem::take(&mut rb.hidden);
-                        for (k, v) in props { if let Some(x) = tb.props.iter_mut().find(|(x, _)| *x == k) { x.1 = v } else { tb.props.push((k, v)) } }
+                        for (k, v) in props.v { if let Some(x) = tb.props.at_mut(k) { x.1 = v } else { tb.props.push((k, v)) } }
                         for h in hid { if !tb.hidden.contains(&h) { tb.hidden.push(h) } }
                     } }
                     push!(this) }
@@ -1521,7 +1537,7 @@ impl VM {
                     let li = raw.rfind('/').unwrap();
                     push!(V::Re(Rc::new(ReObj { pat: raw[1..li].into(), flags: raw[li + 1..].into(), comp: cell, last: std::cell::Cell::new(0), obj: Default::default() })))
                 }
-                Op::NewObj => push!(V::O(Rc::new(RefCell::new(Obj { props: Vec::with_capacity(4), proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Vec::new() })))),
+                Op::NewObj => push!(V::O(Rc::new(RefCell::new(Obj { props: Props::default(), proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Vec::new() })))),
                 Op::InitProp => { let v = pop!(); let o = last!().clone(); if a == self.kk.proto { if let V::O(m) = &o { if matches!(v, V::O(_) | V::N | V::C(_)) { m.borrow_mut().proto = v; } } } else { self.define_own(&o, a, v, false) } }
                 Op::InitElem => { let v = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); self.define_own(&o, kid, v, false) }
                 Op::InitAcc => { let fv = pop!(); let o = last!().clone(); self.init_acc(&o, a, b, fv) }
@@ -1882,11 +1898,11 @@ fn exec_script(vm: &mut VM, pfid: u32, top: &[(String, u32)]) -> Option<String> 
     for (name, slot) in top {
         if name.starts_with(' ') { continue; }
         let k = vm.ks(name);
-        let old = if let V::O(o) = &g { o.borrow().props.iter().find(|(x, _)| *x == k).map(|(_, v)| v.clone()) } else { None };
+        let old = if let V::O(o) = &g { o.borrow().props.at(k).map(|(_, v)| v.clone()) } else { None };
         let cur = match old { Some(V::Acc(a)) => match a.0 { V::Nat(Nat::GSlot(s2, i2)) => vm.slot_get(s2, i2), _ => V::U }, Some(v) => v, None => V::U };
         unsafe { (&mut *frame.s.get())[*slot as usize] = cur; }
         let acc = V::Acc(Rc::new((V::Nat(Nat::GSlot(sid, *slot)), V::Nat(Nat::GSlotSet(sid, *slot)))));
-        if let V::O(o) = &g { let mut ob = o.borrow_mut(); match ob.props.iter_mut().find(|(x, _)| *x == k) { Some(e) => e.1 = acc, None => ob.props.push((k, acc)) } }
+        if let V::O(o) = &g { let mut ob = o.borrow_mut(); match ob.props.at_mut(k) { Some(e) => e.1 = acc, None => ob.props.push((k, acc)) } }
     }
     let sl = unsafe { (*frame.s.get()).as_mut_ptr() };
     vm.run(pfid, sl, None, &g, Some(&frame));
