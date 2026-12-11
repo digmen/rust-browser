@@ -2,7 +2,7 @@
 // присылает кадры (дерево страницы), получает щелчки, прокрутку и ход времени.
 use ab_glyph::FontVec;
 use layout::layout::{Fonts, Rect};
-use layout::paint::{build, Canvas, Glyphs, Scene, Txt};
+use layout::paint::{build, load_img, Canvas, Glyphs, Images, Img, Scene, Txt};
 use layout::Page;
 use softbuffer::Surface;
 use std::collections::HashMap;
@@ -21,7 +21,15 @@ use winit::window::{Window, WindowId};
 const VW: f64 = 1280.0;
 const VH: f64 = 800.0;
 
-enum Ev { Frame { gen: u32, page: Page, title: String, url: String, nav: Vec<String> }, Done(u32), Gone(u32, String) }
+enum Ev { Frame { gen: u32, page: Page, title: String, url: String, nav: Vec<String> }, Done(u32), Gone(u32, String), Img(String, Option<Img>) }
+
+/// Загрузчики картинок: несколько потоков берут адреса из общей очереди.
+fn img_workers(proxy: EventLoopProxy<Ev>) -> std::sync::mpsc::Sender<String> {
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    let rx = std::sync::Arc::new(std::sync::Mutex::new(rx));
+    for _ in 0..6 { let rx = rx.clone(); let p = proxy.clone(); std::thread::spawn(move || loop { let Ok(u) = rx.lock().unwrap().recv() else { return }; let im = load_img(&u); if p.send_event(Ev::Img(u, im)).is_err() { return; } }); }
+    tx
+}
 
 fn find_jsvm() -> std::path::PathBuf {
     if let Ok(p) = std::env::var("RB_JSVM") { return p.into(); }
@@ -97,6 +105,7 @@ struct App {
     proxy: EventLoopProxy<Ev>, eng: Option<Engine>, gen: u32, url: String, history: Vec<String>, status: String,
     page: Option<Page>, scene: Option<Scene>, dirty: bool, fonts: Fonts, fr: FontVec, fb: FontVec, cache: Glyphs,
     vw: f32, scroll: f32, sent_scroll: f32, mouse: (f32, f32), queue: Vec<String>, last_tick: Instant, t_open: Instant, typing: bool,
+    imgs: Images, asked: std::collections::HashSet<String>, img_tx: Option<std::sync::mpsc::Sender<String>>,
     win: Option<Rc<Window>>, surf: Option<Surface<Rc<Window>, Rc<Window>>>,
 }
 
@@ -141,6 +150,7 @@ impl ApplicationHandler<Ev> for App {
                 if url != self.url { self.history.push(std::mem::replace(&mut self.url, url)); }
                 if let Some(w) = &self.win { w.set_title(&if title.is_empty() { self.url.clone() } else { format!("{title} — rust-browser") }); w.request_redraw(); }
             }
+            Ev::Img(u, im) => { if let Some(im) = im { self.imgs.insert(u, im); if let Some(w) = &self.win { w.request_redraw(); } } }
             Ev::Done(gen) if gen == self.gen => { if let Some(e) = self.eng.as_mut() { e.busy = false; } self.pump(); }
             Ev::Gone(gen, why) if gen == self.gen => { self.eng = None; if self.page.is_none() { self.status = format!("{why}: страница не открылась (подробности в журнале движка)"); } if let Some(w) = &self.win { w.request_redraw(); } }
             _ => {}
@@ -195,14 +205,22 @@ impl ApplicationHandler<Ev> for App {
                 let size = w.inner_size();
                 let (pw, ph) = (size.width.max(1), size.height.max(1));
                 let (vw, vh) = ((pw as f32 / sc).round(), (ph as f32 / sc).round());
-                if let Some(p) = &self.page { if self.dirty || vw != self.vw { self.scene = Some(build(p, &self.fonts, vw, vh, sc)); self.vw = vw; self.dirty = false; } }
+                if let Some(p) = &self.page { if self.dirty || vw != self.vw {
+                    let s = build(p, &self.fonts, vw, vh, sc); self.vw = vw; self.dirty = false;
+                    // картинки: сначала те, что ближе к верху страницы
+                    let mut want: Vec<(f32, String)> = s.items.iter().filter_map(|x| x.2.src.as_ref().map(|u| (x.2.r.y, u.clone()))).filter(|(_, u)| !self.asked.contains(u)).collect();
+                    want.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    if self.img_tx.is_none() { self.img_tx = Some(img_workers(self.proxy.clone())); }
+                    for (_, u) in want { if self.asked.insert(u.clone()) { let _ = self.img_tx.as_ref().unwrap().send(u); } }
+                    self.scene = Some(s);
+                } }
                 let surf = self.surf.as_mut().unwrap();
                 surf.resize(NonZeroU32::new(pw).unwrap(), NonZeroU32::new(ph).unwrap()).unwrap();
                 let mut buf = surf.buffer_mut().unwrap();
                 let mut cv = Canvas { buf: &mut buf, w: pw as i32, h: ph as i32, sc };
                 if let Some(scene) = &self.scene {
                     self.scroll = self.scroll.clamp(0.0, (scene.h - vh).max(0.0));
-                    cv.paint(scene, self.scroll, &self.fr, &self.fb, &mut self.cache);
+                    cv.paint_with(scene, self.scroll, &self.fr, &self.fb, &mut self.cache, &self.imgs);
                 } else { cv.buf.fill(0xffffff); }
                 if !self.status.is_empty() {
                     let dots = ".".repeat((self.t_open.elapsed().as_millis() / 400 % 4) as usize);
@@ -243,13 +261,27 @@ fn test(url: &str, acts: Vec<String>) {
             Ok(Ev::Frame { page: p, title, url, nav, .. }) => { println!("кадр {:.1} с: «{}» {} узлов {} переходы {:?}", t0.elapsed().as_secs_f64(), title, url, p.dom.len(), nav); *page = Some(p); }
             Ok(Ev::Done(_)) => { e.busy = false; return true; }
             Ok(Ev::Gone(_, w)) => { println!("{w}"); return false; }
+            Ok(Ev::Img(..)) => {}
             Err(_) => { println!("нет ответа"); return false; }
         }
     };
     // первый кадр приходит без DONE
     loop { match rx.recv_timeout(Duration::from_secs(180)) { Ok(Ev::Frame { page: p, title, url, .. }) => { println!("страница за {:.1} с: «{}» {} узлов {}", t0.elapsed().as_secs_f64(), title, p.dom.len(), url); page = Some(p); break; } Ok(Ev::Gone(_, w)) => { println!("{w}"); return; } _ => { println!("нет ответа"); return; } } }
     let mut scroll = 0.0f32;
-    let show = |page: &Page, scroll: f32| { let t = Instant::now(); let s = build(page, &fonts, vw, vh, 1.0); println!("  раскладка {:.0} мс, высота {:.0}, коробок {}, на экране: {}", t.elapsed().as_secs_f64() * 1000.0, s.h, s.items.len(), screen_text(&s, scroll, vh)); s };
+    let show = |page: &Page, scroll: f32| { let t = Instant::now(); let s = build(page, &fonts, vw, vh, 1.0); println!("  раскладка {:.0} мс, высота {:.0}, коробок {}, на экране: {}", t.elapsed().as_secs_f64() * 1000.0, s.h, s.items.len(), screen_text(&s, scroll, vh));
+        let srcs: Vec<&String> = s.items.iter().filter_map(|x| x.2.src.as_ref()).collect();
+        let imgs = page.dom.iter().filter(|d| d.tag == "img").count();
+        if std::env::var("IMG_DBG").is_ok() { let mut m: HashMap<String, (usize, usize, usize, String)> = HashMap::new(); for (i, d) in page.dom.iter().enumerate().filter(|(_, d)| d.tag == "img") { let e = m.entry(d.attr("class").unwrap_or("-").to_string()).or_default(); e.0 += 1; if d.attr("src").map_or(false, |x| !x.is_empty()) { e.1 += 1; if e.3.is_empty() { e.3 = d.attr("src").unwrap().chars().take(60).collect(); } } if s.hits.iter().any(|h| h.1 == i) { e.2 += 1; } } for (k, v) in m { println!("    img class={k:?} всего {} с адресом {} с местом {} {}", v.0, v.1, v.2, v.3); }  for (i, d) in page.dom.iter().enumerate().filter(|(_, d)| d.tag == "img" && d.attr("src").map_or(false, |x| x.contains("i.ytimg.com/vi"))).take(1) { let mut k = i; for _ in 0..4 { println!("    превью-предок <{} {:?}> {:?}", page.dom[k].tag, page.dom[k].attr("class").map(|c| c.chars().take(50).collect::<String>()), s.hits.iter().find(|h| h.1 == k).map(|h| (h.2.x, h.2.y, h.2.w, h.2.h))); k = page.dom[k].parent; } } }
+        // на видимом экране: скачать картинки, нарисовать с ними и без, посчитать изменившиеся точки
+        let vis: Vec<&String> = s.items.iter().filter(|x| x.2.r.y - scroll < vh && x.2.r.y + x.2.r.h - scroll > 0.0).filter_map(|x| x.2.src.as_ref()).collect();
+        let mut im: Images = HashMap::new(); for u in &vis { if let Some(i) = load_img(u) { im.insert(u.to_string(), i); } }
+        let font = |p: &str| FontVec::try_from_vec(std::fs::read(p).unwrap()).unwrap();
+        let (fr, fb) = (font(&fa), font(&fb)); let mut gc = HashMap::new();
+        let (mut b1, mut b2) = (vec![0u32; (VW * VH) as usize], vec![0u32; (VW * VH) as usize]);
+        Canvas { buf: &mut b1, w: VW as i32, h: VH as i32, sc: 1.0 }.paint_with(&s, scroll, &fr, &fb, &mut gc, &HashMap::new());
+        Canvas { buf: &mut b2, w: VW as i32, h: VH as i32, sc: 1.0 }.paint_with(&s, scroll, &fr, &fb, &mut gc, &im);
+        let diff = b1.iter().zip(&b2).filter(|(a, b)| a != b).count();
+        println!("  картинок в дереве {imgs}, с местом и адресом {}, на экране {}, раскодировано {}, нарисованных точек картинок {:.0}% экрана", srcs.len(), vis.len(), im.len(), diff as f64 * 100.0 / b1.len() as f64); s };
     let mut scene = show(page.as_ref().unwrap(), scroll);
     for a in acts {
         let a = if let Some(t) = a.strip_prefix("text:") {
@@ -266,6 +298,7 @@ fn test(url: &str, acts: Vec<String>) {
         else if let Some(ms) = a.strip_prefix("wait:") { writeln!(e.stdin, "tick {ms}").unwrap(); }
         else if let Some(t) = a.strip_prefix("type:") { writeln!(e.stdin, "type {t}").unwrap(); }
         else if let Some(k) = a.strip_prefix("key:") { writeln!(e.stdin, "key {k}").unwrap(); }
+        else if let Some(js) = a.strip_prefix("eval:") { writeln!(e.stdin, "eval {}", js.replace('\n', " ")).unwrap(); }
         if !wait(&mut e, &mut page) { break; }
         scene = show(page.as_ref().unwrap(), scroll);
     }
@@ -303,7 +336,7 @@ fn main() {
     let el = EventLoop::<Ev>::with_user_event().build().unwrap();
     let mut app = App {
         proxy: el.create_proxy(), eng: None, gen: 0, url, history: vec![], status: String::new(), page: None, scene: None, dirty: false,
-        fonts: Fonts::from_files(&pa, &pb), fr, fb, cache: HashMap::new(), vw: 0.0, scroll: 0.0, sent_scroll: 0.0, mouse: (0.0, 0.0), queue: vec![], typing: false,
+        fonts: Fonts::from_files(&pa, &pb), fr, fb, cache: HashMap::new(), vw: 0.0, scroll: 0.0, sent_scroll: 0.0, mouse: (0.0, 0.0), queue: vec![], typing: false, imgs: HashMap::new(), asked: Default::default(), img_tx: None,
         last_tick: Instant::now(), t_open: Instant::now(), win: None, surf: None,
     };
     el.run_app(&mut app).unwrap();

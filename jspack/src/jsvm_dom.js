@@ -666,7 +666,7 @@ reflect(G.HTMLAnchorElement.prototype, ['target', 'download', 'rel', 'hreflang',
 def(G.HTMLAnchorElement.prototype, { get text() { return textOf(this); }, set text(v) { this.textContent = v; }, get relList() { return mkTokens(this, 'rel'); }, toString() { return this.href; } });
 htmlClass('HTMLAreaElement', ['area'], urlParts('href'));
 const HTMLImageElement = htmlClass('HTMLImageElement', ['img'], {
-  get complete() { return !attrGet(this, 'src') || !!this._done; }, get naturalWidth() { return 0; }, get naturalHeight() { return 0; }, get currentSrc() { return this.src; },
+  get complete() { return !attrGet(this, 'src') || !!this._done; }, get naturalWidth() { return this._done ? 320 : 0; }, get naturalHeight() { return this._done ? 180 : 0; }, get currentSrc() { return this.src; },
   get width() { return parseInt(attrGet(this, 'width'), 10) || 0; }, set width(v) { attrSet(this, 'width', String(v | 0)); },
   get height() { return parseInt(attrGet(this, 'height'), 10) || 0; }, set height(v) { attrSet(this, 'height', String(v | 0)); },
   decode() { return Promise.reject(domErr('The source image cannot be decoded.', 'EncodingError')); },
@@ -674,7 +674,8 @@ const HTMLImageElement = htmlClass('HTMLImageElement', ['img'], {
 reflect(HTMLImageElement.prototype, ['alt', 'srcset', 'sizes', ['crossOrigin', 'crossorigin'], ['useMap', 'usemap'], ['referrerPolicy', 'referrerpolicy'], 'decoding', 'loading', ['fetchPriority', 'fetchpriority']]);
 reflect(HTMLImageElement.prototype, ['src'], 'url'); reflect(HTMLImageElement.prototype, [['isMap', 'ismap']], 'bool');
 // картинки пока не грузятся: как в Chrome без сети, приходит error
-function imgLoad(img) { img._done = false; const src = attrGet(img, 'src'); if (!src) return; setTimeout(() => { if (attrGet(img, 'src') !== src) return; img._done = true; fire(img, 'error'); }, 0); }
+function imgLoad(img) { img._done = false; const src = attrGet(img, 'src'); if (!src) return; setTimeout(() => { if (attrGet(img, 'src') !== src) return; img._done = true; fire(img, /^(https?:|data:image|blob:)/.test(img.src) ? 'load' : 'error'); }, 0); }
+// картинки скачивает и рисует окно; движку размер неизвестен — считаем превью 16:9
 G.Image = setName(function Image(w, h) { const i = document.createElement('img'); if (w !== undefined) i.width = w; if (h !== undefined) i.height = h; return i; }, 'Image');
 G.Image.prototype = HTMLImageElement.prototype;
 const formish = { get form() { return this.closest('form'); }, get labels() { return mkList(NodeList, []); }, get validity() { return { valid: true, valueMissing: false, typeMismatch: false, patternMismatch: false, tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false, customError: false }; },
@@ -1298,11 +1299,30 @@ def(ResizeObserver.prototype, {
   unobserve(t) { const i = this._t.indexOf(t); if (i >= 0) this._t.splice(i, 1); }, disconnect() { this._t = []; },
 });
 const IntersectionObserver = iface('IntersectionObserver', null, function IntersectionObserver(cb, o) { hide(this, '_cb', cb); hide(this, '_t', []); this.root = (o && o.root) || null; this.rootMargin = (o && o.rootMargin) || '0px 0px 0px 0px'; this.thresholds = [].concat((o && o.threshold) || 0); });
+// раскладки в движке нет: картинку на видимом месте считаем попавшей в окно (ленивые превью), остальное — нет
+// (бесконечная подгрузка не запускается сама). Состояние пересматривается, пока за целью следят, как в браузере.
+const ioLive = new Set(); let ioTimer = 0;
+function ioVis(t) { return t.localName === 'img' ? estW(t) : 0; }
+function ioEntry(t, w) { const r = mkRect(0, 0, w, w ? 1 : 0); const e = Object.create(G.IntersectionObserverEntry.prototype); hide(e, '_i', w > 0); return Object.assign(e, { target: t, time: performance.now(), rootBounds: mkRect(0, 0, G.innerWidth, G.innerHeight), boundingClientRect: r, intersectionRect: r, isVisible: w > 0 }); }
+function ioScan() {
+  ioTimer = 0;
+  for (const o of ioLive) {
+    const ch = [];
+    for (const t of o._t) { const w = ioVis(t); const was = o._s.get(t); if (was === undefined || (was > 0) !== (w > 0)) { o._s.set(t, w); ch.push(ioEntry(t, w)); } }
+    if (ch.length) try { o._cb(ch, o); } catch (e) { report(e); }
+    if (!o._t.length) ioLive.delete(o);
+  }
+  if (!ioTimer && ioLive.size && [...ioLive].some(o => o._t.some(t => t.localName === 'img'))) ioTimer = setTimeout(ioScan, 100);
+}
+function ioKick() { if (!ioTimer) ioTimer = setTimeout(ioScan, 0); }
 def(IntersectionObserver.prototype, {
-  observe(t) { if (this._t.indexOf(t) >= 0) return; this._t.push(t); requestAnimationFrame(() => { if (this._t.indexOf(t) < 0) return; const r = mkRect(0, 0, 0, 0); try { this._cb([{ target: t, time: performance.now(), rootBounds: mkRect(0, 0, G.innerWidth, G.innerHeight), boundingClientRect: r, intersectionRect: r, isIntersecting: false, intersectionRatio: 0, isVisible: false }], this); } catch (e) { report(e); } }); },
-  unobserve(t) { const i = this._t.indexOf(t); if (i >= 0) this._t.splice(i, 1); }, disconnect() { this._t = []; }, takeRecords() { return []; },
+  observe(t) { if (!this._s) hide(this, '_s', new Map()); if (this._t.indexOf(t) >= 0) return; this._t.push(t); this._s.delete(t); ioLive.add(this); ioKick(); },
+  unobserve(t) { const i = this._t.indexOf(t); if (i >= 0) this._t.splice(i, 1); if (this._s) this._s.delete(t); }, disconnect() { this._t = []; if (this._s) this._s.clear(); ioLive.delete(this); }, takeRecords() { return []; },
 });
 iface('IntersectionObserverEntry', null); iface('ResizeObserverEntry', null);
+// по этим полям в прототипе страницы узнают «настоящий» IntersectionObserver и не ставят свою замену
+Object.defineProperty(G.IntersectionObserverEntry.prototype, 'isIntersecting', { get() { return this._i; }, configurable: true });
+Object.defineProperty(G.IntersectionObserverEntry.prototype, 'intersectionRatio', { get() { return this._i ? 1 : 0; }, configurable: true });
 const PerformanceObserver = iface('PerformanceObserver', null, function PerformanceObserver(cb) { this._cb = cb; });
 def(PerformanceObserver.prototype, { observe() {}, disconnect() {}, takeRecords() { return []; } });
 PerformanceObserver.supportedEntryTypes = ['element', 'event', 'first-input', 'largest-contentful-paint', 'layout-shift', 'long-animation-frame', 'longtask', 'mark', 'measure', 'navigation', 'paint', 'resource', 'visibility-state'];
@@ -1949,6 +1969,8 @@ function serializeJ(n) {
   return s + '</' + n[S.name] + '>';
 }
 host.frame = function () { jidEls.length = 0; return JSON.stringify({ url: PAGE.url, title: document.title, nav: navLog.splice(0), html: serializeJ(document.documentElement) }); };
+// отладка: выполнить выражение на живой странице (команда eval)
+host.eval = function (src) { try { return String(Function(src)()); } catch (e) { return 'ошибка: ' + e; } };
 host.click = function (jid, x, y) {
   const el = jidEls[jid]; if (!el || !el[S.parent] && el !== document.documentElement) return 'нет элемента';
   const base = { bubbles: true, cancelable: true, composed: true, view: G, clientX: x, clientY: y, screenX: x, screenY: y, pageX: x, pageY: y, button: 0, detail: 1 };

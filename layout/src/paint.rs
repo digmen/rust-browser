@@ -6,7 +6,7 @@ use ab_glyph::{point, Font, FontVec, PxScale, ScaleFont};
 use std::collections::HashMap;
 use std::time::Instant;
 
-pub struct Item {pub r: Rect, pub bg: [u8; 4], pub bc: [u8; 4], pub b: [f32; 4], pub rad: f32, pub a: f32, pub clip: Rect, pub fixed: bool, pub ph: bool }
+pub struct Item {pub r: Rect, pub bg: [u8; 4], pub bc: [u8; 4], pub b: [f32; 4], pub rad: f32, pub a: f32, pub clip: Rect, pub fixed: bool, pub ph: bool, pub src: Option<String> }
 pub struct Txt {pub r: Rect, pub t: String, pub fs: f32, pub bold: bool, pub c: [u8; 4], pub a: f32, pub clip: Rect, pub fixed: bool }
 pub struct Scene {pub items: Vec<(i32, usize, Item)>, pub texts: Vec<(i32, usize, Txt)>, pub h: f32, pub canvas: u32, pub hits: Vec<(i32, usize, Rect, bool, Rect)> }
 
@@ -41,7 +41,8 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
         if !dom[i].is_el() || !s.visible { continue; }
         let ph = matches!(dom[i].tag.as_str(), "img" | "video" | "canvas" | "iframe") && r.w > 4.0 && r.h > 4.0;
         if s.bg[3] == 0 && s.border.iter().all(|&b| b == 0.0) && !ph { continue; }
-        items.push((layer[i], i, Item { r, bg: s.bg, bc: s.border_color, b: s.border, rad: s.radius, a: alpha[i], clip: pc, fixed: fixed[i], ph }));
+        let src = if dom[i].tag == "img" && ph { dom[i].attr("src").filter(|u| u.starts_with("http") || u.starts_with("//")).map(|u| if u.starts_with("//") { format!("https:{u}") } else { u.to_string() }) } else { None };
+        items.push((layer[i], i, Item { r, bg: s.bg, bc: s.border_color, b: s.border, rad: s.radius, a: alpha[i], clip: pc, fixed: fixed[i], ph, src }));
     }
     let mut texts = vec![];
     for (k, t) in l.texts.iter().enumerate() {
@@ -70,6 +71,20 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
     eprintln!("сцена {:.0}×{:.0}: коробок {} текстов {} за {:.0} мс", vw, h, items.len(), texts.len(), t0.elapsed().as_secs_f64() * 1000.0);
     hits.sort_by_key(|x| (x.0, x.1));
     Scene { items, texts, h, canvas: root_bg, hits }
+}
+
+/// Картинка, раскодированная в пиксели 0xRRGGBB с прозрачностью.
+pub struct Img { pub w: u32, pub h: u32, pub px: Vec<u32>, pub al: Vec<u8> }
+pub type Images = HashMap<String, Img>;
+
+/// Скачать и раскодировать картинку (jpeg, png, webp, gif).
+pub fn load_img(url: &str) -> Option<Img> {
+    let r = net::get(url)?; if r.status >= 400 { return None; }
+    let im = image::load_from_memory(&r.body).ok()?.to_rgba8();
+    let (w, h) = im.dimensions();
+    let mut px = Vec::with_capacity((w * h) as usize); let mut al = Vec::with_capacity((w * h) as usize);
+    for p in im.pixels() { px.push((p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32); al.push(p[3]); }
+    Some(Img { w, h, px, al })
 }
 
 pub type Glyphs = HashMap<(char, bool, u32), (i32, i32, usize, usize, Vec<u8>)>;
@@ -132,7 +147,37 @@ impl Canvas<'_> {
         }
         drawn
     }
-    pub fn paint(&mut self, sc: &Scene, scroll: f32, fr: &FontVec, fb: &FontVec, cache: &mut Glyphs) -> (usize, usize) {
+    /// Картинка вписывается с обрезкой (как object-fit: cover), углы скругляются.
+    pub fn image(&mut self, r: Rect, rad: f32, im: &Img, alpha: f32, clip: Rect) {
+        let sc = self.sc;
+        let (x0, y0, x1, y1) = (r.x * sc, r.y * sc, (r.x + r.w) * sc, (r.y + r.h) * sc);
+        if x1 <= x0 || y1 <= y0 || im.w == 0 || im.h == 0 { return; }
+        let k = ((x1 - x0) / im.w as f32).max((y1 - y0) / im.h as f32);
+        let (ox, oy) = ((im.w as f32 * k - (x1 - x0)) / 2.0, (im.h as f32 * k - (y1 - y0)) / 2.0);
+        let rad = (rad * sc).min((x1 - x0) / 2.0).min((y1 - y0) / 2.0).max(0.0);
+        let (cx0, cy0, cx1, cy1) = (clip.x * sc, clip.y * sc, (clip.x + clip.w) * sc, (clip.y + clip.h) * sc);
+        let iy0 = y0.max(cy0).floor().max(0.0) as i32; let iy1 = y1.min(cy1).ceil().min(self.h as f32) as i32;
+        let ix0 = x0.max(cx0).floor().max(0.0) as i32; let ix1 = x1.min(cx1).ceil().min(self.w as f32) as i32;
+        for y in iy0..iy1 {
+            let fy = y as f32 + 0.5;
+            let sy = (((fy - y0 + oy) / k) as u32).min(im.h - 1);
+            for x in ix0..ix1 {
+                let fx = x as f32 + 0.5;
+                let mut a = alpha;
+                if rad > 0.0 {
+                    let ccx = if fx < x0 + rad { Some(x0 + rad) } else if fx > x1 - rad { Some(x1 - rad) } else { None };
+                    let ccy = if fy < y0 + rad { Some(y0 + rad) } else if fy > y1 - rad { Some(y1 - rad) } else { None };
+                    if let (Some(a1), Some(b1)) = (ccx, ccy) { let d = ((fx - a1).powi(2) + (fy - b1).powi(2)).sqrt(); a *= (rad - d + 0.5).clamp(0.0, 1.0); }
+                }
+                let sx = (((fx - x0 + ox) / k) as u32).min(im.w - 1);
+                let i = (sy * im.w + sx) as usize;
+                let a = a * im.al[i] as f32 / 255.0;
+                if a > 0.0 { let p = &mut self.buf[(y * self.w + x) as usize]; *p = if a >= 1.0 { im.px[i] } else { blend(*p, im.px[i], a) }; }
+            }
+        }
+    }
+    pub fn paint(&mut self, sc: &Scene, scroll: f32, fr: &FontVec, fb: &FontVec, cache: &mut Glyphs) -> (usize, usize) { self.paint_with(sc, scroll, fr, fb, cache, &HashMap::new()) }
+    pub fn paint_with(&mut self, sc: &Scene, scroll: f32, fr: &FontVec, fb: &FontVec, cache: &mut Glyphs, imgs: &Images) -> (usize, usize) {
         self.buf.fill(sc.canvas);
         let mut nb = 0; let mut ng = 0;
         let vis_h = self.h as f32 / self.sc;
@@ -154,6 +199,7 @@ impl Canvas<'_> {
                     self.rrect(inner, (it.rad - it.b[0]).max(0.0), fill, if it.bg[3] > 0 { it.a * it.bg[3] as f32 / 255.0 } else { 1.0 }, clip);
                 } else if it.bg[3] > 0 { self.rrect(r, it.rad, rgb(it.bg), it.a * it.bg[3] as f32 / 255.0, clip); }
                 else if it.ph { self.rrect(r, it.rad, 0xe5e5e5, it.a, clip); }
+                if let Some(im) = it.src.as_ref().and_then(|u| imgs.get(u)) { self.image(r, it.rad, im, it.a, clip); }
             }
             while ti < sc.texts.len() && sc.texts[ti].0 == layer {
                 let t = &sc.texts[ti].2; ti += 1;

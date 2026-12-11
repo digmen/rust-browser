@@ -50,7 +50,7 @@ pub struct Style {
     pub column: bool, pub reverse: bool, pub wrap: bool, pub grow: f32, pub shrink: f32, pub basis: Val,
     pub justify: u8, pub align_items: u8, pub align_self: u8, pub gap_row: Val, pub gap_col: Val, pub order: i32,
     pub font_size: f32, pub line_height: f32, pub bold: bool, pub nowrap: bool, pub pre: bool, pub text_align: u8,
-    pub overflow_hidden: bool, pub visible: bool, pub color: [u8; 4], pub bg: [u8; 4], pub border_color: [u8; 4], pub radius: f32, pub aspect: Option<f32>,
+    pub overflow_hidden: bool, pub visible: bool, pub color: [u8; 4], pub bg: [u8; 4], pub border_color: [u8; 4], pub radius: f32, pub aspect: Option<f32>, pub tr: Option<(Val, Val)>,
     pub line_clamp: u32, pub opacity: f32, pub z: i32, pub float: u8,
     pub custom: Rc<HashMap<String, String>>,
 }
@@ -65,7 +65,7 @@ impl Style {
             column: false, reverse: false, wrap: false, grow: 0.0, shrink: 1.0, basis: Val::Auto,
             justify: 0, align_items: 0, align_self: 255, gap_row: Val::Px(0.0), gap_col: Val::Px(0.0), order: 0,
             font_size: 16.0, line_height: -1.2, bold: false, nowrap: false, pre: false, text_align: 0,
-            overflow_hidden: false, visible: true, color: [0, 0, 0, 255], bg: [0, 0, 0, 0], border_color: [0, 0, 0, 0], radius: 0.0, aspect: None,
+            overflow_hidden: false, visible: true, color: [0, 0, 0, 255], bg: [0, 0, 0, 0], border_color: [0, 0, 0, 0], radius: 0.0, aspect: None, tr: None,
             line_clamp: 0, opacity: 1.0, z: 0, float: 0,
             custom: Rc::new(HashMap::new()),
         }
@@ -472,6 +472,17 @@ fn compute(map: &HashMap<String, String>, parent: &Style, custom: Rc<HashMap<Str
     s.overflow_hidden = ["overflow-x", "overflow-y"].iter().any(|k| matches!(kw(map, k).as_deref(), Some("hidden") | Some("auto") | Some("scroll") | Some("clip") | Some("overlay")));
     if let Some(v) = kw(map, "background-color") { if let Some(col) = parse_color(&v, s.color) { s.bg = col; } }
     if let Some(v) = map.get("border-radius").and_then(|v| parse_len(v, &c)).and_then(|l| l.resolve(None)) { s.radius = v; }
+    // transform: только сдвиги translate / translateX / translateY (проценты — от своей коробки)
+    if let Some(v) = map.get("transform") {
+        let (mut x, mut y) = (Val::Px(0.0), Val::Px(0.0)); let mut any = false;
+        for part in v.split(')') {
+            let part = part.trim(); let Some((f, a)) = part.split_once('(') else { continue };
+            let args: Vec<&str> = a.split(',').map(|t| t.trim()).collect();
+            let pl = |t: &str| parse_len(t, &c).unwrap_or(Val::Px(0.0));
+            match f.trim() { "translate" => { x = pl(args[0]); if let Some(b) = args.get(1) { y = pl(b); } any = true; } "translateX" => { x = pl(args[0]); any = true; } "translateY" => { y = pl(args[0]); any = true; } "translate3d" => { x = pl(args[0]); if let Some(b) = args.get(1) { y = pl(b); } any = true; } _ => {} }
+        }
+        if any { s.tr = Some((x, y)); }
+    }
     if let Some(v) = kw(map, "aspect-ratio") {
         let v = v.trim_start_matches("auto").trim();
         let r = if let Some((a, b)) = v.split_once('/') { parse_num(a, &c).zip(parse_num(b, &c)).map(|(a, b)| a / b) } else { parse_num(v, &c) };

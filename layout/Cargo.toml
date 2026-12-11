@@ -9,6 +9,7 @@ serde_json = "1"
 ab_glyph = "0.2"
 winit = "0.30"
 softbuffer = "0.4"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 net = { path = "../net" }
 
 [[bin]]

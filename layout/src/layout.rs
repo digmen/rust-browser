@@ -34,6 +34,8 @@ pub struct L<'a> {
     measure: bool, mcache: HashMap<(usize, u32, u32, u32, u32), f32>, icache: HashMap<(usize, bool), f32>,
     abs: Vec<Vec<(usize, f32, f32)>>, fixed: Vec<(usize, f32, f32)>,
     pub layouts: usize,
+    // высота содержимого блока, внутри которого идёт строка: для height: 100% у строчных блоков (картинок)
+    run_ch: Option<f32>,
 }
 
 enum Pc { Word { t: String, w: f32, node: usize }, Space { w: f32 }, Atom { node: usize, w: f32, h: f32, m: [f32; 4] }, Open(usize, f32), Close(usize, f32), Br }
@@ -44,7 +46,7 @@ const REPLACED: &[&str] = &["img", "svg", "video", "iframe", "canvas", "embed", 
 
 impl<'a> L<'a> {
     pub fn new(dom: &'a [Node], st: &'a [Style], fonts: &'a Fonts, vw: f32, vh: f32) -> L<'a> {
-        L { dom, st, fonts, vw, vh, rects: vec![None; dom.len()], texts: vec![], placed: vec![], measure: false, mcache: HashMap::new(), icache: HashMap::new(), abs: vec![], fixed: vec![], layouts: 0 }
+        L { dom, st, fonts, vw, vh, rects: vec![None; dom.len()], texts: vec![], placed: vec![], measure: false, mcache: HashMap::new(), icache: HashMap::new(), abs: vec![], fixed: vec![], layouts: 0, run_ch: None }
     }
 
     pub fn run(&mut self) {
@@ -91,8 +93,9 @@ impl<'a> L<'a> {
     }
     fn pbh(&self, n: usize, cbw: f32) -> f32 { let (_, _, p, b) = self.edges(n, cbw); p[1] + p[3] + b[1] + b[3] }
     fn pbv(&self, n: usize, cbw: f32) -> f32 { let (_, _, p, b) = self.edges(n, cbw); p[0] + p[2] + b[0] + b[2] }
-    fn bw(&self, n: usize, v: f32, cbw: f32) -> f32 { if self.st[n].border_box { v } else { v + self.pbh(n, cbw) } }
-    fn bh(&self, n: usize, v: f32, cbw: f32) -> f32 { if self.st[n].border_box { v } else { v + self.pbv(n, cbw) } }
+    // при box-sizing: border-box коробка не меньше своих отступов и рамок (height: 0 + padding-top: 56% = пропорция)
+    fn bw(&self, n: usize, v: f32, cbw: f32) -> f32 { if self.st[n].border_box { v.max(self.pbh(n, cbw)) } else { v + self.pbh(n, cbw) } }
+    fn bh(&self, n: usize, v: f32, cbw: f32) -> f32 { if self.st[n].border_box { v.max(self.pbv(n, cbw)) } else { v + self.pbv(n, cbw) } }
     fn clamp_w(&self, n: usize, mut w: f32, cbw: Option<f32>) -> f32 {
         let s = &self.st[n];
         let c = cbw.unwrap_or(0.0);
@@ -259,6 +262,10 @@ impl<'a> L<'a> {
             let items = self.abs.pop().unwrap();
             self.layout_abs(items, Rect { x: x + b[3], y: y + b[0], w: w - b[1] - b[3], h: h - b[0] - b[2] });
         }
+        if let (Some((tx, ty)), false) = (&s.tr, self.measure) {
+            let (dx, dy) = (tx.resolve(Some(w)).unwrap_or(0.0), ty.resolve(Some(h)).unwrap_or(0.0));
+            if dx != 0.0 || dy != 0.0 { self.shift(rs, ts, dx, dy); }
+        }
         if s.position == Pos::Relative && !self.measure {
             let dx = s.inset[3].resolve(Some(cbw)).or_else(|| s.inset[1].resolve(Some(cbw)).map(|r| -r)).unwrap_or(0.0);
             let dy = s.inset[0].resolve(cbh).or_else(|| s.inset[2].resolve(cbh).map(|r| -r)).unwrap_or(0.0);
@@ -324,7 +331,7 @@ impl<'a> L<'a> {
             if !self.is_text(k) && st[k].out_of_flow() { self.push_abs(k, cx, y + pend.max(0.0)); continue; }
             if self.inline_level(k) { run.push(k); continue; }
             if !run.is_empty() {
-                let h = self.inline_run(n, &run, cx, y + pend.max(0.0), cw, clamp);
+                self.run_ch = ch; let h = self.inline_run(n, &run, cx, y + pend.max(0.0), cw, clamp);
                 if h > 0.0 { y += pend.max(0.0) + h; pend = 0.0; }
                 run.clear();
             }
@@ -335,7 +342,7 @@ impl<'a> L<'a> {
             y = top + h;
             pend = m[2];
         }
-        if !run.is_empty() { let h = self.inline_run(n, &run, cx, y + pend.max(0.0), cw, clamp); if h > 0.0 { y += pend.max(0.0) + h; pend = 0.0; } }
+        if !run.is_empty() { self.run_ch = ch; let h = self.inline_run(n, &run, cx, y + pend.max(0.0), cw, clamp); if h > 0.0 { y += pend.max(0.0) + h; pend = 0.0; } }
         (y + pend.max(0.0) - cy).max(0.0)
     }
 
@@ -385,13 +392,14 @@ impl<'a> L<'a> {
         }
         let (m, ..) = self.edges(k, cw);
         let w = if let Some(w) = self.spec_w(k, Some(cw)) { w }
-            else if self.replaced(k) { let (iw, ih) = self.replaced_size(k, Some(cw)); let w = match (s.height.resolve(None), iw > 0.0 && ih > 0.0) { (Some(h), true) => h * iw / ih, _ => iw }; self.clamp_w(k, self.bw(k, w, cw), Some(cw)) }
+            else if self.replaced(k) { let (iw, ih) = self.replaced_size(k, Some(cw)); let w = match (s.height.resolve(self.run_ch), iw > 0.0 && ih > 0.0) { (Some(h), true) => h * iw / ih, _ => iw }; self.clamp_w(k, self.bw(k, w, cw), Some(cw)) }
             else { let f = self.fit(k, cw - m[1] - m[3]); self.clamp_w(k, f, Some(cw)) };
-        let h = self.measure(k, w, None, cw, None);
+        let rch = self.run_ch; let h = self.measure(k, w, None, cw, rch); self.run_ch = rch;
         out.push(Pc::Atom { node: k, w, h, m });
     }
 
     fn inline_run(&mut self, blk: usize, items: &[usize], cx: f32, cy: f32, cw: f32, clamp: u32) -> f32 {
+        let rch = self.run_ch;
         let st = self.st;
         let mut pcs = vec![];
         for &k in items { self.collect_inline(k, cw, &mut pcs); }
@@ -446,7 +454,7 @@ impl<'a> L<'a> {
                     Pc::Atom { node, w, h, m } => {
                         at_start = false;
                         let ay = y + lh - h - m[2];
-                        if !self.measure { self.layout(*node, x + m[3], ay, *w, None, cw, None); }
+                        if !self.measure { self.layout(*node, x + m[3], ay, *w, None, cw, rch); self.run_ch = rch; }
                         for &o in &open { let e = boxes.entry(o).or_insert((x, ay, x + w, ay + h)); e.0 = e.0.min(x); e.1 = e.1.min(ay); e.2 = e.2.max(x + w + m[1] + m[3]); e.3 = e.3.max(ay + h); }
                         x += w + m[1] + m[3];
                     }

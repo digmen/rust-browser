@@ -2064,6 +2064,7 @@ fn serve(vm: &mut VM, h: &V) {
             Some("tick") => ("", vec![], num(1).max(16.0)),
             Some("type") => ("type", vec![V::S(line.splitn(2, ' ').nth(1).unwrap_or("").into())], 300.0),
             Some("key") => ("key", vec![V::S(p.get(1).copied().unwrap_or("").into())], 1500.0),
+            Some("eval") => ("eval", vec![V::S(line.splitn(2, ' ').nth(1).unwrap_or("").into())], 16.0),
             Some("quit") | None => break,
             _ => continue,
         };
@@ -2071,7 +2072,7 @@ fn serve(vm: &mut VM, h: &V) {
             let k = vm.ks(call); let f = vm.get_prop(h, k);
             let n = argv.len(); for a in argv { vm.st.push(a); }
             let r = vm.invoke(f, h.clone(), n);
-            if let Some(e) = vm.exc.take() { eprintln!("{}: {}", call, vm.to_str(&e)); } else if call == "click" { eprintln!("щелчок: {}", vm.to_str(&r)); }
+            if let Some(e) = vm.exc.take() { eprintln!("{}: {}", call, vm.to_str(&e)); } else if call == "click" || call == "eval" { eprintln!("{}: {}", if call == "click" { "щелчок" } else { "eval" }, vm.to_str(&r)); }
         }
         vm.lp.limit = vm.lp.clock + run_ms;
         vm.event_loop();
