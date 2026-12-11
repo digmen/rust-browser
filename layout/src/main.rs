@@ -6,7 +6,7 @@ use std::time::Instant;
 fn snap_report(file: &str, vw: f32, vh: f32) {
     use ab_glyph::FontVec;
     let html = std::fs::read_to_string(file).expect("снимок не читается");
-    let page = layout::Page { dom: layout::html::parse(&html), list: vec![] };
+    let page = layout::Page { dom: layout::html::parse(&html), list: vec![], url: String::new() };
     let fonts = layout::layout::Fonts::load();
     let scene = layout::paint::build(&page, &fonts, vw, vh, 1.0);
     let font = |p: &str| FontVec::try_from_vec(std::fs::read(p).unwrap()).unwrap();
@@ -32,6 +32,17 @@ fn snap_report(file: &str, vw: f32, vh: f32) {
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let get = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned();
+    if let Some(f) = get("--check") {
+        // --check <страница.html> [--viewport 800x600] [--verbose]; код возврата 1, если что-то не совпало
+        let (vw, vh) = get("--viewport")
+            .and_then(|v| {
+                let (x, y) = v.split_once('x')?;
+                Some((x.parse().ok()?, y.parse().ok()?))
+            })
+            .unwrap_or((800.0f32, 600.0f32));
+        let bad = layout::check::check_file(&f, vw, vh, a.iter().any(|x| x == "--verbose"));
+        std::process::exit(if bad == 0 { 0 } else { 1 });
+    }
     if let Some(f) = get("--snap") {
         let (vw, vh) = get("--viewport")
             .and_then(|v| {

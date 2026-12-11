@@ -1,3 +1,4 @@
+pub mod check;
 pub mod css;
 pub mod html;
 pub mod layout;
@@ -35,9 +36,11 @@ caption { text-align: center }
 hr { border: 1px inset; margin: .5em auto }
 "#;
 
+/// Страница на входе слоя вёрстки: дерево, файлы стилей и адрес (от него считаются относительные ссылки).
 pub struct Page {
     pub dom: Vec<html::Node>,
     pub list: Vec<(String, String)>,
+    pub url: String,
 }
 
 /// Загружает отчёт jsvm (поле html) и список css-файлов страницы.
@@ -56,7 +59,7 @@ pub fn load(rep: &str, cssdir: Option<&str>) -> Page {
                 .collect()
         })
         .unwrap_or_default();
-    Page { dom, list }
+    Page { dom, list, url: j["url"].as_str().unwrap_or("").to_string() }
 }
 
 /// Таблица стилей в порядке документа: <link rel=stylesheet> → файл, <style> → текст.
