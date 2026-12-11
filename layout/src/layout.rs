@@ -40,6 +40,7 @@ pub struct L<'a> {
 
 enum Pc { Word { t: String, w: f32, node: usize }, Space { w: f32 }, Atom { node: usize, w: f32, h: f32, m: [f32; 4] }, Open(usize, f32), Close(usize, f32), Br }
 
+fn rw_active(w: f32, b: f32, y: f32) -> f32 { if y < b { w } else { 0.0 } }
 fn col(a: f32, b: f32) -> f32 { if a >= 0.0 && b >= 0.0 { a.max(b) } else if a < 0.0 && b < 0.0 { a.min(b) } else { a + b } }
 
 const REPLACED: &[&str] = &["img", "svg", "video", "iframe", "canvas", "embed", "object", "input", "textarea", "select", "audio", "math"];
@@ -313,7 +314,7 @@ impl<'a> L<'a> {
         let s = &st[k];
         let w = if let Some(w) = self.spec_w(k, Some(cw)) { w }
             else if self.replaced(k) { let (iw, ih) = self.replaced_size(k, Some(cw)); let w = match (s.height.resolve(None), iw > 0.0 && ih > 0.0) { (Some(h), true) => h * iw / ih, _ => iw }; self.clamp_w(k, self.bw(k, w, cw), Some(cw)) }
-            else if s.float != 0 || s.display == Disp::Grid && false { self.fit(k, cw - m[1] - m[3]) }
+            else if s.float != 0 || self.dom[k].tag == "table" { self.fit(k, cw - m[1] - m[3]) }
             else { self.clamp_w(k, cw - m[1] - m[3], Some(cw)) };
         let ml = if ma[1] && ma[3] { ((cw - w) / 2.0).max(0.0) } else if ma[3] && !ma[1] { cw - w - m[1] } else { m[3] };
         (w, ml)
@@ -327,23 +328,42 @@ impl<'a> L<'a> {
         let mut y = cy;
         let mut pend = 0.0f32;
         let mut run: Vec<usize> = vec![];
+        // плавающие: ширина и нижняя граница слева и справа; текст и блоки рядом сужаются
+        let (mut lw, mut lb, mut rw, mut rb) = (0.0f32, f32::MIN, 0.0f32, f32::MIN);
+        macro_rules! eff { ($y:expr) => {{ let l = if $y < lb { lw } else { 0.0 }; let r = if $y < rb { rw } else { 0.0 }; (cx + l, (cw - l - r).max(20.0)) }}; }
         for k in kids {
             if !self.is_text(k) && st[k].out_of_flow() { self.push_abs(k, cx, y + pend.max(0.0)); continue; }
             if self.inline_level(k) { run.push(k); continue; }
             if !run.is_empty() {
-                self.run_ch = ch; let h = self.inline_run(n, &run, cx, y + pend.max(0.0), cw, clamp);
+                let (ex, ew) = eff!(y + pend.max(0.0));
+                self.run_ch = ch; let h = self.inline_run(n, &run, ex, y + pend.max(0.0), ew, clamp);
                 if h > 0.0 { y += pend.max(0.0) + h; pend = 0.0; }
                 run.clear();
             }
             let (m, ..) = self.edges(k, cw);
+            if st[k].float != 0 && st[k].display != Disp::None {
+                let top = y + pend.max(0.0);
+                let (ex, ew) = eff!(top);
+                let (w, _) = self.block_w(k, ew);
+                let w = w.min(ew);
+                let total = w + m[1] + m[3];
+                let ra = rw_active(rw, rb, top);
+                let x = if st[k].float == 1 { ex + m[3] } else { cx + cw - ra - total + m[3] };
+                let h = self.layout(k, x, top + m[0], w, None, ew, ch);
+                let bottom = top + m[0] + h + m[2];
+                if st[k].float == 1 { lw = (if top < lb { lw } else { 0.0 }) + total; lb = bottom; } else { rw = ra + total; rb = bottom; }
+                continue;
+            }
+            let (ex, ew) = eff!(y + col(pend, m[0]));
             let top = y + col(pend, m[0]);
-            let (w, ml) = self.block_w(k, cw);
-            let h = self.layout(k, cx + ml, top, w, None, cw, ch);
+            let (w, ml) = self.block_w(k, ew);
+            let h = self.layout(k, ex + ml, top, w, None, ew, ch);
             y = top + h;
             pend = m[2];
         }
-        if !run.is_empty() { self.run_ch = ch; let h = self.inline_run(n, &run, cx, y + pend.max(0.0), cw, clamp); if h > 0.0 { y += pend.max(0.0) + h; pend = 0.0; } }
-        (y + pend.max(0.0) - cy).max(0.0)
+        if !run.is_empty() { let (ex, ew) = eff!(y + pend.max(0.0)); self.run_ch = ch; let h = self.inline_run(n, &run, ex, y + pend.max(0.0), ew, clamp); if h > 0.0 { y += pend.max(0.0) + h; pend = 0.0; } }
+        let end = (y + pend.max(0.0)).max(lb).max(rb);
+        (end - cy).max(0.0)
     }
 
     // ---------- строки ----------

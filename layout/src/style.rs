@@ -306,7 +306,10 @@ pub fn expand(name: &str, v: &str, out: &mut Vec<(String, String)>) {
         "place-content" => { let p: Vec<&str> = v.split_ascii_whitespace().collect(); put("align-content".into(), p[0].into()); put("justify-content".into(), p.get(1).unwrap_or(&p[0]).to_string()); }
         "place-self" => { let p: Vec<&str> = v.split_ascii_whitespace().collect(); put("align-self".into(), p[0].into()); put("justify-self".into(), p.get(1).unwrap_or(&p[0]).to_string()); }
         "overflow" => { let p: Vec<&str> = v.split_ascii_whitespace().collect(); put("overflow-x".into(), p[0].into()); put("overflow-y".into(), p.get(1).unwrap_or(&p[0]).to_string()); }
-        "background" => { let c = crate::css::split_top(v, b' ').into_iter().rev().find(|t| parse_color(t, [0; 4]).is_some()).unwrap_or("transparent"); put("background-color".into(), c.trim().into()); }
+        "background" => {
+            let c = crate::css::split_top(v, b' ').into_iter().rev().find(|t| parse_color(t, [0; 4]).is_some()).unwrap_or("transparent"); put("background-color".into(), c.trim().into());
+            if let Some(g) = crate::css::split_top(v, b' ').into_iter().find(|t| t.contains("gradient(")) { put("background-image".into(), g.trim().into()); }
+        }
         "border-radius" => put("border-radius".into(), v.split('/').next().unwrap_or("0").trim().into()),
         "font" => {
             let p: Vec<&str> = v.split_ascii_whitespace().collect();
@@ -353,7 +356,11 @@ pub fn compute_all(dom: &[Node], sheet: &Sheet, env: &Env) -> Vec<Style> {
         let inline = nd.attr("style").map(crate::css::parse_decls).unwrap_or_default();
         for (di, dc) in inline.iter().enumerate() { hits.push((dc.imp as u8, 2, u32::MAX, u32::MAX, usize::MAX, di)); }
         hits.sort_unstable_by_key(|h| (h.0, h.1, h.2, h.3, h.5));
-        let decl = |h: &(u8, u8, u32, u32, usize, usize)| -> (&str, &str) { if h.4 == usize::MAX { let x = &inline[h.5]; (x.name.as_str(), x.value.as_str()) } else { let x = &sheet.rules[h.4].decls[h.5]; (x.name.as_str(), x.value.as_str()) } };
+        // атрибуты HTML, которые действуют как стили (border, cellpadding, bgcolor…): ниже любых правил
+        let hint = presentation_hints(nd, dom, e);
+        for (di, _) in hint.iter().enumerate() { hits.push((0, 0, 0, 0, usize::MAX - 1, di)); }
+        hits.sort_unstable_by_key(|h| (h.0, h.1, h.2, h.3, h.5));
+        let decl = |h: &(u8, u8, u32, u32, usize, usize)| -> (&str, &str) { if h.4 == usize::MAX - 1 { let x = &hint[h.5]; (x.name.as_str(), x.value.as_str()) } else if h.4 == usize::MAX { let x = &inline[h.5]; (x.name.as_str(), x.value.as_str()) } else { let x = &sheet.rules[h.4].decls[h.5]; (x.name.as_str(), x.value.as_str()) } };
         // 1) переменные
         let mut custom = parent.custom.clone();
         let mut own = false;
@@ -390,6 +397,41 @@ pub fn compute_all(dom: &[Node], sheet: &Sheet, env: &Env) -> Vec<Style> {
         out.push(st);
     }
     out
+}
+
+/// первый цвет градиента: linear-gradient(to right, #fff 0%, ...) → #fff
+fn gradient_first(g: &str) -> Option<[u8; 4]> {
+    let open = g.find('(')?; let inner = &g[open + 1..g.rfind(')')?];
+    for part in crate::css::split_top(inner, b',') {
+        let t = part.trim();
+        if let Some(tok) = crate::css::split_top(t, b' ').into_iter().next() { if let Some(c) = parse_color(&tok.to_ascii_lowercase(), [0; 4]) { return Some(c); } }
+    }
+    None
+}
+
+fn presentation_hints(nd: &Node, dom: &[Node], e: usize) -> Vec<crate::css::Decl> {
+    let mut v = vec![];
+    let mut add = |n: &str, x: String| v.push(crate::css::Decl { name: n.into(), value: x, imp: false });
+    let px = |a: &str| -> String { if a.ends_with('%') || a.ends_with("px") { a.to_string() } else { format!("{}px", a.trim()) } };
+    let tag = nd.tag.as_str();
+    if let Some(c) = nd.attr("bgcolor") { add("background-color", c.to_string()); }
+    if tag == "font" { if let Some(c) = nd.attr("color") { add("color", c.to_string()); } }
+    if matches!(tag, "table" | "td" | "th" | "tr") {
+        if let Some(w) = nd.attr("width").filter(|w| !w.is_empty()) { add("width", px(w)); }
+        if let Some(a) = nd.attr("align") { if tag != "table" { add("text-align", a.to_string()); } else if a == "center" { add("margin-left", "auto".into()); add("margin-right", "auto".into()); } }
+    }
+    if tag == "table" { if let Some(b) = nd.attr("border").and_then(|b| b.trim().parse::<f32>().ok()).filter(|b| *b > 0.0) { add("border", format!("{b}px solid #808080")); } }
+    if matches!(tag, "td" | "th") {
+        // родительская таблица: border и cellpadding
+        let mut t = nd.parent; let mut up = 0;
+        while up < 4 && t != 0 && dom[t].tag != "table" { if dom[t].parent == t { break; } t = dom[t].parent; up += 1; }
+        if dom[t].tag == "table" {
+            if dom[t].attr("border").and_then(|b| b.trim().parse::<f32>().ok()).map_or(false, |b| b > 0.0) { add("border", "1px solid #808080".into()); }
+            if let Some(cp) = dom[t].attr("cellpadding") { add("padding", px(cp)); }
+        }
+    }
+    let _ = e;
+    v
 }
 
 fn kw(map: &HashMap<String, String>, k: &str) -> Option<String> { map.get(k).map(|s| s.trim().to_ascii_lowercase()) }
@@ -472,6 +514,8 @@ fn compute(map: &HashMap<String, String>, parent: &Style, custom: Rc<HashMap<Str
     s.order = map.get("order").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
     s.overflow_hidden = ["overflow-x", "overflow-y"].iter().any(|k| matches!(kw(map, k).as_deref(), Some("hidden") | Some("auto") | Some("scroll") | Some("clip") | Some("overlay")));
     if let Some(v) = kw(map, "background-color") { if let Some(col) = parse_color(&v, s.color) { s.bg = col; } }
+    // градиент рисовать пока не умеем: берём первый цвет, чтобы кнопка и плашка не пропадали
+    if s.bg[3] == 0 { if let Some(g) = map.get("background-image").filter(|g| g.contains("gradient(")) { if let Some(c) = gradient_first(g) { s.bg = c; } } }
     if let Some(v) = map.get("border-radius") {
         // 1–4 значения как у margin; проценты хранятся отрицательной долей (−0.5 = 50%), px считаются при рисовании
         let vs: Vec<f32> = v.split_ascii_whitespace().filter_map(|t| {

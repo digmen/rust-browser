@@ -25,7 +25,12 @@ input { padding: 1px 2px; border: 2px inset }
 img, svg, video, canvas, iframe { display: inline-block }
 svg:not(:root) { overflow: hidden }
 iframe { border: 2px inset }
-table { display: block }
+table { display: block; box-sizing: border-box }
+thead, tbody, tfoot, caption { display: block }
+tr { display: flex }
+td, th { display: block; flex: 1 1 0; padding: 1px; min-width: 0 }
+th { font-weight: bold; text-align: center }
+caption { text-align: center }
 hr { border: 1px inset; margin: .5em auto }
 "#;
 
