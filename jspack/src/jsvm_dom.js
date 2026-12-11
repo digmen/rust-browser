@@ -612,6 +612,7 @@ function reflect(proto, list, kind) {
 reflect(HTMLElement.prototype, ['title', 'lang', 'dir', 'accessKey', 'autocapitalize', 'nonce', 'enterKeyHint', 'inputMode', 'popover']);
 reflect(HTMLElement.prototype, ['hidden', 'inert', 'autofocus', ['draggableAttr', 'draggable']], 'bool');
 reflect(HTMLElement.prototype, [['tabIndex', 'tabindex']], 'int');
+const clicking = new WeakSet();
 def(HTMLElement.prototype, {
   get style() { let s = this[S.style]; if (!s) { s = mkStyle(this); hide(this, S.style, s); } return s; },
   set style(v) { this.style.cssText = v; },
@@ -626,7 +627,8 @@ def(HTMLElement.prototype, {
   get offsetParent() { return null; }, get offsetTop() { return 0; }, get offsetLeft() { return 0; }, get offsetWidth() { return estW(this); }, get offsetHeight() { return 0; },
   focus() { if (document._active !== this) { const old = document._active; document._active = this; if (old) { fire(old, 'blur', {}, G.FocusEvent); fire(old, 'focusout', { bubbles: true, composed: true, relatedTarget: this }, G.FocusEvent); } fire(this, 'focus', {}, G.FocusEvent); fire(this, 'focusin', { bubbles: true, composed: true, relatedTarget: old || null }, G.FocusEvent); } },
   blur() { if (document._active === this) { document._active = null; fire(this, 'blur', {}, G.FocusEvent); } },
-  click() { if (this.disabled) return; fire(this, 'click', { bubbles: true, cancelable: true, composed: true }, MouseEvent); },
+  // флаг «щелчок уже идёт»: повторный click() на том же элементе из обработчика ничего не делает (как в Chrome)
+  click() { if (this.disabled || clicking.has(this)) return; clicking.add(this); try { fire(this, 'click', { bubbles: true, cancelable: true, composed: true }, MouseEvent); } finally { clicking.delete(this); } },
   attachInternals() { return { setFormValue() {}, setValidity() {}, states: new Set(), form: null, labels: [], role: null, ariaLabel: null }; },
   showPopover() {}, hidePopover() {}, togglePopover() { return false; },
 });

@@ -8,7 +8,7 @@ use corosensei::stack::DefaultStack;
 enum GIn { Next(V), Throw(V), Ret(V) }
 type GCo = Coroutine<GIn, V, Result<V, V>, DefaultStack>;
 // state: 0 ещё не запускался, 1 приостановлен на yield, 2 выполняется, 3 закончен
-struct GenSt { co: Option<GCo>, stack: Vec<V>, yld: *const Yielder<GIn, V>, state: u8, kind: u8, promise: V,
+struct GenSt { co: Option<GCo>, stack: Vec<V>, yld: *const Yielder<GIn, V>, state: u8, kind: u8, promise: V, lo: usize,
     start: Option<(Rc<Clo>, V, Vec<V>)> }
 enum GStep { Yielded(V), Done(V) }
 
@@ -24,7 +24,7 @@ fn gen_of(v: &V) -> Option<Rc<RefCell<GenSt>>> {
 
 impl VM {
     fn gen_make(&mut self, clo: Rc<Clo>, this: V, args: Vec<V>, kind: u8) -> V {
-        let st = GenSt { co: None, stack: Vec::new(), yld: std::ptr::null(), state: 0, kind, promise: V::U, start: Some((clo, this, args)) };
+        let st = GenSt { co: None, stack: Vec::new(), yld: std::ptr::null(), state: 0, kind, promise: V::U, lo: 0, start: Some((clo, this, args)) };
         let g = Rc::new(RefCell::new(st));
         if kind == 2 {
             let p = self.new_promise();
@@ -44,12 +44,13 @@ impl VM {
             let mut b = g.borrow_mut(); b.state = 3; b.start = None;
             return match inp { GIn::Next(_) => Ok(GStep::Done(V::U)), GIn::Throw(e) => Err(e), GIn::Ret(v) => Ok(GStep::Done(v)) };
         }
-        let (mut co, mut stack, yld) = {
+        let (mut co, mut stack, yld, colo) = {
             let mut b = g.borrow_mut(); b.state = 2;
             if b.co.is_none() {
                 let (clo, this, args) = b.start.take().unwrap();
                 let vmp: *mut VM = self;
                 let stk = match self.costacks.pop() { Some(s) => s, None => DefaultStack::new(CO_STACK).expect("стек сопрограммы") };
+                b.lo = { use corosensei::stack::Stack; stk.limit().get() + (4 << 20) };
                 b.co = Some(Coroutine::with_stack(stk, move |y: &Yielder<GIn, V>, _first: GIn| -> Result<V, V> {
                     let vm = unsafe { &mut *vmp };
                     vm.ylds.push(y as *const _);
@@ -61,11 +62,14 @@ impl VM {
                 }));
                 b.stack = self.genstacks.pop().unwrap_or_else(|| Vec::with_capacity(GEN_STACK));
             }
-            (b.co.take().unwrap(), std::mem::take(&mut b.stack), b.yld)
+            (b.co.take().unwrap(), std::mem::take(&mut b.stack), b.yld, b.lo)
         };
         std::mem::swap(&mut self.st, &mut stack);
         if !yld.is_null() { self.ylds.push(yld); }
+        // свой предел стека у сопрограммы: её стек отдельный и меньше
+        let lo = std::mem::replace(&mut self.stk_lo, colo);
         let r = co.resume(inp);
+        self.stk_lo = lo;
         let yld = self.ylds.pop().unwrap_or(std::ptr::null());
         std::mem::swap(&mut self.st, &mut stack);
         let mut b = g.borrow_mut();

@@ -1115,7 +1115,7 @@ struct VM {
     pr: Protos, kk: KK, global: V, arr_props: FxHashMap<usize, (Weak<RefCell<Vec<V>>>, Vec<(u32, V)>)>, arr_props_gc: usize,
     n_setters: usize, new_target: bool, rng: u64, sym_n: u32, lp: Loop, cur_data: Option<Rc<Vec<V>>>,
     host: Host, last_exc: Option<V>, dbg_key: u32, dbg_fn: Vec<u32>, dbg_on: bool, nat_names: std::collections::HashMap<Nat, u32>,
-    ylds: Vec<*const Yielder<GIn, V>>, gen_bypass: bool, gen_ret: Option<V>, costacks: Vec<DefaultStack>, genstacks: Vec<Vec<V>>, tpl: FxHashMap<u32, V>, cur_nt: V,
+    ylds: Vec<*const Yielder<GIn, V>>, gen_bypass: bool, gen_ret: Option<V>, costacks: Vec<DefaultStack>, genstacks: Vec<Vec<V>>, tpl: FxHashMap<u32, V>, cur_nt: V, stk_lo: usize,
 }
 
 impl VM {
@@ -1353,6 +1353,10 @@ impl VM {
     }
 
     fn run(&mut self, fid: u32, slots: *mut V, env: Option<&Rc<Frame>>, this: &V, me: Option<&Rc<Frame>>) -> V {
+        // глубокая рекурсия: как в Chrome — RangeError вместо падения всего процесса
+        let probe = 0u8; if (&probe as *const u8 as usize) < self.stk_lo {
+            if self.dbg_on { let names: Vec<String> = self.dbg_fn.iter().rev().take(40).map(|&i| { let n = self.fns[i as usize].name; format!("{}#{}", if (n as usize) < self.keys.len() { &*self.keys[n as usize] } else { "?" }, i) }).collect(); eprintln!("переполнение стека, глубина {}: {}", self.dbg_fn.len(), names.join(" < ")); }
+            return self.throw_err(2, "Maximum call stack size exceeded"); }
         if self.dbg_on { self.dbg_fn.push(fid); let r = self.run_in(fid, slots, env, this, me); self.dbg_fn.pop(); return r; }
         self.run_in(fid, slots, env, this, me)
     }
@@ -1812,7 +1816,8 @@ impl VM {
 
 fn varint(x: u32) -> usize { match x { 0..=127 => 1, 128..=16383 => 2, 16384..=2097151 => 3, _ => 4 } }
 
-fn main() { std::thread::Builder::new().stack_size(1 << 30).spawn(run).unwrap().join().unwrap(); }
+const STACK_MAIN: usize = 1 << 30;
+fn main() { std::thread::Builder::new().stack_size(STACK_MAIN).spawn(run).unwrap().join().unwrap(); }
 
 #[derive(Default)]
 struct Stat { prog_ins: usize, all_ins: usize, kinds: usize, rules: usize, depth: usize, plain_bytes: usize, comp_bytes: usize, ins_bytes: usize }
@@ -1897,7 +1902,7 @@ fn new_vm() -> VM {
     let global = mk(Kind::Plain);
     let mut vm = VM { segs: Vec::new(), fns: Vec::new(), consts: Vec::new(), gcache: Vec::new(), scripts: Vec::new(), keys: Vec::new(), key_id: FxHashMap::default(), k_length: 0,
         st: Vec::with_capacity(1 << 21), out: String::new(), steps: 0, exc: None, pool: Vec::new(), re_lit: Vec::new(),
-        pr, kk: KK::default(), global, arr_props: FxHashMap::default(), arr_props_gc: 1024, n_setters: 0, new_target: false, rng: 0x2545F4914F6CDD1D, sym_n: 0, lp: Loop::default(), cur_data: None, host: Host::default(), last_exc: None, dbg_key: 0, dbg_fn: Vec::new(), dbg_on: std::env::var("JSVM_TRACE").is_ok(), nat_names: Default::default(), ylds: Vec::new(), gen_bypass: false, gen_ret: None, costacks: Vec::new(), genstacks: Vec::new(), tpl: FxHashMap::default(), cur_nt: V::U };
+        pr, kk: KK::default(), global, arr_props: FxHashMap::default(), arr_props_gc: 1024, n_setters: 0, new_target: false, rng: 0x2545F4914F6CDD1D, sym_n: 0, lp: Loop::default(), cur_data: None, host: Host::default(), last_exc: None, dbg_key: 0, dbg_fn: Vec::new(), dbg_on: std::env::var("JSVM_TRACE").is_ok(), nat_names: Default::default(), ylds: Vec::new(), gen_bypass: false, gen_ret: None, costacks: Vec::new(), genstacks: Vec::new(), tpl: FxHashMap::default(), cur_nt: V::U, stk_lo: { let p = 0u8; (&p as *const u8 as usize).saturating_sub(STACK_MAIN - (32 << 20)) } };
     let _ = vm.steps;
     vm.k_length = vm.ks("length");
     vm.kk = KK { message: vm.ks("message"), name: vm.ks("name"), prototype: vm.ks("prototype"), constructor: vm.ks("constructor"), tostring: vm.ks("toString"), valueof: vm.ks("valueOf"),
