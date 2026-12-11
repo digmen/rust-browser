@@ -108,47 +108,30 @@ struct FnC { names: FxHashMap<u32, u32>, nslots: u32, nparams: u32, code: Vec<In
 struct FnOut { nslots: u32, nparams: u32, code: Vec<Ins>, labels: Vec<u32>, args_slot: u32, sloppy: bool, rest: bool, name: u32, kind: u8 }
 // тело функции обращается к arguments (вложенные обычные функции не считаются, стрелочные — считаются)
 // есть ли в теле стрелочная функция, обращающаяся к this (this у стрелки берётся из внешней функции)
-fn arrow_this(v: &Value, in_arrow: bool) -> bool {
+// один проход вместо трёх: 1 = arguments, 2 = new.target, 4 = this внутри стрелки (или тела цикла)
+fn scan_fn(v: &Value, in_arrow: bool, need: u8) -> u8 {
     match v {
         Value::Object(m) => {
-            let t = ty(v);
-            if t == "FunctionExpression" || t == "FunctionDeclaration" { return false; }
-            if t == "ThisExpression" || t == "Super" { return in_arrow; }
-            // тело цикла с let может стать стрелкой (свой let на каждый проход), поэтому this там тоже ловим
+            let t = m.get("type").and_then(|t| t.as_str()).unwrap_or("");
+            match t {
+                "FunctionExpression" | "FunctionDeclaration" => return 0,
+                "ThisExpression" | "Super" => return if in_arrow { 4 & need } else { 0 },
+                "Identifier" => return if m.get("name").and_then(|n| n.as_str()) == Some("arguments") { 1 & need } else { 0 },
+                "MetaProperty" if v["meta"]["name"] == "new" => return 2 & need,
+                _ => {}
+            }
             let ia = in_arrow || matches!(t, "ArrowFunctionExpression" | "ForStatement" | "WhileStatement" | "DoWhileStatement" | "ForInStatement" | "ForOfStatement");
-            m.values().any(|x| arrow_this(x, ia))
+            let mut got = 0;
+            for x in m.values() { if matches!(x, Value::Object(_) | Value::Array(_)) { got |= scan_fn(x, ia, need & !got); if got == need { break; } } }
+            got
         }
-        Value::Array(xs) => xs.iter().any(|x| arrow_this(x, in_arrow)),
-        _ => false,
+        Value::Array(xs) => { let mut got = 0; for x in xs { got |= scan_fn(x, in_arrow, need & !got); if got == need { break; } } got }
+        _ => 0,
     }
 }
 fn has_use_strict(body: &Value) -> bool {
     body["body"].as_array().map_or(false, |xs| xs.iter().take_while(|s| ty(s) == "ExpressionStatement" && s["expression"]["type"] == "Literal" && s["expression"]["value"].is_string())
         .any(|s| s["expression"]["value"] == "use strict"))
-}
-fn uses_nt(v: &Value) -> bool {
-    match v {
-        Value::Object(m) => {
-            let t = ty(v);
-            if t == "FunctionExpression" || t == "FunctionDeclaration" { return false; }
-            if t == "MetaProperty" && v["meta"]["name"] == "new" { return true; }
-            m.values().any(uses_nt)
-        }
-        Value::Array(xs) => xs.iter().any(uses_nt),
-        _ => false,
-    }
-}
-fn uses_args(v: &Value) -> bool {
-    match v {
-        Value::Object(m) => {
-            let t = ty(v);
-            if t == "FunctionExpression" || t == "FunctionDeclaration" { return false; }
-            if t == "Identifier" && m.get("name").and_then(|n| n.as_str()) == Some("arguments") { return true; }
-            m.values().any(uses_args)
-        }
-        Value::Array(xs) => xs.iter().any(uses_args),
-        _ => false,
-    }
 }
 
 // склейка частых пар команд в одну (не через метку перехода)
@@ -398,10 +381,11 @@ impl Comp {
             let np = self.f().nslots; self.f().nparams = np;
             if node["params"].as_array().unwrap().last().map_or(false, |p| ty(p) == "RestElement") { self.f().nparams = np - 1; self.f().rest = true; }
             for (_, p) in &pats { let mut ns = Vec::new(); pat_names(p, &mut ns); for n in ns { self.declare(n); } }
-            if ty(node) != "ArrowFunctionExpression" && uses_args(body) { let s = self.declare("arguments"); self.f().args_slot = s; }
         }
-        if !arrow && !program && uses_nt(body) { let s = self.declare(" nt"); self.e(Op::NewTarget, 0); self.e(Op::Store, s); }
-        if !arrow && arrow_this(body, false) { let s = self.declare(" this"); self.e(Op::This, 0); self.e(Op::Store, s); }
+        let flags = if arrow { 0 } else { scan_fn(body, false, if program { 4 } else { 7 }) };
+        if !arrow && !program && flags & 1 != 0 { let s = self.declare("arguments"); self.f().args_slot = s; }
+        if !arrow && !program && flags & 2 != 0 { let s = self.declare(" nt"); self.e(Op::NewTarget, 0); self.e(Op::Store, s); }
+        if !arrow && flags & 4 != 0 { let s = self.declare(" this"); self.e(Op::This, 0); self.e(Op::Store, s); }
         if self.f().kind == 3 { self.unsup("async generator"); self.e(Op::Pop, 0); }
         for (i, p) in pats {
             if ty(p) == "RestElement" { self.load(&format!(" p{}", i)); self.bind(&p["argument"]); continue; }

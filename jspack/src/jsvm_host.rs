@@ -241,6 +241,8 @@ impl VM {
         let mut stat = std::mem::take(&mut self.host.stat);
         let (pfid, top) = load_script(self, &mut cp, &tree, false, false, &mut stat);
         self.host.stat = stat; self.host.comp = Some(cp);
+        // большое дерево освобождаем в другом потоке, чтобы не ждать
+        if src.len() > 50_000 { std::thread::spawn(move || drop(tree)); } else { drop(tree); }
         self.host.src_bytes += src.len(); self.host.t_compile += t0.elapsed().as_secs_f64() * 1000.0;
         let t1 = Instant::now();
         let k = self.ks(rk);
