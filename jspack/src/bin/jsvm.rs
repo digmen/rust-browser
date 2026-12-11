@@ -1820,6 +1820,8 @@ fn run() {
         let g = vm.global.clone();
         let h = new_o(&vm.pr.object, Kind::Plain);
         for (k, n) in [("parse", Nat::HostParse), ("exec", Nat::HostExec), ("fetch", Nat::HostFetch), ("construct", Nat::HostConstruct), ("setProto", Nat::HostSetProto)] { let kk = vm.ks(k); vm.set_prop(&h, kk, V::Nat(n)); }
+        let (vw, vh) = opt("--viewport").and_then(|v| { let (a, b) = v.split_once('x')?; Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?)) }).unwrap_or((1100.0, 713.0));
+        for (k, x) in [("vw", vw), ("vh", vh), ("dpr", 1.0)] { let kk = vm.ks(k); vm.set_prop(&h, kk, V::F(x)); }
         let kh = vm.ks("__host"); vm.set_prop(&g, kh, h.clone());
         let ke = vm.ks("eval"); vm.set_prop(&g, ke, V::Nat(Nat::Eval));
         if let Err(m) = vm.run_source(include_str!("../jsvm_dom.js"), "prelude", false) { eprintln!("объекты браузера не поднялись: {}", m); print!("{}", vm.out); std::process::exit(1); }
@@ -1830,6 +1832,8 @@ fn run() {
         if let Some(e) = vm.exc.take() { eprintln!("загрузка оборвалась: {}", vm.to_str(&e)); }
         let tl = t0.elapsed().as_secs_f64() * 1000.0;
         let n = vm.event_loop();
+        // --after file.js: свой код после загрузки (проверки состояния страницы)
+        if let Some(p) = opt("--after") { if let Err(m) = vm.run_source(&std::fs::read_to_string(&p).unwrap(), "after", false) { eprintln!("--after: {}", m); } vm.event_loop(); }
         let kr = vm.ks("report"); let f = vm.get_prop(&h, kr);
         let rep = vm.invoke(f, h.clone(), 0);
         let kj = vm.ks("JSON"); let js = vm.get_prop(&g, kj);

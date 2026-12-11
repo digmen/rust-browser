@@ -1,0 +1,55 @@
+pub mod css;
+pub mod html;
+pub mod layout;
+pub mod style;
+
+pub const UA: &str = r#"
+html, body, div, p, section, article, header, footer, nav, main, aside, h1, h2, h3, h4, h5, h6, ul, ol, li, form, figure, figcaption, blockquote, pre, hr, dl, dt, dd, fieldset, legend, address, details, summary, center, menu, dialog, search { display: block }
+li { display: list-item }
+head, script, style, link, meta, title, template, noscript, base, datalist, param, source, track, area, map, [hidden], dialog:not([open]) { display: none }
+body { margin: 8px }
+p, blockquote, figure, dl, ul, ol, menu { margin-top: 1em; margin-bottom: 1em }
+ul, ol, menu { padding-left: 40px }
+h1 { font-size: 2em; margin-top: .67em; margin-bottom: .67em; font-weight: bold }
+h2 { font-size: 1.5em; margin-top: .83em; margin-bottom: .83em; font-weight: bold }
+h3 { font-size: 1.17em; margin-top: 1em; margin-bottom: 1em; font-weight: bold }
+h4 { margin-top: 1.33em; margin-bottom: 1.33em; font-weight: bold }
+b, strong, th { font-weight: bold }
+pre, code, kbd, samp, tt { font-family: monospace }
+pre { white-space: pre; margin: 1em 0 }
+button { display: inline-block; padding: 1px 6px; border: 2px outset; font-size: 13.333px }
+input, select, textarea { display: inline-block; font-size: 13.333px }
+input { padding: 1px 2px; border: 2px inset }
+img, svg, video, canvas, iframe { display: inline-block }
+svg:not(:root) { overflow: hidden }
+iframe { border: 2px inset }
+table { display: block }
+hr { border: 1px inset; margin: .5em auto }
+"#;
+
+
+pub struct Page { pub dom: Vec<html::Node>, pub list: Vec<(String, String)> }
+
+/// Загружает отчёт jsvm (поле html) и список css-файлов страницы.
+pub fn load(rep: &str, cssdir: Option<&str>) -> Page {
+    let j: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(rep).unwrap()).unwrap();
+    let dom = html::parse(j["html"].as_str().expect("в отчёте нет html"));
+    let list = cssdir.map(|d| std::fs::read_to_string(format!("{d}/list.txt")).unwrap_or_default().lines().filter_map(|l| { let (i, u) = l.split_once(' ')?; Some((u.to_string(), format!("{d}/{i}.css"))) }).collect()).unwrap_or_default();
+    Page { dom, list }
+}
+
+/// Таблица стилей в порядке документа: <link rel=stylesheet> → файл, <style> → текст.
+pub fn sheet(p: &Page, env: &css::Env) -> (css::Sheet, usize) {
+    let mut sheet = css::Sheet::default();
+    sheet.add_css(UA, env, 0);
+    let mut ncss = 0usize;
+    let mut used = std::collections::HashSet::new();
+    for nd in &p.dom {
+        if nd.tag == "style" { sheet.add_css(&nd.text, env, 1); ncss += nd.text.len(); }
+        if nd.tag == "link" && nd.attr("rel").map_or(false, |r| r.contains("stylesheet")) {
+            if let Some(h) = nd.attr("href") { if let Some((u, f)) = p.list.iter().find(|(u, _)| u == h || u.ends_with(h) || h.ends_with(u.as_str())) { if used.insert(u.clone()) { if let Ok(t) = std::fs::read_to_string(f) { ncss += t.len(); sheet.add_css(&t, env, 1); } } } }
+        }
+    }
+    for (u, f) in &p.list { if !used.contains(u) { if let Ok(t) = std::fs::read_to_string(f) { ncss += t.len(); sheet.add_css(&t, env, 1); } } }
+    (sheet, ncss)
+}

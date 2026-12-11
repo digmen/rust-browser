@@ -3,6 +3,7 @@
 // Выполняется нашим движком первым скриптом страницы. Без генераторов и async: движок их пока не умеет.
 (function (host) {
 'use strict';
+const VW = host.vw || 1100, VH = host.vh || 713, DPR = host.dpr || 1;
 const G = globalThis;
 const PAGE = { url: 'about:blank', origin: 'null' };
 const nativeFns = [];
@@ -800,6 +801,7 @@ function connectedTree(n) {
   const visit = (x) => {
     if (x[S.type] !== 1) return;
     if (x[S.name] === 'script' && !x[S.started] && !parsing.active) scriptInserted(x);
+    if (x[S.name] === 'link' && !x[S.started] && !parsing.active) linkInserted(x);
     if (x[S.ce] === 'undefined') { const d = ceDefs.get(x[S.name]); if (d) { upgrade(x, d); return; } }
     if (x[S.ce] === 'custom') ceCall(x, 'connectedCallback', []);
   };
@@ -1747,8 +1749,8 @@ if (!G.atob) G.atob = function atob(s) { s = String(s).replace(/[\t\n\f\r ]/g, '
     document: null, location, navigator, history, screen, localStorage, sessionStorage, customElements, crypto, trustedTypes, indexedDB, caches, CSS,
     clientInformation: navigator, styleMedia: { type: 'screen', matchMedium() { return false; } },
     name: '', status: '', closed: false, opener: null, frameElement: null, length: 0, origin: '', isSecureContext: true, crossOriginIsolated: false, originAgentCluster: false,
-    innerWidth: 1100, innerHeight: 713, outerWidth: 1100, outerHeight: 800, devicePixelRatio: 1, screenX: 0, screenY: 0, screenLeft: 0, screenTop: 0, scrollX: 0, scrollY: 0, pageXOffset: 0, pageYOffset: 0,
-    visualViewport: Object.assign(Object.create(EventTarget.prototype), { width: 1100, height: 713, scale: 1, offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0, onresize: null, onscroll: null }),
+    innerWidth: VW, innerHeight: VH, outerWidth: VW, outerHeight: VH + 87, devicePixelRatio: DPR, screenX: 0, screenY: 0, screenLeft: 0, screenTop: 0, scrollX: 0, scrollY: 0, pageXOffset: 0, pageYOffset: 0,
+    visualViewport: Object.assign(Object.create(EventTarget.prototype), { width: VW, height: VH, scale: 1, offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0, onresize: null, onscroll: null }),
     locationbar: { visible: true }, menubar: { visible: true }, personalbar: { visible: true }, scrollbars: { visible: true }, statusbar: { visible: true }, toolbar: { visible: true },
     external: { AddSearchProvider() {}, IsSearchProviderInstalled() {} }, chrome: { app: { isInstalled: false, getDetails() { return null; }, getIsInstalled() { return false; }, InstallState: {}, RunningState: {} }, runtime: undefined, loadTimes() { return {}; }, csi() { return {}; } },
     scheduler: { postTask(cb, o) { return new Promise((res, rej) => setTimeout(() => { try { res(cb()); } catch (e) { rej(e); } }, (o && o.delay) || 0)); }, yield() { return new Promise(r => setTimeout(r, 0)); } },
@@ -1827,6 +1829,13 @@ function prepareScript(el, parserInserted) {
   setTimeout(() => { runExternal(el, url); pendingAsync--; maybeLoad(); }, 0);
 }
 let inlineN = 0;
+// <link rel=stylesheet|preload> из скрипта: файл стилей «загружен» на следующем шаге (страницы ждут это событие)
+function linkInserted(el) {
+  const rel = (attrGet(el, 'rel') || '').toLowerCase(); const href = attrGet(el, 'href');
+  if (!href || !/(^|\s)(stylesheet|preload|modulepreload|prefetch)(\s|$)/.test(rel)) return;
+  el[S.started] = true; netLog.push('LINK ' + rel + ' ' + href);
+  setTimeout(() => fire(el, 'load'), 0);
+}
 function scriptInserted(el) { if (!el[S.parser]) prepareScript(el, false); }
 function scriptSrcSet(el) { if (!el[S.started] && !el[S.parser] && connected(el)) prepareScript(el, false); }
 let loadFired = false, domDone = false;

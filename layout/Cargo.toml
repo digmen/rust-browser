@@ -1,0 +1,22 @@
+[package]
+name = "layout"
+version = "0.1.0-alpha.2"
+edition = "2021"
+description = "Каскад CSS и раскладка (block, inline, flex) по дереву страницы, которое построил jsvm"
+
+[dependencies]
+serde_json = "1"
+ab_glyph = "0.2"
+winit = "0.30"
+softbuffer = "0.4"
+
+[[bin]]
+name = "yt-layout"
+path = "src/main.rs"
+
+[[bin]]
+name = "yt-view"
+path = "src/bin/yt-view.rs"
+
+[profile.release]
+opt-level = 3
