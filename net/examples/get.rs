@@ -1,0 +1,1 @@
+fn main() { let u = std::env::args().nth(1).unwrap(); let r = net::get(&u).unwrap(); println!("{} {} {}", r.status, r.body.len(), r.header("content-type").unwrap_or("")); let t = r.text(); println!("{}", &t[..t.len().min(300)]); }

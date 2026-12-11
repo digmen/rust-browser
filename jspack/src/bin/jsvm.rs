@@ -83,7 +83,7 @@ fn unescape(s: &str) -> String {
 enum Op {
     Undef, Null, True, False, Int, Const, Load, Store, Tee, LoadUp, StoreUp, TeeUp, Bin, Un, ToNum, Inc, Dec,
     Jmp, JF, JT, JFK, JTK, JNK, GetProp, SetProp, GetElem, SetElem, UpdProp, UpdElem, Dup, Dup2, Pop,
-    MethodGet, MethodGetE, Regex, Call, CallM, New, Ret, RetU, Closure, MkArr, NewObj, InitProp, InitElem, InitAcc, InitAccE, This, Unsup, ArrPush, ArrSpread, ObjSpread, InitMeth, InitMethE, ClsExt, SuperCall,
+    MethodGet, MethodGetE, Regex, Call, CallM, New, Ret, RetU, Closure, MkArr, NewObj, InitProp, InitElem, InitAcc, InitAccE, This, Unsup, ArrPush, ArrSpread, ObjSpread, InitMeth, InitMethE, ClsExt, SuperCall, Yield, YieldStar, TplObj, ObjRest, ArrRest, NewTarget,
     OptJ, DefJ, GGet, GSet, IterKeys, IterVals, IterNext, TryPush, TryPop, Throw, DelProp, DelElem,
     // склеенные пары
     LL, LBin, IBin, BinJF, IncL, DecL, LBinJF, IBinJF, SetElemP, SetPropP, LLGetElem, LGetProp, LLSetElemP,
@@ -96,11 +96,11 @@ const OPS: [&str; 42] = ["+", "-", "*", "/", "%", "<", ">", "<=", ">=", "==", "!
 fn opi(s: &str) -> Option<u32> { OPS.iter().position(|o| *o == s).map(|i| i as u32) }
 
 #[derive(Clone)]
-enum K { F(f64), S(String) }
+enum K { F(f64), S(String), Big(i128) }
 
 struct FnC { names: FxHashMap<u32, u32>, nslots: u32, nparams: u32, code: Vec<Ins>, labels: Vec<Option<u32>>,
-    loops: Vec<(Option<String>, u32, u32)>, tries: Vec<(bool, Value, usize)>, pending: Vec<String>, args_slot: u32, strict: bool, arrow: bool, rest: bool }
-struct FnOut { nslots: u32, nparams: u32, code: Vec<Ins>, labels: Vec<u32>, args_slot: u32, sloppy: bool, rest: bool, name: u32 }
+    loops: Vec<(Option<String>, u32, u32)>, tries: Vec<(bool, Value, usize)>, pending: Vec<String>, args_slot: u32, strict: bool, arrow: bool, rest: bool, kind: u8 }
+struct FnOut { nslots: u32, nparams: u32, code: Vec<Ins>, labels: Vec<u32>, args_slot: u32, sloppy: bool, rest: bool, name: u32, kind: u8 }
 // тело функции обращается к arguments (вложенные обычные функции не считаются, стрелочные — считаются)
 // есть ли в теле стрелочная функция, обращающаяся к this (this у стрелки берётся из внешней функции)
 fn arrow_this(v: &Value, in_arrow: bool) -> bool {
@@ -109,7 +109,8 @@ fn arrow_this(v: &Value, in_arrow: bool) -> bool {
             let t = ty(v);
             if t == "FunctionExpression" || t == "FunctionDeclaration" { return false; }
             if t == "ThisExpression" || t == "Super" { return in_arrow; }
-            let ia = in_arrow || t == "ArrowFunctionExpression";
+            // тело цикла с let может стать стрелкой (свой let на каждый проход), поэтому this там тоже ловим
+            let ia = in_arrow || matches!(t, "ArrowFunctionExpression" | "ForStatement" | "WhileStatement" | "DoWhileStatement" | "ForInStatement" | "ForOfStatement");
             m.values().any(|x| arrow_this(x, ia))
         }
         Value::Array(xs) => xs.iter().any(|x| arrow_this(x, in_arrow)),
@@ -119,6 +120,18 @@ fn arrow_this(v: &Value, in_arrow: bool) -> bool {
 fn has_use_strict(body: &Value) -> bool {
     body["body"].as_array().map_or(false, |xs| xs.iter().take_while(|s| ty(s) == "ExpressionStatement" && s["expression"]["type"] == "Literal" && s["expression"]["value"].is_string())
         .any(|s| s["expression"]["value"] == "use strict"))
+}
+fn uses_nt(v: &Value) -> bool {
+    match v {
+        Value::Object(m) => {
+            let t = ty(v);
+            if t == "FunctionExpression" || t == "FunctionDeclaration" { return false; }
+            if t == "MetaProperty" && v["meta"]["name"] == "new" { return true; }
+            m.values().any(uses_nt)
+        }
+        Value::Array(xs) => xs.iter().any(uses_nt),
+        _ => false,
+    }
 }
 fn uses_args(v: &Value) -> bool {
     match v {
@@ -238,7 +251,7 @@ fn rw_body(v: &mut Value, in_loop: bool, in_switch: bool, c: &mut Rw) {
             let l = v["label"]["name"].as_str().unwrap_or("").to_string(); c.inner.push(l);
             rw_body(&mut v["body"], in_loop, in_switch, c); c.inner.pop(); return
         }
-        "ThisExpression" | "Super" | "YieldExpression" | "AwaitExpression" | "MetaProperty" | "ClassDeclaration" | "ClassExpression" | "FunctionDeclaration" => { c.ok = false; return }
+        "Super" | "YieldExpression" | "AwaitExpression" | "MetaProperty" | "ClassDeclaration" | "ClassExpression" | "FunctionDeclaration" => { c.ok = false; return }
         "VariableDeclaration" if v["kind"] == "var" => { c.ok = false; return }
         "Identifier" if v["name"] == "arguments" => { c.ok = false; return }
         _ => {}
@@ -266,7 +279,7 @@ impl Comp {
         let i = self.strs.len() as u32; self.strs.push(s.to_string()); self.str_id.insert(s.to_string(), i); i
     }
     fn konst(&mut self, k: K) -> u32 {
-        let key = match &k { K::F(f) => format!("f{}", f.to_bits()), K::S(s) => format!("s{}", s) };
+        let key = match &k { K::F(f) => format!("f{}", f.to_bits()), K::S(s) => format!("s{}", s), K::Big(b) => format!("n{}", b) };
         if let Some(&i) = self.const_id.get(&key) { return i; }
         let i = self.consts.len() as u32; self.consts.push(k); self.const_id.insert(key, i); i
     }
@@ -326,7 +339,17 @@ impl Comp {
             "Identifier" => self.store(p["name"].as_str().unwrap(), false),
             "ObjectPattern" => {
                 for x in p["properties"].as_array().unwrap() {
-                    if ty(x) == "RestElement" { self.e(Op::Dup, 0); self.unsup("RestElement"); self.bind(&x["argument"]); continue; }
+                    if ty(x) == "RestElement" {
+                        self.e(Op::Dup, 0);
+                        let mut n = 0;
+                        for y in p["properties"].as_array().unwrap() {
+                            if ty(y) == "RestElement" { break; }
+                            if tru(&y["computed"]) { self.expr(&y["key"]); }
+                            else { let k = match ty(&y["key"]) { "Identifier" => y["key"]["name"].as_str().unwrap().to_string(), _ => match &y["key"]["value"] { Value::String(s) => s.clone(), v => v.to_string() } }; let k = self.konst(K::S(k)); self.e(Op::Const, k); }
+                            n += 1;
+                        }
+                        self.e(Op::MkArr, n); self.e(Op::ObjRest, 0); self.bind(&x["argument"]); continue;
+                    }
                     self.e(Op::Dup, 0);
                     if tru(&x["computed"]) { self.expr(&x["key"]); self.e(Op::GetElem, 0); }
                     else { let k = match ty(&x["key"]) { "Identifier" => x["key"]["name"].as_str().unwrap().to_string(), _ => match &x["key"]["value"] { Value::String(s) => s.clone(), v => v.to_string() } }; let k = self.name(&k); self.e(Op::GetProp, k); }
@@ -335,16 +358,22 @@ impl Comp {
                 self.e(Op::Pop, 0);
             }
             "ArrayPattern" => {
+                self.e(Op::ArrRest, u32::MAX);
                 for (i, x) in p["elements"].as_array().unwrap().iter().enumerate() {
                     if x.is_null() { continue; }
                     self.e(Op::Dup, 0);
-                    if ty(x) == "RestElement" { self.e(Op::Int, i as u32); self.unsup("ArrayRest"); self.bind(&x["argument"]); continue; }
+                    if ty(x) == "RestElement" { self.e(Op::ArrRest, i as u32); self.bind(&x["argument"]); continue; }
                     self.e(Op::Int, i as u32); self.e(Op::GetElem, 0); self.bind(x);
                 }
                 self.e(Op::Pop, 0);
             }
             "AssignmentPattern" => { let l = self.label(); self.e(Op::DefJ, l); self.expr(&p["right"]); self.place(l); self.bind(&p["left"]); }
-            "MemberExpression" => { self.unsup("MemberTarget"); self.e(Op::Pop, 0); }
+            "MemberExpression" => {
+                self.ncls += 1; let t = format!(" mt{}", self.ncls); self.declare(&t); self.store(&t, false);
+                self.expr(&p["object"]);
+                if tru(&p["computed"]) { self.expr(&p["property"]); self.load(&t); self.e(Op::SetElemP, 0); }
+                else { let k = p["property"]["name"].as_str().unwrap_or("").to_string(); let k = if ty(&p["property"]) == "PrivateIdentifier" { format!("\u{1}#{}", k) } else { k }; let k = self.name(&k); self.load(&t); self.e(Op::SetPropP, k); }
+            }
             _ => { self.bad(p, false); self.e(Op::Pop, 0); }
         }
     }
@@ -354,7 +383,7 @@ impl Comp {
         let body = if program { node } else { &node["body"] };
         let arrow = ty(node) == "ArrowFunctionExpression";
         let strict = self.fs.last().map_or(false, |f| f.strict) || (!tru(&node["expression"]) && has_use_strict(body));
-        self.fs.push(FnC { names: FxHashMap::default(), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false });
+        self.fs.push(FnC { names: FxHashMap::default(), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false, kind: if program { 0 } else { (tru(&node["generator"]) as u8) | ((tru(&node["async"]) as u8) << 1) } });
         let mut pats = Vec::new();
         if !program {
             for (i, p) in node["params"].as_array().unwrap().iter().enumerate() {
@@ -366,9 +395,9 @@ impl Comp {
             for (_, p) in &pats { let mut ns = Vec::new(); pat_names(p, &mut ns); for n in ns { self.declare(n); } }
             if ty(node) != "ArrowFunctionExpression" && uses_args(body) { let s = self.declare("arguments"); self.f().args_slot = s; }
         }
+        if !arrow && !program && uses_nt(body) { let s = self.declare(" nt"); self.e(Op::NewTarget, 0); self.e(Op::Store, s); }
         if !arrow && arrow_this(body, false) { let s = self.declare(" this"); self.e(Op::This, 0); self.e(Op::Store, s); }
-        if tru(&node["async"]) { self.unsup("async"); self.e(Op::Pop, 0); }
-        if tru(&node["generator"]) { self.unsup("generator"); self.e(Op::Pop, 0); }
+        if self.f().kind == 3 { self.unsup("async generator"); self.e(Op::Pop, 0); }
         for (i, p) in pats {
             if ty(p) == "RestElement" { self.load(&format!(" p{}", i)); self.bind(&p["argument"]); continue; }
             self.load(&format!(" p{}", i)); self.bind(p);
@@ -382,7 +411,7 @@ impl Comp {
         self.e(Op::RetU, 0);
         let f = self.fs.pop().unwrap();
         if program { self.last_top = f.names.iter().map(|(&k, &v)| (k, v)).collect(); }
-        self.fns.push(FnOut { nslots: f.nslots, nparams: f.nparams, code: f.code, labels: f.labels.into_iter().map(|l| l.unwrap()).collect(), args_slot: f.args_slot, sloppy: !f.strict && !f.arrow, rest: f.rest, name: fname });
+        self.fns.push(FnOut { nslots: f.nslots, nparams: f.nparams, code: f.code, labels: f.labels.into_iter().map(|l| l.unwrap()).collect(), args_slot: f.args_slot, sloppy: !f.strict && !f.arrow, rest: f.rest, name: fname, kind: f.kind });
         (self.fns.len() - 1) as u32
     }
     // класс переводится в обычные функции: конструктор, методы на prototype, поля через скрытую функцию " iN"
@@ -677,7 +706,7 @@ impl Comp {
             "Identifier" => { let n = e["name"].as_str().unwrap(); if n == "undefined" { self.e(Op::Undef, 0) } else { self.load(n) } }
             "Literal" => {
                 if e.get("regex").map_or(false, |r| !r.is_null()) { self.regexes.push(e["raw"].as_str().unwrap_or("").to_string()); let k = self.konst(K::S(e["raw"].as_str().unwrap_or("").to_string())); self.e(Op::Regex, k); return; }
-                if e.get("bigint").map_or(false, |r| !r.is_null()) { self.e(Op::Undef, 0); self.unsup("bigint"); return; }
+                if let Some(b) = e.get("bigint").and_then(|r| r.as_str()) { let v = big_parse(b).unwrap_or(0); let k = self.konst(K::Big(v)); self.e(Op::Const, k); return; }
                 match &e["value"] {
                     Value::Null => self.e(Op::Null, 0), Value::Bool(b) => self.e(if *b { Op::True } else { Op::False }, 0),
                     Value::Number(n) => {
@@ -703,7 +732,20 @@ impl Comp {
                     let s = cooked(&qs[i + 1]); if !s.is_empty() { let k = self.konst(K::S(s)); self.e(Op::Const, k); self.e(Op::Bin, 0); }
                 }
             }
-            "TaggedTemplateExpression" => { self.expr(&e["tag"]); self.expr(&e["quasi"]); self.e(Op::Pop, 0); self.unsup("tagged-template"); }
+            "TaggedTemplateExpression" => {
+                let mut args = vec![json!({"type": "\u{1}TplStrings", "quasis": e["quasi"]["quasis"].clone()})];
+                args.extend(e["quasi"]["expressions"].as_array().unwrap().iter().cloned());
+                let call = json!({"type": "CallExpression", "callee": e["tag"].clone(), "arguments": args, "optional": false});
+                self.expr(&call);
+            }
+            "\u{1}TplStrings" => {
+                let qs = e["quasis"].as_array().unwrap();
+                for q in qs { match q["value"]["cooked"].as_str() { Some(c) => { let k = self.konst(K::S(c.replace('\u{F8FF}', "\\u"))); self.e(Op::Const, k) } None => self.e(Op::Undef, 0) } }
+                self.e(Op::MkArr, qs.len() as u32);
+                for q in qs { let k = self.konst(K::S(q["value"]["raw"].as_str().unwrap_or("").to_string())); self.e(Op::Const, k) }
+                self.e(Op::MkArr, qs.len() as u32);
+                self.ncls += 1; let k = self.konst(K::S(format!("\u{1}tpl{}", self.ncls))); self.e(Op::TplObj, k);
+            }
             "BinaryExpression" => match opi(e["operator"].as_str().unwrap()) {
                 Some(op) => {
                     if ty(&e["left"]) == "PrivateIdentifier" { let k = self.konst(K::S(format!("\u{1}#{}", e["left"]["name"].as_str().unwrap_or("?")))); self.e(Op::Const, k); } else { self.expr(&e["left"]); }
@@ -804,7 +846,7 @@ impl Comp {
                 } else if method {
                     match self.member_obj_key(c) { Some(k) => self.e(Op::MethodGet, k), None => self.e(Op::MethodGetE, 0) }
                 } else { self.expr(c); }
-                if tru(&e["optional"]) { let l = *self.chain.last().unwrap(); self.e(Op::OptJ, l); }
+                if tru(&e["optional"]) { let l = *self.chain.last().unwrap(); self.f().code.push(Ins { op: Op::OptJ, a: l, b: method as u32 }); }
                 let op = if ty(e) == "NewExpression" { Op::New } else if method { Op::CallM } else { Op::Call };
                 if Self::has_spread(args) { self.spread_list(args); self.f().code.push(Ins { op, a: 0, b: 1 }); }
                 else { self.args(args); self.e(op, args.len() as u32); }
@@ -819,8 +861,8 @@ impl Comp {
             }
             "FunctionExpression" | "ArrowFunctionExpression" => { let fid = self.func(e, false); self.e(Op::Closure, fid) }
             "ClassExpression" => self.class(e),
-            "AwaitExpression" => { self.expr(&e["argument"]); self.unsup("await"); }
-            "YieldExpression" => { if e["argument"].is_null() { self.e(Op::Undef, 0) } else { self.expr(&e["argument"]) } self.unsup("yield"); }
+            "AwaitExpression" => { self.expr(&e["argument"]); self.e(Op::Yield, 0); }
+            "YieldExpression" => { if e["argument"].is_null() { self.e(Op::Undef, 0) } else { self.expr(&e["argument"]) } self.e(if tru(&e["delegate"]) { Op::YieldStar } else { Op::Yield }, 0); }
             "ArrayExpression" => {
                 let xs = e["elements"].as_array().unwrap();
                 if Self::has_spread(xs) { self.spread_list(xs); return; }
@@ -861,6 +903,7 @@ impl Comp {
                 let k = self.konst(K::S(format!("\u{1}#{}", e["left"]["name"].as_str().unwrap_or("?")))); self.e(Op::Const, k);
                 self.expr(&e["right"]); self.e(Op::Bin, opi("in").unwrap());
             }
+            "MetaProperty" if e["meta"]["name"] == "new" => { let id = self.name(" nt"); if self.fs.iter().any(|f| f.names.contains_key(&id)) { self.load(" nt") } else { self.e(Op::Undef, 0) } }
             "MetaProperty" | "Super" | "ImportExpression" => { self.e(Op::Undef, 0); self.unsup(ty(e).to_string().as_str()); }
             _ => self.bad(e, true),
         }
@@ -912,12 +955,12 @@ impl Code {
 // ---------- значения ----------
 #[derive(Clone)]
 enum V { U, H, N, B(bool), F(f64), S(Rc<str>), A(Rc<RefCell<Vec<V>>>), O(Rc<RefCell<Obj>>), C(Rc<Clo>), Nat(Nat), It(Rc<RefCell<(Vec<V>, usize)>>), Re(Rc<ReObj>),
-    Sym(u32), Acc(Rc<(V, V)>) }
+    Sym(u32), Acc(Rc<(V, V)>), Big(Rc<i128>) }
 // объект: свойства в порядке добавления, прототип, особый вид; hidden — неперечисляемые ключи
 struct Obj { props: Vec<(u32, V)>, proto: V, kind: Kind, hidden: Vec<u32> }
-enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), NatD(Nat, Rc<Vec<V>>), Promise(Rc<RefCell<Prom>>), Map(MapData), Set(MapData), Iter(Vec<V>, usize), Date(f64), Err, Prim(V), Buf(Bytes), Typed(TA), DView(TA) }
+enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), NatD(Nat, Rc<Vec<V>>), Promise(Rc<RefCell<Prom>>), Map(MapData), Set(MapData), Iter(Vec<V>, usize), Date(f64), Err, Prim(V), Buf(Bytes), Typed(TA), DView(TA), Gen(Rc<RefCell<GenSt>>) }
 #[derive(Clone)]
-struct Protos { object: V, function: V, array: V, string: V, number: V, boolean: V, regexp: V, symbol: V, map: V, set: V, iter: V, date: V, promise: V, errs: Vec<V>, typed: Vec<V> }
+struct Protos { object: V, function: V, array: V, string: V, number: V, boolean: V, bigint: V, regexp: V, symbol: V, map: V, set: V, iter: V, date: V, promise: V, genp: V, errs: Vec<V>, typed: Vec<V> }
 #[derive(Default, Clone, Copy)]
 struct KK { message: u32, name: u32, prototype: u32, constructor: u32, tostring: u32, valueof: u32, iter: u32, next: u32, value: u32, done: u32,
     get: u32, set: u32, enumerable: u32, configurable: u32, writable: u32, tojson: u32, tostringtag: u32, proto: u32 }
@@ -926,16 +969,17 @@ include!("../jsvm_async.rs");
 include!("../jsvm_typed.rs");
 include!("../jsvm_host.rs");
 include!("../jsvm_date.rs");
+include!("../jsvm_gen.rs");
 // выражение: исходник хранится всегда, разобранный вид строится при первом использовании и общий у всех копий одного литерала
 type ReCell = Rc<std::cell::OnceCell<Result<jsre::Regex, String>>>;
 struct ReObj { pat: Rc<str>, flags: Rc<str>, comp: ReCell, last: std::cell::Cell<usize>, obj: std::cell::OnceCell<Rc<RefCell<Obj>>> }
 struct Clo { fid: u32, env: Rc<Frame>, obj: std::cell::OnceCell<Rc<RefCell<Obj>>> }
 struct Frame { s: UnsafeCell<Vec<V>>, up: Option<Rc<Frame>>, this: V }
 
-#[inline(always)] fn heap(v: &V) -> bool { matches!(v, V::S(_) | V::A(_) | V::O(_) | V::C(_) | V::It(_) | V::Re(_) | V::Acc(_)) }
+#[inline(always)] fn heap(v: &V) -> bool { matches!(v, V::S(_) | V::A(_) | V::O(_) | V::C(_) | V::It(_) | V::Re(_) | V::Acc(_) | V::Big(_)) }
 #[inline(always)] fn drop_v(v: V) { if heap(&v) { drop(v) } else { std::mem::forget(v) } }
 #[inline(always)] fn set_v(x: &mut V, r: V) { if heap(x) { *x = r } else { unsafe { std::ptr::write(x, r) } } }
-fn truthy(v: &V) -> bool { match v { V::U | V::H | V::N => false, V::B(b) => *b, V::F(f) => *f != 0.0 && !f.is_nan(), V::S(s) => !s.is_empty(), _ => true } }
+fn truthy(v: &V) -> bool { match v { V::U | V::H | V::N => false, V::B(b) => *b, V::F(f) => *f != 0.0 && !f.is_nan(), V::S(s) => !s.is_empty(), V::Big(b) => **b != 0, _ => true } }
 // число в строку по правилам JS (кратчайшие цифры, экспонента вне 1e-7..1e21)
 fn num_str(f: f64) -> String {
     if f.is_nan() { return "NaN".into(); } if f.is_infinite() { return if f > 0.0 { "Infinity".into() } else { "-Infinity".into() }; }
@@ -962,11 +1006,11 @@ fn to_s(v: &V) -> Rc<str> {
         V::S(s) => s.clone(), V::F(f) => num_str(*f).into(), V::U | V::H => "undefined".into(), V::N => "null".into(),
         V::B(b) => (if *b { "true" } else { "false" }).into(),
         V::A(a) => a.borrow().iter().map(|x| match x { V::U | V::H | V::N => "".to_string(), x => to_s(x).to_string() }).collect::<Vec<_>>().join(",").into(),
-        V::O(_) => "[object Object]".into(), V::Re(r) => format!("/{}/{}", r.pat, r.flags).into(), V::Sym(_) => "Symbol()".into(), _ => "function".into(),
+        V::Big(b) => b.to_string().into(), V::O(_) => "[object Object]".into(), V::Re(r) => format!("/{}/{}", r.pat, r.flags).into(), V::Sym(_) => "Symbol()".into(), _ => "function".into(),
     }
 }
 fn to_n(v: &V) -> f64 {
-    match v { V::F(f) => *f, V::B(b) => if *b { 1.0 } else { 0.0 }, V::N => 0.0, V::S(s) => str_to_num(s), V::A(_) => str_to_num(&to_s(v)), _ => f64::NAN }
+    match v { V::F(f) => *f, V::B(b) => if *b { 1.0 } else { 0.0 }, V::N => 0.0, V::S(s) => str_to_num(s), V::A(_) => str_to_num(&to_s(v)), V::Big(b) => **b as f64, _ => f64::NAN }
 }
 fn i32_(v: &V) -> i32 { let f = to_n(v); if !f.is_finite() { 0 } else { (f.trunc() as i64 as u64 & 0xffff_ffff) as u32 as i32 } }
 // == между примитивами (объекты сюда приходят уже приведёнными)
@@ -975,6 +1019,8 @@ fn loose_eq(a: &V, b: &V) -> bool {
         (V::U | V::N, V::U | V::N) => true, (V::U | V::N, _) | (_, V::U | V::N) => false,
         (V::B(_), _) => loose_eq(&V::F(to_n(a)), b), (_, V::B(_)) => loose_eq(a, &V::F(to_n(b))),
         (V::F(_), V::S(_)) | (V::S(_), V::F(_)) => to_n(a) == to_n(b),
+        (V::Big(x), V::F(y)) | (V::F(y), V::Big(x)) => **x as f64 == *y,
+        (V::Big(x), V::S(y)) | (V::S(y), V::Big(x)) => big_parse(y.trim()).map_or(false, |v| v == **x),
         _ => seq_eq(a, b),
     }
 }
@@ -982,7 +1028,7 @@ fn seq_eq(a: &V, b: &V) -> bool {
     match (a, b) {
         (V::U, V::U) | (V::N, V::N) => true, (V::B(x), V::B(y)) => x == y, (V::F(x), V::F(y)) => x == y,
         (V::S(x), V::S(y)) => x == y, (V::A(x), V::A(y)) => Rc::ptr_eq(x, y), (V::O(x), V::O(y)) => Rc::ptr_eq(x, y),
-        (V::C(x), V::C(y)) => Rc::ptr_eq(x, y), (V::Re(x), V::Re(y)) => Rc::ptr_eq(x, y), (V::Nat(x), V::Nat(y)) => x == y, (V::Sym(x), V::Sym(y)) => x == y, _ => false,
+        (V::C(x), V::C(y)) => Rc::ptr_eq(x, y), (V::Re(x), V::Re(y)) => Rc::ptr_eq(x, y), (V::Nat(x), V::Nat(y)) => x == y, (V::Sym(x), V::Sym(y)) => x == y, (V::Big(x), V::Big(y)) => x == y, _ => false,
     }
 }
 #[inline(always)]
@@ -1000,6 +1046,7 @@ fn binop(op: u32, a: &V, b: &V) -> V {
     binop_slow(op, a, b)
 }
 fn binop_slow(op: u32, a: &V, b: &V) -> V {
+    if matches!(a, V::Big(_)) || matches!(b, V::Big(_)) { if let Some(r) = big_bin(op, a, b) { return r; } }
     match op {
         0 => match (a, b) { (V::S(_), _) | (_, V::S(_)) => { let mut s = String::with_capacity(32); push_s(&mut s, a); push_s(&mut s, b); V::S(s.into()) }, _ => V::F(to_n(a) + to_n(b)) },
         1 => V::F(to_n(a) - to_n(b)), 2 => V::F(to_n(a) * to_n(b)), 3 => V::F(to_n(a) / to_n(b)), 4 => V::F(to_n(a) % to_n(b)),
@@ -1018,7 +1065,48 @@ fn binop_slow(op: u32, a: &V, b: &V) -> V {
     }
 }
 
-struct FnRt { seg: u32, start: u32, nslots: u32, nparams: u32, labels: Vec<u32>, leaf: bool, args_slot: u32, sloppy: bool, rest: bool, name: u32 }
+// BigInt: 128 бит хватает для всего, что делает YouTube (64-битные поля protobuf)
+fn big_parse(s: &str) -> Option<i128> {
+    let t: String = s.trim().trim_end_matches('n').chars().filter(|c| *c != '_').collect();
+    let (neg, t) = if let Some(r) = t.strip_prefix('-') { (true, r.to_string()) } else { (false, t.trim_start_matches('+').to_string()) };
+    let l = t.to_ascii_lowercase();
+    let v = if let Some(h) = l.strip_prefix("0x") { u128::from_str_radix(h, 16).ok()? as i128 } else if let Some(o) = l.strip_prefix("0o") { i128::from_str_radix(o, 8).ok()? }
+        else if let Some(b) = l.strip_prefix("0b") { i128::from_str_radix(b, 2).ok()? } else if l.is_empty() { 0 } else { l.parse::<i128>().ok()? };
+    Some(if neg { v.wrapping_neg() } else { v })
+}
+fn big_of(v: &V) -> Option<i128> {
+    match v { V::Big(b) => Some(**b), V::B(b) => Some(*b as i128), V::F(f) if f.is_finite() && *f == f.trunc() => Some(*f as i128), V::S(s) => big_parse(s), _ => None }
+}
+fn big_bin(op: u32, a: &V, b: &V) -> Option<V> {
+    let big = |x: i128| V::Big(Rc::new(x));
+    match op {
+        0 if matches!(a, V::S(_)) || matches!(b, V::S(_)) => None,
+        5..=8 => { let (x, y) = (big_of(a).map(|v| v as f64).unwrap_or_else(|| to_n(a)), big_of(b).map(|v| v as f64).unwrap_or_else(|| to_n(b)));
+            if let (Some(p), Some(q)) = (big_of(a), big_of(b)) { return Some(V::B(match op { 5 => p < q, 6 => p > q, 7 => p <= q, _ => p >= q })); }
+            Some(V::B(match op { 5 => x < y, 6 => x > y, 7 => x <= y, _ => x >= y })) }
+        9 | 10 | 11 | 12 => None,
+        _ => {
+            let (x, y) = (big_of(a)?, big_of(b)?);
+            Some(match op {
+                0 => big(x.wrapping_add(y)), 1 => big(x.wrapping_sub(y)), 2 => big(x.wrapping_mul(y)),
+                3 => big(if y == 0 { 0 } else { x.wrapping_div(y) }), 4 => big(if y == 0 { 0 } else { x.wrapping_rem(y) }),
+                41 => big(x.wrapping_pow(y.clamp(0, 127) as u32)),
+                13 => big(x & y), 14 => big(x | y), 15 => big(x ^ y),
+                16 => big(if y >= 0 { x.wrapping_shl(y.min(127) as u32) } else { x >> (-y).min(127) as u32 }),
+                17 => big(if y >= 0 { x >> y.min(127) as u32 } else { x.wrapping_shl((-y).min(127) as u32) }),
+                _ => return None,
+            })
+        }
+    }
+}
+fn big_as_n(bits: f64, x: i128, signed: bool) -> i128 {
+    let n = bits.max(0.0) as u32;
+    if n == 0 { return 0; } if n >= 127 { return x; }
+    let m = (1i128 << n) - 1; let u = x & m;
+    if signed && n > 0 && (u >> (n - 1)) & 1 == 1 { u - (1i128 << n) } else { u }
+}
+
+struct FnRt { seg: u32, start: u32, nslots: u32, nparams: u32, labels: Vec<u32>, leaf: bool, args_slot: u32, sloppy: bool, rest: bool, name: u32, kind: u8 }
 
 struct VM {
     segs: Vec<Box<Code>>, fns: Vec<Box<FnRt>>, consts: Vec<V>, gcache: Vec<u32>, scripts: Vec<Rc<Frame>>,
@@ -1027,6 +1115,7 @@ struct VM {
     pr: Protos, kk: KK, global: V, arr_props: FxHashMap<usize, (Weak<RefCell<Vec<V>>>, Vec<(u32, V)>)>, arr_props_gc: usize,
     n_setters: usize, new_target: bool, rng: u64, sym_n: u32, lp: Loop, cur_data: Option<Rc<Vec<V>>>,
     host: Host, last_exc: Option<V>, dbg_key: u32, dbg_fn: Vec<u32>, dbg_on: bool, nat_names: std::collections::HashMap<Nat, u32>,
+    ylds: Vec<*const Yielder<GIn, V>>, gen_bypass: bool, gen_ret: Option<V>, costacks: Vec<DefaultStack>, genstacks: Vec<Vec<V>>, tpl: FxHashMap<u32, V>, cur_nt: V,
 }
 
 impl VM {
@@ -1154,6 +1243,7 @@ impl VM {
         }
     }
     fn init_acc(&mut self, o: &V, k: u32, set: u32, f: V) {
+        let fo; let o = if let V::C(c) = o { fo = V::O(self.fobj(c)); &fo } else { o };
         let V::O(m) = o else { return };
         let mut mb = m.borrow_mut();
         let old = mb.props.iter().position(|(x, _)| *x == k);
@@ -1204,6 +1294,11 @@ impl VM {
                 let fr: &FnRt = unsafe { &**self.fns.as_ptr().add(clo.fid as usize) };
                 let np = fr.nparams as usize; let ns = fr.nslots as usize; let asl = fr.args_slot;
                 let this = if fr.sloppy && matches!(this, V::U | V::N) { self.global.clone() } else { this };
+                if nt { self.cur_nt = V::C(clo.clone()); } else if !matches!(self.cur_nt, V::U) { self.cur_nt = V::U; }
+                if fr.kind != 0 {
+                    if self.gen_bypass { self.gen_bypass = false; }
+                    else { let args: Vec<V> = self.st.drain(base..).collect(); return self.gen_make(clo.clone(), this, args, fr.kind); }
+                }
                 if self.st.len() + ns + 65536 > self.st.capacity() { self.st.truncate(base); return self.throw_err(2, "Maximum call stack size exceeded"); }
                 let argsv = if asl != u32::MAX { Some(arr(self.st[base..].to_vec())) } else { None };
                 let restv = if fr.rest { Some(arr(if n > np { self.st[base + np..].to_vec() } else { Vec::new() })) } else { None };
@@ -1242,7 +1337,7 @@ impl VM {
                         self.new_target = nt;
                         self.invoke(b.0.clone(), th, n + cnt)
                     }
-                    None => { self.st.truncate(base); self.throw_err(1, "object is not a function") }
+                    None => { self.st.truncate(base); let mut m = String::from("object is not a function"); if self.dbg_on { let pk = self.dbg_key; m += &self.dbg_ctx(pk); let kd = { let ob = o.borrow(); ob.props.iter().take(6).map(|(k, _)| self.keys[*k as usize].to_string()).collect::<Vec<_>>().join(",") }; m += &format!(" ключи объекта: {}", kd); } self.throw_err(1, &m) }
                 }
             }
             _ => { self.st.truncate(base); let mut m = format!("{} is not a function", to_s(&f));
@@ -1265,6 +1360,8 @@ impl VM {
         let f: &FnRt = unsafe { &**self.fns.as_ptr().add(fid as usize) }; let code: &Code = unsafe { &*(&*self.segs[f.seg as usize] as *const Code) }; let ins = &code.ins[..];
         let mut c = Cur { pos: f.start, sp: 0, st: [0; 64] };
         let mut handlers: Vec<(u32, usize)> = Vec::new();
+        // родительский конструктор вернул свой объект: дальше this — он (так делает Polymer для <template>)
+        let mut this_r: Option<V> = None;
         if self.st.len() + 65536 > self.st.capacity() { panic!("переполнение стека вызовов"); }
         // вершина стека держится в регистре; длина в self.st сверяется перед вызовами
         let mut top: *mut V = unsafe { self.st.as_mut_ptr().add(self.st.len()) };
@@ -1297,8 +1394,8 @@ impl VM {
                 Op::LBin => { let x = last!(); let r = bin!(a & 0xff, &*x, unsafe { &*slots.add((a >> 8) as usize) }); set_v(x, r) }
                 Op::IBin => { let x = last!(); let yv = V::F((a >> 8) as f64); let r = bin!(a & 0xff, &*x, &yv); set_v(x, r) }
                 Op::BinJF => { let b = pop!(); let x = pop!(); let r = bin!(a & 0xff, &x, &b); let t = truthy(&r); drop_v(r); drop_v(x); drop_v(b); if !t { jump!(a >> 8) } }
-                Op::IncL => { let x = unsafe { &mut *slots.add(a as usize) }; let r = V::F(to_n(x) + 1.0); set_v(x, r) }
-                Op::DecL => { let x = unsafe { &mut *slots.add(a as usize) }; let r = V::F(to_n(x) - 1.0); set_v(x, r) }
+                Op::IncL => { let x = unsafe { &mut *slots.add(a as usize) }; let r = if let V::Big(b) = x { V::Big(Rc::new(**b + 1)) } else { V::F(to_n(x) + 1.0) }; set_v(x, r) }
+                Op::DecL => { let x = unsafe { &mut *slots.add(a as usize) }; let r = if let V::Big(b) = x { V::Big(Rc::new(**b - 1)) } else { V::F(to_n(x) - 1.0) }; set_v(x, r) }
                 Op::LBinJF => { let x = pop!(); let r = bin!(b & 0xff, &x, unsafe { &*slots.add((b >> 8) as usize) }); let t = truthy(&r); drop_v(r); drop_v(x); if !t { jump!(a) } }
                 Op::IBinJF => { let x = pop!(); let yv = V::F((b >> 8) as f64); let r = bin!(b & 0xff, &x, &yv); let t = truthy(&r); drop_v(r); drop_v(x); if !t { jump!(a) } }
                 Op::SetElemP => { let v = pop!(); let k = pop!(); let o = pop!(); sync!(); self.set_elem_fast(&o, &k, v); drop_v(k); check!() }
@@ -1312,15 +1409,16 @@ impl VM {
                     let xn = if (a == 0 || a == 1 || a == 37) && matches!(x, V::O(_) | V::A(_)) { sync!(); let r = self.num(&x); check!(); V::F(r) } else { x };
                     let x = xn;
                     push!(match a {
+                        1 if matches!(x, V::Big(_)) => if let V::Big(b) = &x { V::Big(Rc::new(b.wrapping_neg())) } else { V::U }, 37 if matches!(x, V::Big(_)) => if let V::Big(b) = &x { V::Big(Rc::new(!**b)) } else { V::U },
                         35 => V::B(!truthy(&x)), 1 => V::F(-to_n(&x)), 0 => V::F(to_n(&x)), 37 => V::F(!i32_(&x) as f64), 38 => V::U,
-                        36 => V::S(match &x { V::U | V::H => "undefined", V::B(_) => "boolean", V::F(_) => "number", V::S(_) => "string", V::Sym(_) => "symbol", V::C(_) | V::Nat(_) => "function",
+                        36 => V::S(match &x { V::U | V::H => "undefined", V::B(_) => "boolean", V::F(_) => "number", V::S(_) => "string", V::Sym(_) => "symbol", V::Big(_) => "bigint", V::C(_) | V::Nat(_) => "function",
                             V::O(o) if matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)) => "function", _ => "object" }.into()),
                         _ => panic!("унарный {} не поддержан", OPS[a as usize]),
                     })
                 }
-                Op::ToNum => { let x = last!(); if !matches!(x, V::F(_)) { *x = V::F(to_n(x)); } }
-                Op::Inc => { let x = last!(); let r = V::F(to_n(x) + 1.0); set_v(x, r) }
-                Op::Dec => { let x = last!(); let r = V::F(to_n(x) - 1.0); set_v(x, r) }
+                Op::ToNum => { let x = last!(); if !matches!(x, V::F(_) | V::Big(_)) { *x = V::F(to_n(x)); } }
+                Op::Inc => { let x = last!(); let r = if let V::Big(b) = x { V::Big(Rc::new(**b + 1)) } else { V::F(to_n(x) + 1.0) }; set_v(x, r) }
+                Op::Dec => { let x = last!(); let r = if let V::Big(b) = x { V::Big(Rc::new(**b - 1)) } else { V::F(to_n(x) - 1.0) }; set_v(x, r) }
                 Op::Undef => push!(if a == 1 { V::H } else { V::U }), Op::Null => push!(V::N),
                 Op::True => push!(V::B(true)), Op::False => push!(V::B(false)),
                 Op::Const => push!(self.consts[a as usize].clone()),
@@ -1377,13 +1475,13 @@ impl VM {
                     let r = self.invoke(fv, this.clone(), n); top = fp; check!();
                     push!(if matches!(r, V::O(_) | V::A(_) | V::C(_) | V::Re(_)) { r } else { this })
                 }
-                Op::Ret => { let v = pop!(); sync!(); return v }
-                Op::RetU => { sync!(); return V::U }
+                Op::Ret => { let v = pop!(); sync!(); if let Some(t) = this_r { if !matches!(v, V::O(_) | V::A(_) | V::C(_) | V::Re(_)) { drop_v(v); return t } } return v }
+                Op::RetU => { sync!(); return this_r.unwrap_or(V::U) }
                 Op::Closure => push!(V::C(Rc::new(Clo { fid: a, env: unsafe { me.unwrap_unchecked() }.clone(), obj: std::cell::OnceCell::new() }))),
                 Op::InitMeth | Op::InitMethE => {
                     let fv = pop!(); let k = if op == Op::InitMethE { let kv = pop!(); sync!(); let k = self.prop_key(&kv); check!(); k } else { a };
                     let o = last!().clone();
-                    if b == 0 { self.define_own(&o, k, fv, true) } else { self.init_acc(&o, k, b - 1, fv); if let V::O(m) = &o { let mut mb = m.borrow_mut(); if !mb.hidden.contains(&k) { mb.hidden.push(k) } } }
+                    if b == 0 { self.define_own(&o, k, fv, true) } else { self.init_acc(&o, k, b - 1, fv); let o = if let V::C(c) = &o { V::O(self.fobj(c)) } else { o }; if let V::O(m) = &o { let mut mb = m.borrow_mut(); if !mb.hidden.contains(&k) { mb.hidden.push(k) } } }
                 }
                 Op::ClsExt => {
                     let sv = pop!(); let cv = pop!(); sync!();
@@ -1394,7 +1492,10 @@ impl VM {
                     let n = if b == 1 { let av = pop!(); sync!(); let xs = self.iterate(&av).unwrap_or_default(); let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize };
                     let fp = unsafe { top.sub(n + 1) };
                     let fv = unsafe { std::ptr::replace(fp, V::U) }; let this = unsafe { std::ptr::replace(fp.sub(1), V::U) };
+                    let user = matches!(fv, V::C(_));
                     sync!(); self.new_target = true; let r = self.invoke(fv, this.clone(), n); top = unsafe { fp.sub(1) }; check!();
+                    let repl = user && matches!((&r, &this), (V::O(rm), V::O(tm)) if !Rc::ptr_eq(rm, tm));
+                    if repl { this_r = Some(r.clone()); push!(r) } else {
                     // родитель встроенный (Error, Map…): он вернул свой объект — переносим его содержимое в this
                     if let (V::O(rm), V::O(tm)) = (&r, &this) { if !Rc::ptr_eq(rm, tm) {
                         let mut rb = rm.borrow_mut(); let mut tb = tm.borrow_mut();
@@ -1403,7 +1504,7 @@ impl VM {
                         for (k, v) in props { if let Some(x) = tb.props.iter_mut().find(|(x, _)| *x == k) { x.1 = v } else { tb.props.push((k, v)) } }
                         for h in hid { if !tb.hidden.contains(&h) { tb.hidden.push(h) } }
                     } }
-                    push!(this)
+                    push!(this) }
                 }
                 Op::ArrPush => { let v = pop!(); if let V::A(xs) = last!() { xs.borrow_mut().push(v) } }
                 Op::ArrSpread => { let v = pop!(); sync!(); let it = self.iterate(&v); if it.is_none() { self.throw_err(1, "Spread syntax requires an iterable"); } check!(); if let V::A(xs) = last!() { xs.borrow_mut().extend(it.unwrap()) } }
@@ -1420,23 +1521,60 @@ impl VM {
                 Op::InitElem => { let v = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); self.define_own(&o, kid, v, false) }
                 Op::InitAcc => { let fv = pop!(); let o = last!().clone(); self.init_acc(&o, a, b, fv) }
                 Op::InitAccE => { let fv = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); self.init_acc(&o, kid, a, fv) }
-                Op::This => push!(this.clone()),
+                Op::This => push!(match &this_r { Some(t) => t.clone(), None => this.clone() }),
                 Op::GGet => { sync!(); let v = self.gget(a, b != 0); check!(); push!(v) }
                 Op::GSet => { let v = if b != 0 { last!().clone() } else { pop!() }; sync!(); self.gset(a, v); check!() }
                 Op::Unsup => { let m = format!("не поддержано: {}", self.keys[a as usize]); sync!(); self.throw_err(3, &m); check!() }
-                Op::OptJ => { if matches!(last!(), V::U | V::N) { *last!() = V::U; jump!(a) } }
+                Op::OptJ => { if matches!(last!(), V::U | V::N) { if b != 0 { drop_v(pop!()); } *last!() = V::U; jump!(a) } }
                 Op::DefJ => { if !matches!(last!(), V::U) { jump!(a) } else { drop_v(pop!()) } }
                 Op::IterKeys | Op::IterVals => {
                     let o = pop!();
                     sync!();
+                    if op == Op::IterVals && gen_of(&o).map_or(false, |g| g.borrow().kind == 1) { push!(o); continue; }
                     let xs: Vec<V> = if op == Op::IterKeys { self.for_in_keys(&o) } else { let r = self.iterate(&o); check!(); r.unwrap_or_default() };
                     push!(V::It(Rc::new(RefCell::new((xs, 0)))))
                 }
                 Op::IterNext => {
                     let it = pop!();
-                    let V::It(it) = it else { unreachable!() };
+                    let it = match it { V::It(it) => it, g => {
+                        sync!(); let r = self.gen_resume(&g, GIn::Next(V::U)); reload!();
+                        match r { Ok(GStep::Yielded(v)) => push!(v), Ok(GStep::Done(_)) => jump!(a), Err(e) => throw!(e) }
+                        continue;
+                    } };
                     let mut itb = it.borrow_mut();
                     if itb.1 < itb.0.len() { let v = itb.0[itb.1].clone(); itb.1 += 1; push!(v) } else { drop(itb); jump!(a) }
+                }
+                Op::NewTarget => { let v = std::mem::replace(&mut self.cur_nt, V::U); push!(v) }
+                Op::ObjRest => {
+                    let ex = pop!(); let src = pop!(); sync!();
+                    let exk: Vec<u32> = match &ex { V::A(x) => { let xs = x.borrow().clone(); xs.iter().map(|k| match k { V::Sym(s) => *s, k => { let s = to_s(k); self.key(s) } }).collect() } _ => Vec::new() };
+                    let o = new_o(&self.pr.object, Kind::Plain);
+                    if !matches!(src, V::U | V::N) { for k in self.own_keys(&src, true) { if exk.contains(&k) { continue; } let x = self.get_prop(&src, k); check!(); self.define_own(&o, k, x, false); } }
+                    reload!(); push!(o)
+                }
+                Op::ArrRest => {
+                    let src = pop!();
+                    if a == u32::MAX && matches!(src, V::A(_)) { push!(src); continue; }
+                    sync!();
+                    let xs = self.iterate(&src); check!(); reload!();
+                    let xs = xs.unwrap_or_default(); push!(arr(xs.into_iter().skip(if a == u32::MAX { 0 } else { a as usize }).collect()))
+                }
+                Op::TplObj => {
+                    let raw = pop!(); let cooked = pop!();
+                    let v = match self.tpl.get(&a) { Some(v) => v.clone(), None => {
+                        sync!(); let kr = self.ks("raw"); self.set_prop(&cooked, kr, raw); reload!();
+                        self.tpl.insert(a, cooked.clone()); cooked } };
+                    push!(v)
+                }
+                Op::Yield | Op::YieldStar => {
+                    let v = pop!(); sync!();
+                    let r = if op == Op::Yield { self.gen_suspend(v) } else { self.yield_star(v) };
+                    reload!();
+                    match r {
+                        GIn::Next(x) => push!(x),
+                        GIn::Throw(e) => throw!(e),
+                        GIn::Ret(x) => { self.gen_ret = Some(x); throw!(V::Sym(GEN_RET_MARK)) }
+                    }
                 }
                 Op::TryPush => { sync!(); handlers.push((a, self.st.len())) }
                 Op::TryPop => { handlers.pop(); }
@@ -1686,7 +1824,7 @@ fn load_script(vm: &mut VM, cp: &mut Comp, tree: &Value, plain: bool, nofuse: bo
     let pfid = cp.func(tree, true);
     let top: Vec<(String, u32)> = cp.last_top.iter().map(|&(k, x)| (cp.strs[k as usize].clone(), x)).collect();
     for i in vm.keys.len()..cp.strs.len() { let k = vm.key(cp.strs[i].as_str().into()); debug_assert_eq!(k as usize, i); }
-    for k in &cp.consts[vm.consts.len()..] { vm.consts.push(match k { K::F(f) => V::F(*f), K::S(s) => V::S(s.as_str().into()) }); }
+    for k in &cp.consts[vm.consts.len()..] { vm.consts.push(match k { K::F(f) => V::F(*f), K::S(s) => V::S(s.as_str().into()), K::Big(b) => V::Big(Rc::new(*b)) }); }
     vm.re_lit.resize(vm.consts.len(), None);
     vm.gcache.resize(vm.keys.len(), u32::MAX);
     if !nofuse { for f in cp.fns[f0..].iter_mut() { fuse(f); fuse(f); fuse(f); } }
@@ -1709,7 +1847,7 @@ fn load_script(vm: &mut VM, cp: &mut Comp, tree: &Value, plain: bool, nofuse: bo
     for (p, &m) in mark.iter().enumerate() { if m != u32::MAX { pos_of.insert(m, p as u32); } }
     let seg = vm.segs.len() as u32;
     for (f, &s0) in cp.fns[f0..].iter().zip(&starts) {
-        vm.fns.push(Box::new(FnRt { seg, start: pos_of[&(s0 as u32)], nslots: f.nslots, nparams: f.nparams, leaf: !f.code.iter().any(|x| x.op == Op::Closure), args_slot: f.args_slot, sloppy: f.sloppy, rest: f.rest, name: f.name,
+        vm.fns.push(Box::new(FnRt { seg, start: pos_of[&(s0 as u32)], nslots: f.nslots, nparams: f.nparams, leaf: !f.code.iter().any(|x| x.op == Op::Closure), args_slot: f.args_slot, sloppy: f.sloppy, rest: f.rest, name: f.name, kind: f.kind,
             labels: f.labels.iter().map(|&l| pos_of[&((s0 + l as usize) as u32)]).collect() }));
         // команды уже лежат в сжатом куске; исходный список больше не нужен
     }
@@ -1754,12 +1892,12 @@ fn new_vm() -> VM {
     let mk = |k: Kind| new_o(&objp, k);
     let errs0 = mk(Kind::Plain);
     let pr = Protos { object: objp.clone(), function: mk(Kind::Fn(Nat::Noop)), array: mk(Kind::Plain), string: mk(Kind::Prim(V::S("".into()))), number: mk(Kind::Prim(V::F(0.0))),
-        boolean: mk(Kind::Prim(V::B(false))), regexp: mk(Kind::Plain), symbol: mk(Kind::Plain), map: mk(Kind::Plain), set: mk(Kind::Plain), iter: mk(Kind::Plain), date: mk(Kind::Plain), promise: mk(Kind::Plain),
+        boolean: mk(Kind::Prim(V::B(false))), bigint: mk(Kind::Plain), regexp: mk(Kind::Plain), symbol: mk(Kind::Plain), map: mk(Kind::Plain), set: mk(Kind::Plain), iter: mk(Kind::Plain), date: mk(Kind::Plain), promise: mk(Kind::Plain), genp: mk(Kind::Plain),
         errs: { let mut v = vec![errs0.clone()]; for _ in 1..7 { v.push(new_o(&errs0, Kind::Plain)); } v }, typed: Vec::new() };
     let global = mk(Kind::Plain);
     let mut vm = VM { segs: Vec::new(), fns: Vec::new(), consts: Vec::new(), gcache: Vec::new(), scripts: Vec::new(), keys: Vec::new(), key_id: FxHashMap::default(), k_length: 0,
         st: Vec::with_capacity(1 << 21), out: String::new(), steps: 0, exc: None, pool: Vec::new(), re_lit: Vec::new(),
-        pr, kk: KK::default(), global, arr_props: FxHashMap::default(), arr_props_gc: 1024, n_setters: 0, new_target: false, rng: 0x2545F4914F6CDD1D, sym_n: 0, lp: Loop::default(), cur_data: None, host: Host::default(), last_exc: None, dbg_key: 0, dbg_fn: Vec::new(), dbg_on: std::env::var("JSVM_TRACE").is_ok(), nat_names: Default::default() };
+        pr, kk: KK::default(), global, arr_props: FxHashMap::default(), arr_props_gc: 1024, n_setters: 0, new_target: false, rng: 0x2545F4914F6CDD1D, sym_n: 0, lp: Loop::default(), cur_data: None, host: Host::default(), last_exc: None, dbg_key: 0, dbg_fn: Vec::new(), dbg_on: std::env::var("JSVM_TRACE").is_ok(), nat_names: Default::default(), ylds: Vec::new(), gen_bypass: false, gen_ret: None, costacks: Vec::new(), genstacks: Vec::new(), tpl: FxHashMap::default(), cur_nt: V::U };
     let _ = vm.steps;
     vm.k_length = vm.ks("length");
     vm.kk = KK { message: vm.ks("message"), name: vm.ks("name"), prototype: vm.ks("prototype"), constructor: vm.ks("constructor"), tostring: vm.ks("toString"), valueof: vm.ks("valueOf"),
@@ -1807,15 +1945,27 @@ fn run() {
     }
 
     // режим загрузки страницы: HTML разбирается в дерево, скрипты выполняются по ходу разбора, как в Chrome
-    if let Some(dir) = opt("--load") {
+    // --load <папка>: записанная копия; --open <адрес>: живая страница из сети
+    let src_page = opt("--load").map(|d| (d, false)).or_else(|| opt("--open").map(|u| (u, true)));
+    if let Some((dir, live)) = src_page {
         let t0 = Instant::now();
-        let html = std::fs::read_to_string(format!("{}/page.html", dir)).expect("нет page.html");
-        let meta: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(format!("{}/meta.json", dir)).unwrap()).unwrap();
-        let page_url = opt("--url").unwrap_or_else(|| meta[0]["url"].as_str().unwrap_or("about:blank").to_string());
-        for m in meta.as_array().unwrap() {
-            let u = m["url"].as_str().unwrap_or(""); if u == page_url || !u.starts_with("http") { continue; }
-            vm.host.files.insert(u.split('#').next().unwrap().to_string(), std::path::PathBuf::from(format!("{}/{:03}.js", dir, m["f"].as_u64().unwrap())));
-        }
+        let (html, page_url) = if live {
+            let Some(r) = net::get(&dir) else { eprintln!("страница не открылась: нет сети или адрес неверный"); std::process::exit(2) };
+            if r.status >= 400 { eprintln!("сервер ответил {}", r.status); }
+            vm.host.live = true;
+            (r.text(), r.url.clone())
+        } else {
+            let html = std::fs::read_to_string(format!("{}/page.html", dir)).expect("нет page.html");
+            let meta: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(format!("{}/meta.json", dir)).unwrap()).unwrap();
+            let page_url = opt("--url").unwrap_or_else(|| meta[0]["url"].as_str().unwrap_or("about:blank").to_string());
+            for m in meta.as_array().unwrap() {
+                let u = m["url"].as_str().unwrap_or(""); if u == page_url || !u.starts_with("http") { continue; }
+                vm.host.files.insert(u.split('#').next().unwrap().to_string(), std::path::PathBuf::from(format!("{}/{:03}.js", dir, m["f"].as_u64().unwrap())));
+            }
+            (html, page_url)
+        };
+        let tn = t0.elapsed().as_secs_f64() * 1000.0;
+        if live { eprintln!("страница скачана: {} байт за {:.0} мс", html.len(), tn); }
         vm.host.comp = Some(Box::new(std::mem::take(&mut cp)));
         let g = vm.global.clone();
         let h = new_o(&vm.pr.object, Kind::Plain);
@@ -1871,7 +2021,7 @@ fn run() {
     print!("{}", vm.out);
     eprintln!("ms {:.1}  ({}; команд программы {}, всего команд {}, видов команд {}, правил {}, глубина {}, байт без сжатия {}, сжато {})",
         best, if plain { "без сжатия" } else { "из сжатого" }, st.prog_ins, st.all_ins, st.kinds, st.rules, st.depth, st.plain_bytes, st.comp_bytes);
-    let str_bytes: usize = cp.strs.iter().map(|s| s.len() + 1).sum::<usize>() + cp.consts.iter().map(|k| match k { K::F(_) => 8, K::S(s) => s.len() + 1 }).sum::<usize>();
+    let str_bytes: usize = cp.strs.iter().map(|s| s.len() + 1).sum::<usize>() + cp.consts.iter().map(|k| match k { K::F(_) | K::Big(_) => 8, K::S(s) => s.len() + 1 }).sum::<usize>();
     eprintln!("размер: поток+правила {:.2} МБ, таблица команд {:.2} МБ, строки и числа {:.2} МБ, итого {:.2} МБ",
         st.comp_bytes as f64 / 1e6, st.ins_bytes as f64 / 1e6, str_bytes as f64 / 1e6, (st.comp_bytes + st.ins_bytes + str_bytes) as f64 / 1e6);
     if yt_files > 0 {

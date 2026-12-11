@@ -109,7 +109,7 @@ fn html_tokens(s: &str) -> Vec<Tok> {
 
 // ---------- обращения страницы к движку ----------
 #[derive(Default)]
-struct Host { comp: Option<Box<Comp>>, stat: Stat, files: FxHashMap<String, std::path::PathBuf>, ok: usize, failed: Vec<String>, src_bytes: usize, t_compile: f64, t_exec: f64 }
+struct Host { comp: Option<Box<Comp>>, stat: Stat, files: FxHashMap<String, std::path::PathBuf>, live: bool, ok: usize, failed: Vec<String>, src_bytes: usize, t_compile: f64, t_exec: f64 }
 
 impl VM {
     fn host_native(&mut self, n: Nat, this: V, args: &[V]) -> V {
@@ -140,10 +140,26 @@ impl VM {
                 }
             }
             // сохранённый ответ по адресу вместо сети: текст или null
+            // ответ: [код, тело, [имя, значение, ...], адрес] или null при сетевой ошибке.
+            // Сначала сохранённые файлы (режим записанной копии), затем настоящая сеть (режим --open).
             Nat::HostFetch => {
-                let url = self.to_str(&a(0));
+                let url = self.to_str(&a(0)).to_string();
                 let key = url.split('#').next().unwrap_or("").to_string();
-                match self.host.files.get(&key).cloned() { Some(p) => std::fs::read_to_string(p).map_or(V::N, |s| V::S(s.into())), None => V::N }
+                if let Some(p) = self.host.files.get(&key).cloned() {
+                    return match std::fs::read_to_string(p) { Ok(s) => arr(vec![V::F(200.0), V::S(s.into()), arr(vec![]), V::S(key.as_str().into())]), Err(_) => V::N };
+                }
+                if !self.host.live { return V::N; }
+                let method = match a(1) { V::U | V::N => "GET".to_string(), m => self.to_str(&m).to_string() };
+                let mut hs: Vec<(String, String)> = Vec::new();
+                if let V::A(x) = a(2) { let x = x.borrow().clone(); for c in x.chunks(2) { if c.len() == 2 { hs.push((self.to_str(&c[0]).to_string(), self.to_str(&c[1]).to_string())); } } }
+                let body = match a(3) { V::U | V::N => None, b => Some(self.to_str(&b).to_string()) };
+                match net::request(&method, &key, &hs, body.as_deref().map(|b| b.as_bytes())) {
+                    None => V::N,
+                    Some(r) => {
+                        let h: Vec<V> = r.headers.iter().flat_map(|(k, v)| [V::S(k.as_str().into()), V::S(v.as_str().into())]).collect();
+                        arr(vec![V::F(r.status as f64), V::S(r.text().into()), arr(h), V::S(r.url.as_str().into())])
+                    }
+                }
             }
             // вызвать конструктор на уже готовом объекте (обновление пользовательских элементов)
             Nat::HostConstruct => {

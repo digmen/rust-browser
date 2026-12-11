@@ -4,6 +4,8 @@ version = "0.1.0-alpha.2"
 edition = "2024"
 
 [dependencies]
+net = { path = "../net" }
+corosensei = "0.3"
 mimalloc = { version = "0.1.52", default-features = false }
 oxc = { version = "0.162.0", features = ["serialize"] }
 rustc-hash = "2.1.4"

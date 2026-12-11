@@ -10,7 +10,7 @@ enum Nat {
     ReTest, ReExec, ReToString,
     Push, Pop, Shift, Unshift, Splice, Join, Reverse, Sort, ForEach, Map, Filter, Reduce, ReduceRight, ASome, Every, Find, FindIndex, FindLast, FindLastIndex,
     Fill, Keys, Values, Entries, Flat, FlatMap, ArrToString, IsArray, ArrFrom, ArrOf,
-    OKeys, OValues, OEntries, OAssign, OCreate, ODefProp, ODefProps, OGetDesc, OGetNames, OGetSyms, OGetProto, OSetProto, ProtoGet, ProtoSet, RApply, RConstruct, RGet, RSet, RHas, RDelete, ROwnKeys, RDefProp, RTrue, OIdent, OFalse, OTrue, OIs, OFreeze(u8), OIsFrozen(u8), OFromEntries,
+    OKeys, OValues, OEntries, OAssign, OCreate, ODefProp, ODefProps, OGetDesc, OGetDescs, OGetNames, OGetSyms, OGetProto, OSetProto, ProtoGet, ProtoSet, RApply, RConstruct, RGet, RSet, RHas, RDelete, ROwnKeys, RDefProp, RTrue, OIdent, OFalse, OTrue, OIs, OFreeze(u8), OIsFrozen(u8), OFromEntries,
     HasOwn, OToString, ValueOf, IsProtoOf, PropIsEnum,
     FCall, FApply, FBind, FToString, RetGlobal, Noop,
     NToString, ToFixed, NIsFinite, NIsNaN, NIsInt, ParseInt, ParseFloat, GIsNaN, GIsFinite, BoolToString,
@@ -23,18 +23,20 @@ enum Nat {
     ABufCtor, ABufLen, ABufSlice, ABufIsView, TACtor(u8), TAFrom(u8), TAOf(u8), TALen, TAByteLen, TAByteOff, TABuf, TASet, TASub, DVCtor, DVGet(u8), DVSet(u8),
     TEncCtor, TDecCtor, TEncode, TDecode, Btoa, Atob, CopyWithin,
     HostParse, HostExec, HostFetch, HostConstruct, HostSetProto, Eval,
+    BigCtor, BigToString, BigAsN(bool),
+    GenNext(u8), AsyncStep(bool), StrRaw,
 }
 
 // ключ словаря Map/Set: равенство SameValueZero
 #[derive(Hash, PartialEq, Eq)]
-enum MK { U, N, B(bool), F(u64), S(Rc<str>), P(usize), Nat(Nat), Sym(u32) }
+enum MK { U, N, B(bool), F(u64), S(Rc<str>), P(usize), Nat(Nat), Sym(u32), Big(i128) }
 #[derive(Default)]
 struct MapData { ents: Vec<Option<(V, V)>>, idx: FxHashMap<MK, usize>, live: usize }
 fn mk(v: &V) -> MK {
     match v {
         V::U | V::H => MK::U, V::N => MK::N, V::B(b) => MK::B(*b),
         V::F(f) => MK::F(if *f == 0.0 { 0 } else if f.is_nan() { f64::NAN.to_bits() } else { f.to_bits() }),
-        V::S(s) => MK::S(s.clone()), V::Nat(n) => MK::Nat(*n), V::Sym(k) => MK::Sym(*k),
+        V::S(s) => MK::S(s.clone()), V::Nat(n) => MK::Nat(*n), V::Sym(k) => MK::Sym(*k), V::Big(b) => MK::Big(**b),
         V::A(a) => MK::P(Rc::as_ptr(a) as *const u8 as usize), V::O(o) => MK::P(Rc::as_ptr(o) as *const u8 as usize),
         V::C(c) => MK::P(Rc::as_ptr(c) as *const u8 as usize), V::Re(r) => MK::P(Rc::as_ptr(r) as *const u8 as usize),
         V::It(i) => MK::P(Rc::as_ptr(i) as *const u8 as usize), V::Acc(a) => MK::P(Rc::as_ptr(a) as *const u8 as usize),
@@ -248,7 +250,7 @@ impl VM {
             V::O(o) => o.borrow().proto.clone(),
             V::C(c) => c.obj.get().map_or(self.pr.function.clone(), |o| o.borrow().proto.clone()),
             V::A(_) => self.pr.array.clone(), V::Nat(_) => self.pr.function.clone(), V::Re(r) => r.obj.get().map_or(self.pr.regexp.clone(), |o| o.borrow().proto.clone()),
-            V::S(_) => self.pr.string.clone(), V::F(_) => self.pr.number.clone(), V::B(_) => self.pr.boolean.clone(), V::Sym(_) => self.pr.symbol.clone(),
+            V::S(_) => self.pr.string.clone(), V::F(_) => self.pr.number.clone(), V::B(_) => self.pr.boolean.clone(), V::Big(_) => self.pr.bigint.clone(), V::Sym(_) => self.pr.symbol.clone(),
             _ => V::N,
         }
     }
@@ -684,6 +686,7 @@ impl VM {
         if matches!(n, ReTest | ReExec | Match | MatchAll | Replace | ReplaceAll | Split | Search | RegExpCtor) { return self.re_native(n, this, args); }
         if matches!(n, PromiseCtor | PThen | PCatch | PFinally | PResolveS | PRejectS | PAll(_) | PWithResolvers | PFn(_) | QueueMicro | SetTimer(_) | ClearTimer | PerfNow | IdleLeft) { return self.async_native(n, this, args, nt); }
         if matches!(n, HostParse | HostExec | HostFetch | HostConstruct | HostSetProto | Eval) { return self.host_native(n, this, args); }
+        if matches!(n, GenNext(_) | AsyncStep(_)) { return self.gen_native(n, this, args); }
         if let GSlot(s, i) = n { return self.slot_get(s, i); }
         if let GSlotSet(s, i) = n { unsafe { (&mut *self.scripts[s as usize].s.get())[i as usize] = a(0); } return V::U; }
         if matches!(n, ABufCtor | ABufLen | ABufSlice | ABufIsView | TACtor(_) | TAFrom(_) | TAOf(_) | TALen | TAByteLen | TAByteOff | TABuf | TASet | TASub | DVCtor | DVGet(_) | DVSet(_)
@@ -729,6 +732,12 @@ impl VM {
             Imul => V::F(i32_(&a(0)).wrapping_mul(i32_(&a(1))) as f64),
             Atan2 => V::F(self.num(&a(0)).atan2(self.num(&a(1)))),
             Hypot => { let mut s = 0.0; for x in args { let f = self.num(x); s += f * f; } V::F(s.sqrt()) }
+            StrRaw => {
+                let kr = self.ks("raw"); let raw = self.get_prop(&a(0), kr);
+                let parts = self.arr_like(&raw).unwrap_or_default(); let mut out = String::new();
+                for (i, p) in parts.iter().enumerate() { out += &self.to_str(p); if i + 1 < parts.len() { if let Some(x) = args.get(i + 1) { out += &self.to_str(x); } } }
+                V::S(out.into())
+            }
             FromCharCode => { let u: Vec<u16> = args.iter().map(|x| i32_(x) as u16).collect(); mkstr(&u) }
             FromCodePoint => {
                 let mut u = Vec::new();
@@ -770,6 +779,7 @@ impl VM {
                 o
             }
             OGetDesc => { let k = self.prop_key(&a(1)); self.descriptor(&a(0), k) }
+            OGetDescs => { let src = a(0); let ks = self.own_keys(&src, false); let o = new_o(&self.pr.object, Kind::Plain); for k in ks { let d = self.descriptor(&src, k); self.define_own(&o, k, d, false); } o }
             OGetNames => { let ks = self.own_keys(&a(0), false); arr(ks.into_iter().map(|k| V::S(self.keys[k as usize].clone())).collect()) }
             OGetSyms => {
                 let ks: Vec<u32> = match a(0) { V::O(m) => m.borrow().props.iter().map(|x| x.0).collect(), _ => vec![] };
@@ -825,6 +835,24 @@ impl VM {
                 V::S(format!("[object {}]", self.obj_tag(&this)).into())
             }
             ValueOf => this,
+            BigCtor => {
+                if nt { return self.throw_err(1, "BigInt is not a constructor"); }
+                let x = a(0); let x = if matches!(x, V::O(_) | V::A(_)) { self.to_prim(&x, false) } else { x };
+                match &x {
+                    V::F(f) if !(f.is_finite() && *f == f.trunc()) => self.throw_err(2, &format!("The number {} cannot be converted to a BigInt because it is not an integer", num_str(*f))),
+                    V::U | V::N | V::Sym(_) => self.throw_err(1, &format!("Cannot convert {} to a BigInt", to_s(&x))),
+                    _ => match big_of(&x) { Some(v) => V::Big(Rc::new(v)), None => self.throw_err(3, &format!("Cannot convert {} to a BigInt", to_s(&x))) },
+                }
+            }
+            BigToString => {
+                let x = match &this { V::Big(b) => **b, V::O(o) => match &o.borrow().kind { Kind::Prim(V::Big(b)) => **b, _ => 0 }, _ => return self.throw_err(1, "BigInt.prototype.toString requires that 'this' be a BigInt") };
+                let r = match a(0) { V::U => 10, v => to_n(&v) as u32 };
+                if !(2..=36).contains(&r) { return self.throw_err(2, "toString() radix must be between 2 and 36"); }
+                let (neg, mut u) = (x < 0, x.unsigned_abs()); let mut d = Vec::new();
+                loop { d.push(std::char::from_digit((u % r as u128) as u32, r).unwrap()); u /= r as u128; if u == 0 { break; } }
+                if neg { d.push('-'); } d.reverse(); V::S(d.into_iter().collect::<String>().into())
+            }
+            BigAsN(signed) => { let bits = to_n(&a(0)); match big_of(&a(1)) { Some(x) if matches!(a(1), V::Big(_)) => V::Big(Rc::new(big_as_n(bits, x, signed))), _ => self.throw_err(1, "Cannot convert to a BigInt") } }
             IsProtoOf => { let v = a(0); let mut q = self.proto_of(&v); for _ in 0..10000 { if matches!(q, V::N | V::U) { break; } if seq_eq(&q, &this) { return V::B(true); } q = self.proto_of(&q); } V::B(false) }
             PropIsEnum => { let k = self.prop_key(&a(0)); let ks = self.own_keys(&this, true); V::B(ks.contains(&k)) }
             FCall => { let th = a(0); self.new_target = false; self.call_fn(&this, th, args.iter().skip(1).cloned().collect()).unwrap_or(V::U) }
@@ -1065,6 +1093,8 @@ impl VM {
         self.define_own(&pr.string, it, V::Nat(StrIter), true);
         meths(self, &pr.number, &[("toString", NToString), ("toFixed", ToFixed), ("valueOf", ValueOf), ("toLocaleString", NToString)]);
         meths(self, &pr.boolean, &[("toString", BoolToString), ("valueOf", ValueOf)]);
+        meths(self, &pr.bigint, &[("toString", BigToString), ("toLocaleString", BigToString), ("valueOf", ValueOf)]);
+        { let tt = self.ks("\u{1}Symbol.toStringTag"); let pb = pr.bigint.clone(); self.define_own(&pb, tt, V::S("BigInt".into()), true); }
         meths(self, &pr.regexp, &[("test", ReTest), ("exec", ReExec), ("toString", ReToString)]);
         meths(self, &pr.symbol, &[("toString", SymToString)]); getter(self, &pr.symbol, "description", SymDesc);
         meths(self, &pr.map, &[("get", MGet), ("set", MSet), ("has", MHas), ("delete", MDelete), ("clear", MClear), ("forEach", MForEach), ("keys", MKeys), ("values", MValues), ("entries", MEntries)]);
@@ -1072,6 +1102,8 @@ impl VM {
         meths(self, &pr.set, &[("add", SAdd), ("has", MHas), ("delete", MDelete), ("clear", MClear), ("forEach", MForEach), ("keys", MValues), ("values", MValues), ("entries", MEntries)]);
         getter(self, &pr.set, "size", MSize); self.define_own(&pr.set, it, V::Nat(MValues), true);
         meths(self, &pr.iter, &[("next", ItNext)]); self.define_own(&pr.iter, it, V::Nat(RetThis), true);
+        meths(self, &pr.genp, &[("next", GenNext(0)), ("return", GenNext(1)), ("throw", GenNext(2))]); self.define_own(&pr.genp, it, V::Nat(RetThis), true);
+        { let tt = self.ks("\u{1}Symbol.toStringTag"); let pg = pr.genp.clone(); self.define_own(&pg, tt, V::S("Generator".into()), true); }
         meths(self, &pr.date, &[("getTime", DGetTime), ("valueOf", DGetTime), ("toISOString", DToISO), ("toJSON", DToISO)]);
         { let dm: [(&str, u8); 42] = [("getFullYear", 0), ("getMonth", 1), ("getDate", 2), ("getDay", 3), ("getHours", 4), ("getMinutes", 5), ("getSeconds", 6), ("getMilliseconds", 7),
             ("getUTCFullYear", 0), ("getUTCMonth", 1), ("getUTCDate", 2), ("getUTCDay", 3), ("getUTCHours", 4), ("getUTCMinutes", 5), ("getUTCSeconds", 6), ("getUTCMilliseconds", 7),
@@ -1089,18 +1121,19 @@ impl VM {
         }
         let object = ctor(self, ObjectCtor, &pr.object);
         meths(self, &object, &[("keys", OKeys), ("values", OValues), ("entries", OEntries), ("assign", OAssign), ("create", OCreate), ("defineProperty", ODefProp), ("defineProperties", ODefProps),
-            ("getOwnPropertyDescriptor", OGetDesc), ("getOwnPropertyNames", OGetNames), ("getOwnPropertySymbols", OGetSyms), ("getPrototypeOf", OGetProto), ("setPrototypeOf", OSetProto),
+            ("getOwnPropertyDescriptor", OGetDesc), ("getOwnPropertyDescriptors", OGetDescs), ("getOwnPropertyNames", OGetNames), ("getOwnPropertySymbols", OGetSyms), ("getPrototypeOf", OGetProto), ("setPrototypeOf", OSetProto),
             ("freeze", OFreeze(3)), ("seal", OFreeze(2)), ("preventExtensions", OFreeze(1)), ("isFrozen", OIsFrozen(3)), ("isSealed", OIsFrozen(2)), ("isExtensible", OIsFrozen(1)), ("is", OIs), ("fromEntries", OFromEntries)]);
         { let rf = new_o(&pr.object, Kind::Plain); let k = self.ks("Reflect"); let g = self.global.clone(); self.define_own(&g, k, rf.clone(), true);
           meths(self, &rf, &[("apply", RApply), ("construct", RConstruct), ("get", RGet), ("set", RSet), ("has", RHas), ("deleteProperty", RDelete), ("ownKeys", ROwnKeys), ("defineProperty", RDefProp),
             ("getOwnPropertyDescriptor", OGetDesc), ("getPrototypeOf", OGetProto), ("setPrototypeOf", OSetProto), ("isExtensible", OIsFrozen(1)), ("preventExtensions", OFreeze(1))]); }
         let array = ctor(self, ArrayCtor, &pr.array); meths(self, &array, &[("isArray", IsArray), ("from", ArrFrom), ("of", ArrOf)]);
-        let string = ctor(self, StringCtor, &pr.string); meths(self, &string, &[("fromCharCode", FromCharCode), ("fromCodePoint", FromCodePoint)]);
+        let string = ctor(self, StringCtor, &pr.string); meths(self, &string, &[("fromCharCode", FromCharCode), ("fromCodePoint", FromCodePoint), ("raw", StrRaw)]);
         let number = ctor(self, NumberCtor, &pr.number);
         meths(self, &number, &[("isFinite", NIsFinite), ("isNaN", NIsNaN), ("isInteger", NIsInt), ("isSafeInteger", NIsInt), ("parseInt", ParseInt), ("parseFloat", ParseFloat)]);
         for (k, v) in [("MAX_SAFE_INTEGER", 9007199254740991.0), ("MIN_SAFE_INTEGER", -9007199254740991.0), ("EPSILON", f64::EPSILON), ("MAX_VALUE", f64::MAX), ("MIN_VALUE", 5e-324),
             ("POSITIVE_INFINITY", f64::INFINITY), ("NEGATIVE_INFINITY", f64::NEG_INFINITY), ("NaN", f64::NAN)] { val(self, &number, k, V::F(v)); }
         let boolean = ctor(self, BooleanCtor, &pr.boolean);
+        let bigint = ctor(self, BigCtor, &pr.bigint); meths(self, &bigint, &[("asIntN", BigAsN(true)), ("asUintN", BigAsN(false))]);
         let function = ctor(self, FunctionCtor, &pr.function);
         let regexp = ctor(self, RegExpCtor, &pr.regexp);
         let symbol = ctor(self, SymbolCtor, &pr.symbol); meths(self, &symbol, &[("for", SymFor)]);
@@ -1125,7 +1158,7 @@ impl VM {
         let perf = new_o(&pr.object, Kind::Plain); meths(self, &perf, &[("now", PerfNow)]);
         let console = new_o(&pr.object, Kind::Plain); meths(self, &console, &[("log", Log), ("info", Log), ("warn", LogErr), ("error", LogErr), ("debug", Log)]);
         let mut g: Vec<(String, V)> = vec![
-            ("Object".into(), object), ("Array".into(), array), ("String".into(), string), ("Number".into(), number), ("Boolean".into(), boolean), ("Function".into(), function),
+            ("Object".into(), object), ("Array".into(), array), ("String".into(), string), ("Number".into(), number), ("Boolean".into(), boolean), ("BigInt".into(), bigint), ("Function".into(), function),
             ("RegExp".into(), regexp), ("Symbol".into(), symbol), ("Map".into(), map), ("Set".into(), set), ("WeakMap".into(), wmap), ("WeakSet".into(), wset), ("Date".into(), date),
             ("Math".into(), math), ("JSON".into(), json), ("console".into(), console), ("Promise".into(), promise), ("performance".into(), perf),
             ("queueMicrotask".into(), V::Nat(QueueMicro)), ("setTimeout".into(), V::Nat(SetTimer(0))), ("setInterval".into(), V::Nat(SetTimer(1))),

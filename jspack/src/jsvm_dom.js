@@ -1523,7 +1523,11 @@ Response.json = (d, i) => { const h = new Headers((i && i.headers) || {}); h.set
 Response.redirect = (u, s) => new Response(null, { status: s || 302, headers: { location: new URLp(u, PAGE.url).href } });
 const netLog = [];
 // ответ из сохранённых файлов; остальное — сетевая ошибка, как в Chrome без сети
-function offline(url) { const t = host.fetch(url); return t; }
+// host.fetch → [код, тело, [имя, значение…], адрес] или null (сетевая ошибка)
+function netGet(url, method, headers, body) { return host.fetch(url, method || 'GET', headers || [], body == null ? null : bodyText(body)); }
+function offline(url) { const r = netGet(url); return r && r[0] >= 200 && r[0] < 300 ? r[1] : null; }
+function respHeaders(flat) { const h = new Headers(); for (let i = 0; i + 1 < flat.length; i += 2) { const k = flat[i].toLowerCase(); if (k !== 'set-cookie') h.append(k, flat[i + 1]); } return h; }
+const statusText = { 200: 'OK', 204: 'No Content', 301: 'Moved Permanently', 302: 'Found', 304: 'Not Modified', 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 500: 'Internal Server Error' };
 G.fetch = function fetch(input, init) {
   let req; try { req = new Request(input, init); } catch (e) { return Promise.reject(e); }
   netLog.push(req.method + ' ' + req.url);
@@ -1532,9 +1536,10 @@ G.fetch = function fetch(input, init) {
     setTimeout(() => {
       if (req.url.startsWith('blob:')) { const b = blobStore.get(req.url); if (b) { const r = new Response(b._text(), { status: 200 }); r.url = req.url; res(r); return; } }
       if (req.url.startsWith('data:')) { const i = req.url.indexOf(','); const body = req.url.slice(i + 1); const r = new Response(/;base64$/.test(req.url.slice(0, i)) ? atob(body) : decodeURIComponent(body), { status: 200 }); r.url = req.url; res(r); return; }
-      const t = offline(req.url);
-      if (t === null) { rej(new TypeError('Failed to fetch')); return; }
-      const r = new Response(t, { status: 200 }); r.url = req.url; res(r);
+      const flat = []; req.headers.forEach((v, k) => flat.push(k, v));
+      const x = netGet(req.url, req.method, flat, req.method === 'GET' || req.method === 'HEAD' ? null : req._body);
+      if (x === null) { rej(new TypeError('Failed to fetch')); return; }
+      const r = new Response(x[0] === 204 || x[0] === 304 ? null : x[1], { status: x[0], statusText: statusText[x[0]] || '', headers: respHeaders(x[2]) }); r.url = x[3] || req.url; res(r);
     }, 0);
   });
 };
@@ -1556,9 +1561,11 @@ def(XMLHttpRequest.prototype, {
     fire(this, 'loadstart', {}, G.ProgressEvent);
     setTimeout(() => {
       if (this._abort) return;
-      const t = offline(this._u);
-      if (t === null) { this.readyState = 4; this.status = 0; fire(this, 'readystatechange'); fire(this, 'error', {}, G.ProgressEvent); fire(this, 'loadend', {}, G.ProgressEvent); return; }
-      this.status = 200; this.statusText = 'OK'; this.responseURL = this._u; this.readyState = 2; fire(this, 'readystatechange'); this.readyState = 3; fire(this, 'readystatechange');
+      const flat = []; for (const k of Object.keys(this._h)) flat.push(k, this._h[k]);
+      const x = netGet(this._u, this._m, flat, this._m === 'GET' || this._m === 'HEAD' ? null : body);
+      if (x === null) { this.readyState = 4; this.status = 0; fire(this, 'readystatechange'); fire(this, 'error', {}, G.ProgressEvent); fire(this, 'loadend', {}, G.ProgressEvent); return; }
+      const t = x[1]; for (let i = 0; i + 1 < x[2].length; i += 2) { const k = x[2][i].toLowerCase(); if (k !== 'set-cookie') this._rh[k] = x[2][i + 1]; }
+      this.status = x[0]; this.statusText = statusText[x[0]] || ''; this.responseURL = x[3] || this._u; this.readyState = 2; fire(this, 'readystatechange'); this.readyState = 3; fire(this, 'readystatechange');
       this.responseText = t; this.response = this.responseType === 'json' ? (() => { try { return JSON.parse(t); } catch (e) { return null; } })() : this.responseType === 'arraybuffer' ? new TextEncoder().encode(t).buffer : t;
       this.readyState = 4; fire(this, 'readystatechange'); fire(this, 'load', {}, G.ProgressEvent); fire(this, 'loadend', {}, G.ProgressEvent);
     }, 0);
