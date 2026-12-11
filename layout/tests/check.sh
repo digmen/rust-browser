@@ -11,6 +11,7 @@ mkdir -p "$EXP"
 fail=0
 for f in "$ROOT"/tests/pages/*.html ${SNAPS:+$SNAPS/*.html}; do
   [ -f "$f" ] || continue
+  [ -f "${f%.html}.expect" ] && continue   # страницы с .expect проверяет run_all.sh
   name="$(basename "$f" .html)"
   out="$("$BIN" --snap "$f" 2>/dev/null)"
   if [ "$1" = "--update" ]; then

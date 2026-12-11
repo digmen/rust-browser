@@ -203,3 +203,22 @@ pub fn check_file(file: &str, vw: f32, vh: f32, verbose: bool) -> usize {
     }
     bad
 }
+
+/// Печатает коробки всех элементов страницы строками `индекс тег x y w h` — для сравнения с Chrome
+/// (в Chrome то же даёт перебор querySelectorAll('*') и getBoundingClientRect).
+pub fn dump_file(file: &str, vw: f32, vh: f32) {
+    let html = std::fs::read_to_string(file).expect("страница не читается");
+    let abs = std::fs::canonicalize(file).map(|p| p.display().to_string()).unwrap_or_else(|_| file.to_string());
+    let page = Page { dom: crate::html::parse(&html), list: vec![], url: format!("file://{abs}") };
+    let r = render(&page, vw, vh);
+    let mut i = 0;
+    for (e, nd) in page.dom.iter().enumerate() {
+        if !nd.is_el() {
+            continue;
+        }
+        if let Some(b) = r.rects[e] {
+            println!("{i} {} {:.1} {:.1} {:.1} {:.1}", nd.tag, b.x, b.y, b.w, b.h);
+        }
+        i += 1;
+    }
+}

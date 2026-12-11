@@ -43,6 +43,10 @@ fn main() {
         let bad = layout::check::check_file(&f, vw, vh, a.iter().any(|x| x == "--verbose"));
         std::process::exit(if bad == 0 { 0 } else { 1 });
     }
+    if let Some(f) = get("--dump") {
+        layout::check::dump_file(&f, 800.0, 600.0);
+        return;
+    }
     if let Some(f) = get("--snap") {
         let (vw, vh) = get("--viewport")
             .and_then(|v| {

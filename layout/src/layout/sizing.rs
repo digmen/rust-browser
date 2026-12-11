@@ -123,7 +123,7 @@ impl<'a> L<'a> {
             "input" => match nd.attr("type").unwrap_or("text") {
                 "checkbox" | "radio" => (13.0, 13.0),
                 "range" => (129.0, 16.0),
-                _ => (fs * 11.3, (fs * 1.15).round()),
+                _ => (fs * 10.875, (fs * 1.15).round()),
             },
             "textarea" => (fs * 13.5, fs * 2.3),
             "select" => (fs * 5.0, (fs * 1.15).round()),

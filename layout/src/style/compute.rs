@@ -73,7 +73,7 @@ pub(super) fn compute(
     let c = Ctx { fs: s.font_size, rem: ROOT_FS.with(|r| *r.borrow()), vw: env.vw, vh: env.vh };
     if let Some(v) = kw(map, "line-height") {
         if v == "normal" {
-            s.line_height = -1.2;
+            s.line_height = LH_NORMAL;
         } else if let Some(n) = v.parse::<f32>().ok() {
             s.line_height = -n;
         } else if let Some(l) = parse_len(&v, &c) {

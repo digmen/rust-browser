@@ -123,6 +123,9 @@ pub enum Pos {
     Sticky,
 }
 
+/// Значение `line_height` для `normal` (отрицательное — множитель кегля; это число так не задают).
+pub const LH_NORMAL: f32 = -1.149;
+
 #[derive(Clone)]
 pub struct Style {
     pub display: Disp,
@@ -201,7 +204,7 @@ impl Style {
             gap_col: Val::Px(0.0),
             order: 0,
             font_size: 16.0,
-            line_height: -1.2,
+            line_height: LH_NORMAL,
             bold: false,
             nowrap: false,
             pre: false,
@@ -223,7 +226,11 @@ impl Style {
     }
     /// высота строки в пикселях
     pub fn lh(&self) -> f32 {
-        if self.line_height < 0.0 {
+        if self.line_height == LH_NORMAL {
+            // line-height: normal = ascent + descent + lineGap шрифта (Arial), каждое округляется, как в Chrome
+            let fs = self.font_size;
+            (fs * 0.9053).round() + (fs * 0.2119).round() + (fs * 0.0327).round()
+        } else if self.line_height < 0.0 {
             -self.line_height * self.font_size
         } else {
             self.line_height

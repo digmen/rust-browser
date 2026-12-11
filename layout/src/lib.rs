@@ -21,9 +21,13 @@ h4 { margin-top: 1.33em; margin-bottom: 1.33em; font-weight: bold }
 b, strong, th { font-weight: bold }
 pre, code, kbd, samp, tt { font-family: monospace }
 pre { white-space: pre; margin: 1em 0 }
-button { display: inline-block; padding: 1px 6px; border: 2px outset; font-size: 13.333px }
-input, select, textarea { display: inline-block; font-size: 13.333px }
+button, input, select, textarea { display: inline-block; margin: 0; font-size: 13.333px; line-height: normal }
+button { padding: 1px 6px; border: 2px outset; box-sizing: border-box; text-align: center }
 input { padding: 1px 2px; border: 2px inset }
+input[type=button], input[type=submit], input[type=reset], select { box-sizing: border-box }
+input[type=checkbox], input[type=radio] { margin: 3px 3px 3px 4px; padding: 0; border: 0; box-sizing: border-box }
+input[type=radio] { margin: 3px 3px 0 5px }
+textarea { padding: 2px; border: 1px solid; font-family: monospace }
 img, svg, video, canvas, iframe { display: inline-block }
 svg:not(:root) { overflow: hidden }
 iframe { border: 2px inset }
