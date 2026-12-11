@@ -47,6 +47,23 @@ pub fn log_path() -> PathBuf {
     crate::data_dir().join("engine.log")
 }
 
+/// Понятное сообщение, почему страница не открылась: последняя строка журнала движка
+/// (он пишет туда причину) и подсказка, где искать подробности.
+pub fn failure_text(url: &str, exit_code: Option<i32>) -> String {
+    let log = std::fs::read_to_string(log_path()).unwrap_or_default();
+    let reason = log
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with("PROG"))
+        .unwrap_or("движок остановился без сообщения");
+    let code = exit_code.map(|c| format!(" (код {c})")).unwrap_or_default();
+    format!(
+        "Не удалось открыть {url}: {reason}{code}. Проверьте адрес и сеть; F5 — повторить, подробности: {}",
+        log_path().display()
+    )
+}
+
 fn find_jsvm() -> PathBuf {
     if let Ok(p) = std::env::var("RB_JSVM") {
         return p.into();

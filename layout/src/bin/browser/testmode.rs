@@ -33,7 +33,7 @@ pub fn run(url: &str, actions: Vec<String>) {
     };
     let mut faces = Typefaces::load();
     println!("шрифт: {}", faces.regular_path);
-    let mut page = match first_frame(&rx, &mut faces, t0) {
+    let mut page = match first_frame(&rx, &mut faces, t0, url) {
         Some(p) => p,
         None => return,
     };
@@ -65,7 +65,12 @@ pub fn run(url: &str, actions: Vec<String>) {
 }
 
 /// Ждёт первый кадр (он приходит без DONE), попутно показывая ход загрузки.
-fn first_frame(rx: &Receiver<Event>, faces: &mut Typefaces, t0: Instant) -> Option<Page> {
+fn first_frame(
+    rx: &Receiver<Event>,
+    faces: &mut Typefaces,
+    t0: Instant,
+    url: &str,
+) -> Option<Page> {
     let mut load = Load::default();
     let mut last_bar = 0u64;
     loop {
@@ -81,7 +86,7 @@ fn first_frame(rx: &Receiver<Event>, faces: &mut Typefaces, t0: Instant) -> Opti
                 return Some(f.page);
             }
             Ok(Event::Gone) => {
-                println!("движок остановился");
+                println!("{}", crate::engine::failure_text(url, None));
                 return None;
             }
             Ok(Event::Prog(p)) => {

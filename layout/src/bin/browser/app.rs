@@ -201,11 +201,12 @@ impl App {
                 self.pump();
             }
             Event::Gone => {
+                let code = self.source.as_mut().and_then(|s| s.exit_code());
                 self.source = None;
                 if self.page.is_none() {
-                    self.status =
-                        "движок остановился: страница не открылась (подробности в журнале движка)"
-                            .to_string();
+                    self.status = crate::engine::failure_text(&self.url, code);
+                } else {
+                    self.status = "Связь с движком страницы потеряна: страница больше не обновляется. F5 — открыть заново".into();
                 }
                 self.redraw();
             }
@@ -364,27 +365,37 @@ impl App {
             } else {
                 String::new()
             };
-            let t = Txt {
-                r: Rect {
-                    x: 24.0,
-                    y: 20.0,
-                    w: vw,
-                    h: 24.0,
-                },
-                t: format!("{}{}", self.status, dots),
-                fs: 16.0,
-                bold: false,
-                c: [96, 96, 96, 255],
-                a: 1.0,
-                clip: Rect {
-                    x: 0.0,
-                    y: 0.0,
-                    w: 1e6,
-                    h: 1e6,
-                },
-                fixed: true,
-            };
-            cv.text(&t, 0.0, &tf.regular, &mut tf.glyphs);
+            let error = self.source.is_none();
+            let shown = format!("{}{}", self.status, dots);
+            // длинное сообщение переносится по словам (примерно 9 px на знак)
+            let per_line = (((vw - 48.0) / 9.0) as usize).max(20);
+            for (n, line) in wrap(&shown, per_line).into_iter().enumerate() {
+                let t = Txt {
+                    r: Rect {
+                        x: 24.0,
+                        y: 20.0 + n as f32 * 24.0,
+                        w: vw,
+                        h: 24.0,
+                    },
+                    t: line,
+                    fs: 16.0,
+                    bold: error && n == 0,
+                    c: if error {
+                        [170, 40, 40, 255]
+                    } else {
+                        [96, 96, 96, 255]
+                    },
+                    a: 1.0,
+                    clip: Rect {
+                        x: 0.0,
+                        y: 0.0,
+                        w: 1e6,
+                        h: 1e6,
+                    },
+                    fixed: true,
+                };
+                cv.text(&t, 0.0, &tf.regular, &mut tf.glyphs);
+            }
         }
         // полоса загрузки: идёт, пока страницы нет, и ещё 3,5 с после готовности
         if self.page.is_none() && self.source.is_some() || self.load.recently_done() {
@@ -477,5 +488,32 @@ impl ApplicationHandler<Ev> for App {
             WindowEvent::RedrawRequested => self.paint(&w),
             _ => {}
         }
+    }
+}
+
+/// Разбивает текст на строки не длиннее `width` знаков по границам слов.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut lines: Vec<String> = vec![];
+    for word in text.split_whitespace() {
+        match lines.last_mut() {
+            Some(l) if l.chars().count() + 1 + word.chars().count() <= width => {
+                l.push(' ');
+                l.push_str(word);
+            }
+            _ => lines.push(word.to_string()),
+        }
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wrap;
+
+    #[test]
+    fn wraps_on_words() {
+        assert_eq!(wrap("aaa bbb ccc", 7), vec!["aaa bbb", "ccc"]);
+        assert_eq!(wrap("", 7), Vec::<String>::new());
+        assert_eq!(wrap("длинноеслово x", 3), vec!["длинноеслово", "x"]);
     }
 }
