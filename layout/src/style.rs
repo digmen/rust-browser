@@ -50,7 +50,7 @@ pub struct Style {
     pub column: bool, pub reverse: bool, pub wrap: bool, pub grow: f32, pub shrink: f32, pub basis: Val,
     pub justify: u8, pub align_items: u8, pub align_self: u8, pub gap_row: Val, pub gap_col: Val, pub order: i32,
     pub font_size: f32, pub line_height: f32, pub bold: bool, pub nowrap: bool, pub pre: bool, pub text_align: u8,
-    pub overflow_hidden: bool, pub visible: bool, pub color: [u8; 4], pub bg: [u8; 4], pub border_color: [u8; 4], pub radius: f32, pub aspect: Option<f32>, pub tr: Option<(Val, Val)>,
+    pub overflow_hidden: bool, pub visible: bool, pub color: [u8; 4], pub bg: [u8; 4], pub border_color: [u8; 4], pub radius: [f32; 4], pub aspect: Option<f32>, pub tr: Option<(Val, Val)>,
     pub line_clamp: u32, pub opacity: f32, pub z: i32, pub float: u8,
     pub custom: Rc<HashMap<String, String>>,
 }
@@ -65,7 +65,7 @@ impl Style {
             column: false, reverse: false, wrap: false, grow: 0.0, shrink: 1.0, basis: Val::Auto,
             justify: 0, align_items: 0, align_self: 255, gap_row: Val::Px(0.0), gap_col: Val::Px(0.0), order: 0,
             font_size: 16.0, line_height: -1.2, bold: false, nowrap: false, pre: false, text_align: 0,
-            overflow_hidden: false, visible: true, color: [0, 0, 0, 255], bg: [0, 0, 0, 0], border_color: [0, 0, 0, 0], radius: 0.0, aspect: None, tr: None,
+            overflow_hidden: false, visible: true, color: [0, 0, 0, 255], bg: [0, 0, 0, 0], border_color: [0, 0, 0, 0], radius: [0.0; 4], aspect: None, tr: None,
             line_clamp: 0, opacity: 1.0, z: 0, float: 0,
             custom: Rc::new(HashMap::new()),
         }
@@ -307,7 +307,7 @@ pub fn expand(name: &str, v: &str, out: &mut Vec<(String, String)>) {
         "place-self" => { let p: Vec<&str> = v.split_ascii_whitespace().collect(); put("align-self".into(), p[0].into()); put("justify-self".into(), p.get(1).unwrap_or(&p[0]).to_string()); }
         "overflow" => { let p: Vec<&str> = v.split_ascii_whitespace().collect(); put("overflow-x".into(), p[0].into()); put("overflow-y".into(), p.get(1).unwrap_or(&p[0]).to_string()); }
         "background" => { let c = crate::css::split_top(v, b' ').into_iter().rev().find(|t| parse_color(t, [0; 4]).is_some()).unwrap_or("transparent"); put("background-color".into(), c.trim().into()); }
-        "border-radius" => put("border-radius".into(), v.split_ascii_whitespace().next().unwrap_or("0").into()),
+        "border-radius" => put("border-radius".into(), v.split('/').next().unwrap_or("0").trim().into()),
         "font" => {
             let p: Vec<&str> = v.split_ascii_whitespace().collect();
             for (i, t) in p.iter().enumerate() {
@@ -446,6 +446,7 @@ fn compute(map: &HashMap<String, String>, parent: &Style, custom: Rc<HashMap<Str
     s.height = if kw(map, "height").as_deref() == Some("inherit") { parent.height.clone() } else { len("height", Val::Auto) };
     s.min_w = len("min-width", Val::Auto); s.min_h = len("min-height", Val::Auto);
     s.max_w = len("max-width", Val::None); s.max_h = len("max-height", Val::None);
+    let mut bc_set = false;
     for i in 0..4 {
         s.margin[i] = len(&format!("margin-{}", SIDES[i]), Val::Px(0.0));
         s.padding[i] = len(&format!("padding-{}", SIDES[i]), Val::Px(0.0));
@@ -453,7 +454,7 @@ fn compute(map: &HashMap<String, String>, parent: &Style, custom: Rc<HashMap<Str
         let style = kw(map, &format!("border-{}-style", SIDES[i])).unwrap_or_else(|| "none".into());
         if style != "none" && style != "hidden" {
             s.border[i] = map.get(&format!("border-{}-width", SIDES[i])).and_then(|v| border_width_of(v)).and_then(|v| parse_len(&v, &c)).and_then(|l| l.resolve(None)).unwrap_or(3.0).max(0.0);
-            if i == 0 { s.border_color = map.get("border-top-color").and_then(|v| parse_color(v, s.color)).unwrap_or(s.color); }
+            if !bc_set { bc_set = true; s.border_color = map.get(&format!("border-{}-color", SIDES[i])).and_then(|v| parse_color(v, s.color)).unwrap_or(s.color); }
         }
     }
     if let Some(v) = kw(map, "flex-direction") { s.column = v.starts_with("column"); s.reverse = v.ends_with("reverse"); }
@@ -471,7 +472,13 @@ fn compute(map: &HashMap<String, String>, parent: &Style, custom: Rc<HashMap<Str
     s.order = map.get("order").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
     s.overflow_hidden = ["overflow-x", "overflow-y"].iter().any(|k| matches!(kw(map, k).as_deref(), Some("hidden") | Some("auto") | Some("scroll") | Some("clip") | Some("overlay")));
     if let Some(v) = kw(map, "background-color") { if let Some(col) = parse_color(&v, s.color) { s.bg = col; } }
-    if let Some(v) = map.get("border-radius").and_then(|v| parse_len(v, &c)).and_then(|l| l.resolve(None)) { s.radius = v; }
+    if let Some(v) = map.get("border-radius") {
+        // 1–4 значения как у margin; проценты хранятся отрицательной долей (−0.5 = 50%), px считаются при рисовании
+        let vs: Vec<f32> = v.split_ascii_whitespace().filter_map(|t| {
+            if let Some(p) = t.strip_suffix('%') { p.parse::<f32>().ok().map(|n| -(n / 100.0)) } else { parse_len(t, &c).and_then(|l| l.resolve(None)) }
+        }).collect();
+        s.radius = match vs.len() { 1 => [vs[0]; 4], 2 => [vs[0], vs[1], vs[0], vs[1]], 3 => [vs[0], vs[1], vs[2], vs[1]], 4 => [vs[0], vs[1], vs[2], vs[3]], _ => s.radius };
+    }
     // transform: только сдвиги translate / translateX / translateY (проценты — от своей коробки)
     if let Some(v) = map.get("transform") {
         let (mut x, mut y) = (Val::Px(0.0), Val::Px(0.0)); let mut any = false;

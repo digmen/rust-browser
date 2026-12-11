@@ -89,7 +89,7 @@ enum Op {
     Undef, Null, True, False, Int, Const, Load, Store, Tee, LoadUp, StoreUp, TeeUp, Bin, Un, ToNum, Inc, Dec,
     Jmp, JF, JT, JFK, JTK, JNK, GetProp, SetProp, GetElem, SetElem, UpdProp, UpdElem, Dup, Dup2, Pop,
     MethodGet, MethodGetE, Regex, Call, CallM, New, Ret, RetU, Closure, MkArr, NewObj, InitProp, InitElem, InitAcc, InitAccE, This, Unsup, ArrPush, ArrSpread, ObjSpread, InitMeth, InitMethE, ClsExt, SuperCall, Yield, YieldStar, TplObj, ObjRest, ArrRest, NewTarget,
-    OptJ, DefJ, GGet, GSet, IterKeys, IterVals, IterNext, TryPush, TryPop, Throw, DelProp, DelElem,
+    OptJ, DefJ, GGet, GSet, IterKeys, IterVals, IterNext, TryPush, TryPop, Throw, DelProp, DelElem, Nip,
     // склеенные пары
     LL, LBin, IBin, BinJF, IncL, DecL, LBinJF, IBinJF, SetElemP, SetPropP, LLGetElem, LGetProp, LLSetElemP,
 }
@@ -760,9 +760,20 @@ impl Comp {
                 let op = e["operator"].as_str().unwrap();
                 let t = &e["left"];
                 if matches!(op, "&&=" | "||=" | "??=") {
+                    let jop = match op { "&&=" => Op::JFK, "||=" => Op::JTK, _ => Op::JNK };
+                    if ty(t) == "MemberExpression" {
+                        let k = self.member_obj_key(t); let l1 = self.label(); let l2 = self.label();
+                        match k { Some(k) => { self.e(Op::Dup, 0); self.e(Op::GetProp, k); } None => { self.e(Op::Dup2, 0); self.e(Op::GetElem, 0); } }
+                        self.e(jop, l1);
+                        self.expr(&e["right"]);
+                        match k { Some(k) => self.e(Op::SetProp, k), None => self.e(Op::SetElem, 0) }
+                        self.e(Op::Jmp, l2); self.place(l1);
+                        self.e(Op::Nip, 0); if k.is_none() { self.e(Op::Nip, 0); }
+                        self.place(l2); return;
+                    }
                     if ty(t) != "Identifier" { self.expr(&e["right"]); self.unsup("logical-assign-member"); return; }
                     let n = t["name"].as_str().unwrap(); let l = self.label();
-                    self.load(n); self.e(match op { "&&=" => Op::JFK, "||=" => Op::JTK, _ => Op::JNK }, l);
+                    self.load(n); self.e(jop, l);
                     self.expr(&e["right"]); self.store(n, true); self.place(l); return;
                 }
                 let bin = if op == "=" { None } else { match opi(&op[..op.len() - 1]) { Some(b) if b < 19 || b == 41 => Some(b), _ => return self.bad(e, true) } };
@@ -1444,6 +1455,7 @@ impl VM {
                 Op::Dup => { let v = last!().clone(); push!(v) }
                 Op::Dup2 => { let (x, y) = unsafe { ((*top.sub(2)).clone(), (*top.sub(1)).clone()) }; push!(x); push!(y) }
                 Op::Pop => { drop_v(pop!()) }
+                Op::Nip => { let v = pop!(); drop_v(pop!()); push!(v) }
                 Op::MethodGet => { let o = last!().clone(); sync!(); let v = self.get_prop(&o, a); check!(); push!(v) }
                 Op::MethodGetE => { let k = pop!(); let o = last!().clone(); sync!(); let v = self.get_elem(&o, &k); check!(); push!(v) }
                 Op::Call => {

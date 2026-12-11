@@ -6,7 +6,7 @@ use ab_glyph::{point, Font, FontVec, PxScale, ScaleFont};
 use std::collections::HashMap;
 use std::time::Instant;
 
-pub struct Item {pub r: Rect, pub bg: [u8; 4], pub bc: [u8; 4], pub b: [f32; 4], pub rad: f32, pub a: f32, pub clip: Rect, pub fixed: bool, pub ph: bool, pub src: Option<String>, pub svg: Option<std::sync::Arc<Img>> }
+pub struct Item {pub r: Rect, pub bg: [u8; 4], pub bc: [u8; 4], pub b: [f32; 4], pub rad: [f32; 4], pub a: f32, pub clip: Rect, pub fixed: bool, pub ph: bool, pub src: Option<String>, pub svg: Option<std::sync::Arc<Img>> }
 pub struct Txt {pub r: Rect, pub t: String, pub fs: f32, pub bold: bool, pub c: [u8; 4], pub a: f32, pub clip: Rect, pub fixed: bool }
 pub struct Scene {pub items: Vec<(i32, usize, Item)>, pub texts: Vec<(i32, usize, Txt)>, pub h: f32, pub canvas: u32, pub hits: Vec<(i32, usize, Rect, bool, Rect)> }
 
@@ -46,7 +46,7 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
         } else { None };
         if s.bg[3] == 0 && s.border.iter().all(|&b| b == 0.0) && !ph && svg.is_none() { continue; }
         let src = if dom[i].tag == "img" && ph { dom[i].attr("src").filter(|u| u.starts_with("http") || u.starts_with("//")).map(|u| if u.starts_with("//") { format!("https:{u}") } else { u.to_string() }) } else { None };
-        items.push((layer[i], i, Item { r, bg: s.bg, bc: s.border_color, b: s.border, rad: s.radius, a: alpha[i], clip: pc, fixed: fixed[i], ph, src, svg }));
+        items.push((layer[i], i, Item { r, bg: s.bg, bc: s.border_color, b: s.border, rad: s.radius.map(|v| if v < 0.0 { -v * r.w.min(r.h) } else { v }), a: alpha[i], clip: pc, fixed: fixed[i], ph, src, svg }));
     }
     let mut texts = vec![];
     for (k, t) in l.texts.iter().enumerate() {
@@ -99,11 +99,27 @@ fn blend(dst: u32, src: u32, a: f32) -> u32 {
     mix(16) | mix(8) | mix(0)
 }
 
+/// Покрытие точки скруглённым прямоугольником (0..1), радиусы углов: левый-верхний, правый-верхний, правый-нижний, левый-нижний.
+fn rcov(fx: f32, fy: f32, x0: f32, y0: f32, x1: f32, y1: f32, rad: &[f32; 4]) -> f32 {
+    let mut a = (fx - x0 + 0.5).min(x1 - fx + 0.5).clamp(0.0, 1.0) * (fy - y0 + 0.5).min(y1 - fy + 0.5).clamp(0.0, 1.0);
+    let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    let rd = if fy < my { if fx < mx { rad[0] } else { rad[1] } } else if fx < mx { rad[3] } else { rad[2] };
+    if rd > 0.0 {
+        let ccx = if fx < mx { if fx < x0 + rd { Some(x0 + rd) } else { None } } else if fx > x1 - rd { Some(x1 - rd) } else { None };
+        let ccy = if fy < my { if fy < y0 + rd { Some(y0 + rd) } else { None } } else if fy > y1 - rd { Some(y1 - rd) } else { None };
+        if let (Some(a1), Some(b1)) = (ccx, ccy) { let d = ((fx - a1).powi(2) + (fy - b1).powi(2)).sqrt(); a = a.min((rd - d + 0.5).clamp(0.0, 1.0)); }
+    }
+    a
+}
+
 impl Canvas<'_> {
-    pub fn rrect(&mut self, r: Rect, rad: f32, c: u32, alpha: f32, clip: Rect) {
+    pub fn rrect(&mut self, r: Rect, rad: [f32; 4], c: u32, alpha: f32, clip: Rect) { self.ring(r, rad, None, c, alpha, clip) }
+    /// Скруглённый прямоугольник; с `hole` — рамка (внешняя форма минус внутренняя), внутренность не трогается.
+    pub fn ring(&mut self, r: Rect, rad: [f32; 4], hole: Option<(Rect, [f32; 4])>, c: u32, alpha: f32, clip: Rect) {
         let sc = self.sc;
-        let (x0, y0, x1, y1) = (r.x * sc, r.y * sc, (r.x + r.w) * sc, (r.y + r.h) * sc);
-        let rad = (rad * sc).min((x1 - x0) / 2.0).min((y1 - y0) / 2.0).max(0.0);
+        let dev = |r: Rect, rad: [f32; 4]| { let (x0, y0, x1, y1) = (r.x * sc, r.y * sc, (r.x + r.w) * sc, (r.y + r.h) * sc); let half = ((x1 - x0) / 2.0).min((y1 - y0) / 2.0).max(0.0); (x0, y0, x1, y1, rad.map(|v| (v * sc).min(half).max(0.0))) };
+        let (x0, y0, x1, y1, rad) = dev(r, rad);
+        let hole = hole.map(|(h, hr)| dev(h, hr));
         let (cx0, cy0, cx1, cy1) = (clip.x * sc, clip.y * sc, (clip.x + clip.w) * sc, (clip.y + clip.h) * sc);
         let iy0 = y0.max(cy0).floor().max(0.0) as i32; let iy1 = y1.min(cy1).ceil().min(self.h as f32) as i32;
         let ix0 = x0.max(cx0).floor().max(0.0) as i32; let ix1 = x1.min(cx1).ceil().min(self.w as f32) as i32;
@@ -111,12 +127,8 @@ impl Canvas<'_> {
             let fy = y as f32 + 0.5;
             for x in ix0..ix1 {
                 let fx = x as f32 + 0.5;
-                let mut a = (fx - x0 + 0.5).min(x1 - fx + 0.5).clamp(0.0, 1.0) * (fy - y0 + 0.5).min(y1 - fy + 0.5).clamp(0.0, 1.0);
-                if rad > 0.0 {
-                    let ccx = if fx < x0 + rad { Some(x0 + rad) } else if fx > x1 - rad { Some(x1 - rad) } else { None };
-                    let ccy = if fy < y0 + rad { Some(y0 + rad) } else if fy > y1 - rad { Some(y1 - rad) } else { None };
-                    if let (Some(a1), Some(b1)) = (ccx, ccy) { let d = ((fx - a1).powi(2) + (fy - b1).powi(2)).sqrt(); a = a.min((rad - d + 0.5).clamp(0.0, 1.0)); }
-                }
+                let mut a = rcov(fx, fy, x0, y0, x1, y1, &rad);
+                if let Some((hx0, hy0, hx1, hy1, hr)) = &hole { a *= 1.0 - rcov(fx, fy, *hx0, *hy0, *hx1, *hy1, hr); }
                 let a = a * alpha;
                 if a > 0.0 { let p = &mut self.buf[(y * self.w + x) as usize]; *p = if a >= 1.0 { c } else { blend(*p, c, a) }; }
             }
@@ -152,13 +164,13 @@ impl Canvas<'_> {
         drawn
     }
     /// Картинка вписывается с обрезкой (как object-fit: cover), углы скругляются.
-    pub fn image(&mut self, r: Rect, rad: f32, im: &Img, alpha: f32, clip: Rect) {
+    pub fn image(&mut self, r: Rect, rad: [f32; 4], im: &Img, alpha: f32, clip: Rect) {
         let sc = self.sc;
         let (x0, y0, x1, y1) = (r.x * sc, r.y * sc, (r.x + r.w) * sc, (r.y + r.h) * sc);
         if x1 <= x0 || y1 <= y0 || im.w == 0 || im.h == 0 { return; }
         let k = ((x1 - x0) / im.w as f32).max((y1 - y0) / im.h as f32);
         let (ox, oy) = ((im.w as f32 * k - (x1 - x0)) / 2.0, (im.h as f32 * k - (y1 - y0)) / 2.0);
-        let rad = (rad * sc).min((x1 - x0) / 2.0).min((y1 - y0) / 2.0).max(0.0);
+        let half = ((x1 - x0) / 2.0).min((y1 - y0) / 2.0); let rad = rad.map(|v| (v * sc).min(half).max(0.0)); let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
         let (cx0, cy0, cx1, cy1) = (clip.x * sc, clip.y * sc, (clip.x + clip.w) * sc, (clip.y + clip.h) * sc);
         let iy0 = y0.max(cy0).floor().max(0.0) as i32; let iy1 = y1.min(cy1).ceil().min(self.h as f32) as i32;
         let ix0 = x0.max(cx0).floor().max(0.0) as i32; let ix1 = x1.min(cx1).ceil().min(self.w as f32) as i32;
@@ -168,10 +180,11 @@ impl Canvas<'_> {
             for x in ix0..ix1 {
                 let fx = x as f32 + 0.5;
                 let mut a = alpha;
-                if rad > 0.0 {
-                    let ccx = if fx < x0 + rad { Some(x0 + rad) } else if fx > x1 - rad { Some(x1 - rad) } else { None };
-                    let ccy = if fy < y0 + rad { Some(y0 + rad) } else if fy > y1 - rad { Some(y1 - rad) } else { None };
-                    if let (Some(a1), Some(b1)) = (ccx, ccy) { let d = ((fx - a1).powi(2) + (fy - b1).powi(2)).sqrt(); a *= (rad - d + 0.5).clamp(0.0, 1.0); }
+                let rd = if fy < my { if fx < mx { rad[0] } else { rad[1] } } else if fx < mx { rad[3] } else { rad[2] };
+                if rd > 0.0 {
+                    let ccx = if fx < mx { if fx < x0 + rd { Some(x0 + rd) } else { None } } else if fx > x1 - rd { Some(x1 - rd) } else { None };
+                    let ccy = if fy < my { if fy < y0 + rd { Some(y0 + rd) } else { None } } else if fy > y1 - rd { Some(y1 - rd) } else { None };
+                    if let (Some(a1), Some(b1)) = (ccx, ccy) { let d = ((fx - a1).powi(2) + (fy - b1).powi(2)).sqrt(); a *= (rd - d + 0.5).clamp(0.0, 1.0); }
                 }
                 let sx = (((fx - x0 + ox) / k) as u32).min(im.w - 1);
                 let i = (sy * im.w + sx) as usize;
@@ -196,15 +209,14 @@ impl Canvas<'_> {
                 if it.r.y - dy > vis_h || it.r.y + it.r.h - dy < 0.0 { continue; }
                 let r = Rect { y: it.r.y - dy, ..it.r }; let clip = Rect { y: it.clip.y - dy, ..it.clip };
                 nb += 1;
+                if it.bg[3] > 0 { self.rrect(r, it.rad, rgb(it.bg), it.a * it.bg[3] as f32 / 255.0, clip); }
                 if it.b.iter().any(|&b| b > 0.0) && it.bc[3] > 0 {
-                    self.rrect(r, it.rad, rgb(it.bc), it.a * it.bc[3] as f32 / 255.0, clip);
-                    let inner = Rect { x: r.x + it.b[3], y: r.y + it.b[0], w: r.w - it.b[1] - it.b[3], h: r.h - it.b[0] - it.b[2] };
-                    let fill = if it.bg[3] > 0 { rgb(it.bg) } else { sc.canvas };
-                    self.rrect(inner, (it.rad - it.b[0]).max(0.0), fill, if it.bg[3] > 0 { it.a * it.bg[3] as f32 / 255.0 } else { 1.0 }, clip);
-                } else if it.bg[3] > 0 { self.rrect(r, it.rad, rgb(it.bg), it.a * it.bg[3] as f32 / 255.0, clip); }
-                else if it.ph { self.rrect(r, it.rad, 0xe5e5e5, it.a, clip); }
+                    let inner = Rect { x: r.x + it.b[3], y: r.y + it.b[0], w: (r.w - it.b[1] - it.b[3]).max(0.0), h: (r.h - it.b[0] - it.b[2]).max(0.0) };
+                    self.ring(r, it.rad, Some((inner, it.rad.map(|v| (v - it.b[0]).max(0.0)))), rgb(it.bc), it.a * it.bc[3] as f32 / 255.0, clip);
+                }
+                if it.ph && it.bg[3] == 0 && !(it.bc[3] > 0 && it.b.iter().any(|&b| b > 0.0)) { self.rrect(r, it.rad, 0xe5e5e5, it.a, clip); }
                 if let Some(im) = it.src.as_ref().and_then(|u| imgs.get(u)) { self.image(r, it.rad, im, it.a, clip); }
-                if let Some(im) = &it.svg { self.image(r, 0.0, im, it.a, clip); }
+                if let Some(im) = &it.svg { self.image(r, [0.0; 4], im, it.a, clip); }
             }
             while ti < sc.texts.len() && sc.texts[ti].0 == layer {
                 let t = &sc.texts[ti].2; ti += 1;
