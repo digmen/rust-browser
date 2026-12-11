@@ -1,0 +1,18 @@
+# ожидания по margins.html; box = getBoundingClientRect из Chrome (окно 800x600)
+box #a 0 0 800 20
+box #b 0 50 800 20
+box #p 0 120 800 20
+box #c 0 120 800 20
+box #q 0 150 800 46
+box #d 0 176 800 20
+box #n 0 206 800 20
+box #m 0 221 800 20
+fill 0 0 800 20 ff0000
+fill 0 20 800 30 ffffff
+fill 0 50 800 20 00ff00
+fill 0 120 800 20 0000ff
+px 400 145 ffffff
+px 400 150 dddddd
+fill 0 176 800 20 ffff00
+fill 0 206 800 15 ff00ff
+fill 0 221 800 20 00ffff

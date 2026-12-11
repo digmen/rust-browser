@@ -1,0 +1,11 @@
+# ожидания по form.html; box = getBoundingClientRect из Chrome (окно 800x600)
+box #t 10 10 208 32
+box #p 10 50 208 32
+box #v 10 90 208 32
+box #ta 10 130 206 66
+box #ck 264 15 13 13
+box #rd 295 15 13 13
+ink 14 94 60 22 15 600
+text #v hello
+ink 14 54 60 22 10 600
+ink 14 14 150 22 0 0

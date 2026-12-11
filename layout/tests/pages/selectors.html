@@ -1,0 +1,24 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>selectors</title>
+<style>
+body{margin:0;background:#fff;font:16px/20px Arial}
+li{height:10px;margin:0;padding:0;list-style:none;background:#cccccc}
+ul{position:absolute;left:10px;top:10px;width:100px;margin:0;padding:0}
+#u2{left:150px}
+#u1 li:first-child{background:#ff0000}
+#u1 li:last-child{background:#0000ff}
+#u1 li:nth-child(2){background:#00ff00}
+#u2 li:nth-child(odd){background:#ffff00}
+#u2 li:not(.skip){height:12px}
+#u2 li.skip{background:#ff00ff}
+#f{position:absolute;left:300px;top:10px}
+#f input{display:block;width:20px;height:20px}
+#f input:checked + span{background:#00ff00}
+#f input:disabled + span{background:#ff0000}
+#f span{display:block;width:20px;height:10px;background:#cccccc}
+</style></head>
+<body>
+<ul id="u1"><li id="u1a"></li><li id="u1b"></li><li id="u1c"></li><li id="u1d"></li></ul>
+<ul id="u2"><li id="u2a"></li><li id="u2b" class="skip"></li><li id="u2c"></li><li id="u2d" class="skip"></li><li id="u2e"></li></ul>
+<div id="f"><input type="checkbox" checked id="k1"><span id="s1"></span><input type="checkbox" id="k2"><span id="s2"></span><input type="checkbox" disabled id="k3"><span id="s3"></span></div>
+</body></html>

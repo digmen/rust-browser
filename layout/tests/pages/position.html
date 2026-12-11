@@ -1,0 +1,21 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>position</title>
+<style>
+body{margin:0;background:#fff;font:16px/20px Arial}
+div{width:50px;height:50px}
+#rel{position:relative;left:20px;top:10px;background:#ff0000}
+#box{position:absolute;left:100px;top:100px;width:200px;height:200px;background:#eeeeee}
+#abs{position:absolute;left:10px;top:20px;background:#00ff00}
+#abr{position:absolute;right:10px;bottom:10px;background:#0000ff}
+#fix{position:fixed;right:20px;top:5px;background:#ff00ff}
+#st{position:sticky;top:0;background:#ffff00;margin-top:400px}
+#z1{position:absolute;left:400px;top:50px;background:#ff0000;z-index:1}
+#z2{position:absolute;left:420px;top:70px;background:#0000ff}
+</style></head>
+<body>
+<div id="rel"></div>
+<div id="box"><div id="abs"></div><div id="abr"></div></div>
+<div id="fix"></div>
+<div id="st"></div>
+<div id="z1"></div><div id="z2"></div>
+</body></html>

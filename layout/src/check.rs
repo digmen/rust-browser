@@ -6,6 +6,7 @@
 //! ```text
 //! box   <селектор> x y w h        рамочная коробка элемента (как getBoundingClientRect), допуск 1 px
 //! px    x y цвет                  цвет точки, допуск 3 по каналу
+//! lum   x y мин макс              яркость точки (среднее каналов 0..255) в пределах; для размытых теней
 //! fill  x y w h цвет              вся область одного цвета
 //! count x y w h цвет мин макс     сколько точек этого цвета в области
 //! ink   x y w h мин макс          сколько точек отличается от фона холста
@@ -106,6 +107,13 @@ pub fn run_spec(page: &Page, r: &Rendered, spec: &str) -> (usize, usize, Vec<Str
                 let want = hex(t[3]).ok_or("плохой цвет")?;
                 let got = r.buf[v[1] as usize * r.w + v[0] as usize] & 0xffffff;
                 if near(got, want, 3) { Ok(()) } else { Err(format!("есть {got:06x}")) }
+            })(),
+            Some("lum") if t.len() == 5 => (|| {
+                let v = nums(1, 4).ok_or("плохие числа")?;
+                let c = r.buf[v[1] as usize * r.w + v[0] as usize];
+                let ch = |s: u32| ((c >> s) & 255) as f32;
+                let lum = (ch(16) + ch(8) + ch(0)) / 3.0;
+                if lum >= v[2] && lum <= v[3] { Ok(()) } else { Err(format!("яркость {lum:.0}")) }
             })(),
             Some("fill") if t.len() == 6 => (|| {
                 let want = hex(t[5]).ok_or("плохой цвет")?;
