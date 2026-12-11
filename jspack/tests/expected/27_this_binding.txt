@@ -1,0 +1,17 @@
+["o", 1, 2] ["o", 3, 4] ["o", 5, 6] ["o", 7, undefined] 0 bound who
+1 undef undef 1
+outer outer object string
+object undefined object number object object true
+object true function function
+number 5
+{replaced: true} {b: 1}
+["K"] [true]
+undefined
+2
+3 true true
+b b undefined b
+f 2 object true undefined AsyncFunction GeneratorFunction
+3 object 3 10 number
+["changed", 3, "object", false, [2, 3]] orig 4
+timeout this object false
+timeout args A B

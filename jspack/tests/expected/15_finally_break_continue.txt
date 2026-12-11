@@ -1,0 +1,16 @@
+["t0", "f0", "t1", "f1", "f2"]
+["t0", "f0", "after0", "f1", "t2", "f2", "after2"]
+["f0"]
+ret3
+from-finally
+["00", "f00", "f01", "10", "f10", "f11", "f20"]
+a ["inner", "outer"]
+second
+["post0", "f0", "one", "f1"]
+["n0", "f0", "tail0", "c1", "f1", "n2", "f2", "tail2", "c3", "f3"]
+gf0
+gf1
+done
+2 31
+[1, "f", "f", 3, "f"]
+["t", "f"]

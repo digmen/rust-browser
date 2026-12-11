@@ -1,0 +1,23 @@
+["1", "2", "b", "a"] ["y", "x", 1, 2] [["1", "y"], ["2", "x"], ["b", 1], ["a", 2]] ["1", "2", "b", "a"]
+{0: "x", 1: "y", a: 3, b: 2} true {a: 1, b: 2} {k: "v"}
+hi N true true ["n"]
+{x: 1} false null
+hi two
+true false true true false
+["2", "10", "z", "a", "-1", "01", "4294967295"]
+2,10,z,a,-1,01,4294967295,
+["c", "a", "b"]
+["0", "1", "extra"]
+true {b: 2} true false false
+true false true false true false
+ts 7 8 ts 14 ts true [object Null] [object Array] [object Function] [object Number] [object Date] [object RegExp] [object Undefined]
+["5", "x", "dynamic", "m", "am", "g", "dyn", "quoted-key"] 1 1 g 2
+["a", "c"]
+["a", "added"]
+2 99 true 2 true
+DataCloneError
+["a", "b"] {value: 1, writable: true, enumerable: true, configurable: true} function true
+true undefined null
+true false
+true true true true true object F 0 3 1
+{1: "b", 1.5: "c", true: "d", null: "e", 1,2: "f", [object Object]: "g"} ["1", "1.5", "true", "null", "1,2", "[object Object]"]

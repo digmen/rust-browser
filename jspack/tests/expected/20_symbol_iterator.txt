@@ -1,0 +1,21 @@
+[1, 2, 3, 4] [1, 2, 3, 4] 4
+1 2
+["return", "return", "return", "caught"]
+{value: "x", done: false} {value: "y", done: false} {value: undefined, done: true} function true
+[object Array Iterator] [object String Iterator] [object Map Iterator]
+["a", "😀", "b"] 1 2
+42 str default 84 true str
+[object Tag] true false
+false Symbol(desc) desc symbol true k undefined undefined
+["regular"] 1 {"regular":2} true
+symbol Symbol(Symbol.iterator) symbol Symbol.toPrimitive symbol symbol
+false true
+TypeError
+TypeError
+TypeError
+["a", undefined, "c"] [0, 1] [1]
+[1, 2, 10, 20]
+TypeError
+TypeError
+Symbol(x) Symbol(y) true
+[0, 1, 2, "a", "b"]

@@ -1,0 +1,17 @@
+3 6 7 7 true function
+A B A.who>B.who true true
+1 2 st st! ["a", "b"]
+21 42 2 true false
+5
+9
+call true
+B
+6 3 true true
+MyErr boom true true
+Named Named
+[object Zed]
+[1, 2, 3]
+TypeError
+base-hi+obj
+undefined
+[0, 1, 2, 3]

@@ -1,0 +1,13 @@
+1 undefined undefined {c: 1} 2 undefined undefined
+true undefined undefined true true
+0
+undefined undefined
+true {a: {}} true
+d d 0  false NaN
+x y
+A B C {n: "N", z: "Z"}
+["get", "get", "get", "set"]
+1 undefined C
+0 10 10
+undefined undefined [2, 4] 2
+true true true false
