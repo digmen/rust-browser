@@ -61,13 +61,13 @@ fn args(cs: &[char], p: &mut usize) -> String {
     s
 }
 
-pub(super) fn parse_list(s: &str) -> Option<(Vec<Complex>, u32, bool)> {
-    let (mut v, mut spec, mut pe) = (vec![], 0, false);
+pub(super) fn parse_list(s: &str) -> Option<(Vec<Complex>, u32, u8)> {
+    let (mut v, mut spec, mut pe) = (vec![], 0, 0u8);
     for part in split_top(s, b',') {
         let (cx, sp, p) = parse_complex(part.trim())?;
         v.push(cx);
         spec = spec.max(sp);
-        pe |= p;
+        pe = pe.max(p);
     }
     Some((v, spec, pe))
 }
@@ -92,14 +92,14 @@ fn parse_nth(s: &str) -> Option<(i32, i32)> {
     }
 }
 
-/// Возвращает (селектор, специфичность, есть псевдоэлемент)
-pub fn parse_complex(s: &str) -> Option<(Complex, u32, bool)> {
+/// Возвращает (селектор, специфичность, псевдоэлемент: 0 нет, 1 before, 2 after, 3 прочие — не поддерживаются)
+pub fn parse_complex(s: &str) -> Option<(Complex, u32, u8)> {
     let cs: Vec<char> = s.chars().collect();
     let mut p = 0;
     let mut parts: Vec<Vec<S>> = vec![];
     let mut combs: Vec<u8> = vec![];
     let (mut a, mut b, mut c) = (0u32, 0u32, 0u32);
-    let mut pe = false;
+    let mut pe = 0u8;
     let mut pending: Option<u8> = None;
     loop {
         let mut ws = false;
@@ -184,7 +184,11 @@ pub fn parse_complex(s: &str) -> Option<(Complex, u32, bool)> {
                         "before" | "after" | "first-line" | "first-letter" | "selection" | "placeholder" | "marker"
                     )
                 {
-                    pe = true;
+                    pe = match name.as_str() {
+                        "before" => 1,
+                        "after" => 2,
+                        _ => 3,
+                    };
                     continue;
                 }
                 let nth = |last, of_type, arg: &Option<String>| -> Option<S> {

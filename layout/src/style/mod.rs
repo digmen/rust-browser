@@ -7,11 +7,13 @@
 mod cascade;
 mod compute;
 mod hints;
+mod pseudo;
 mod shorthands;
 mod values;
 mod vars;
 
 pub use cascade::{compute_all, INHERITED};
+pub use pseudo::expand as with_pseudo;
 pub use shorthands::expand;
 pub use values::{parse_color, parse_len, parse_num, Ctx};
 pub use vars::subst;

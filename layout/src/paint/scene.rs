@@ -51,6 +51,20 @@ pub fn inter(a: Rect, b: Rect) -> Rect {
     Rect { x, y, w: ((a.x + a.w).min(b.x + b.w) - x).max(0.0), h: ((a.y + a.h).min(b.y + b.h) - y).max(0.0) }
 }
 
+/// Место каждого узла в обходе дерева сверху вниз: так же идёт порядок рисования. У псевдоэлементов индекс
+/// стоит в хвосте списка узлов, а в обходе они встают первым и последним ребёнком породившего элемента.
+fn tree_order(dom: &[crate::html::Node]) -> Vec<usize> {
+    let mut pos = vec![0usize; dom.len()];
+    let mut stack = vec![0usize];
+    let mut k = 0;
+    while let Some(i) = stack.pop() {
+        pos[i] = k;
+        k += 1;
+        stack.extend(dom[i].kids.iter().rev().copied());
+    }
+    pos
+}
+
 pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
     let t0 = Instant::now();
     if let Ok(path) = std::env::var("SNAP_SAVE") {
@@ -58,10 +72,11 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
     }
     let env = css::Env { vw, vh, dpr };
     let (sheet, _) = crate::sheet(p, &env);
-    let st: Vec<Style> = style::compute_all(&p.dom, &sheet, &env);
-    let mut l = L::new(&p.dom, &st, fonts, vw, vh);
+    let dom_full = style::with_pseudo(&p.dom, &sheet);
+    let dom: &[crate::html::Node] = &dom_full;
+    let st: Vec<Style> = style::compute_all(dom, &sheet, &env);
+    let mut l = L::new(dom, &st, fonts, vw, vh);
     l.run();
-    let dom = &p.dom;
     let n = dom.len();
     let big = Rect { x: -1e6, y: -1e6, w: 2e6, h: 2e6 };
     // для каждого узла: прозрачность, обрезка, «закреплён», слой
@@ -70,6 +85,9 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
     let mut fixed = vec![false; n];
     let mut layer = vec![0i32; n];
     let mut items = vec![];
+    // порядок рисования — по обходу дерева, а не по индексу узла
+    let pos = tree_order(dom);
+    let mut order: Vec<(i32, usize)> = vec![];
     let mut h = vh;
     let mut hits = vec![];
     for i in 0..n {
@@ -95,8 +113,10 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
         if dom[i].is_el() && s.overflow_hidden && !matches!(dom[i].tag.as_str(), "html" | "body") {
             clip[i] = inter(pc, r);
         }
+        // псевдоэлемент для окна — часть породившего элемента
+        let owner = if dom[i].pseudo != 0 { dom[i].parent } else { i };
         if dom[i].is_el() && s.visible && r.w > 0.0 && r.h > 0.0 {
-            hits.push((layer[i], i, r, fixed[i], pc));
+            hits.push((layer[i], owner, r, fixed[i], pc));
         }
         if !dom[i].is_el() || !s.visible {
             continue;
@@ -124,9 +144,10 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
         } else {
             None
         };
+        order.push((layer[i], pos[i]));
         items.push((
             layer[i],
-            i,
+            owner,
             Item {
                 r,
                 bg: s.bg,
@@ -213,7 +234,10 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
             },
         ));
     }
-    items.sort_by_key(|x| (x.0, x.1));
+    let mut idx: Vec<usize> = (0..items.len()).collect();
+    idx.sort_by_key(|&k| (order[k], k));
+    let mut taken: Vec<Option<_>> = items.into_iter().map(Some).collect();
+    let items: Vec<_> = idx.into_iter().map(|k| taken[k].take().unwrap()).collect();
     texts.sort_by_key(|x| (x.0, x.1));
     let root_bg = ["html", "body", "ytd-app"]
         .iter()

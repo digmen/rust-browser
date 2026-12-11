@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// Состояние строки при подсчёте ширины: что-то уже стоит в строке / перед следующим словом нужен пробел.
+#[derive(Default)]
+pub(super) struct RunState {
+    started: bool,
+    space: bool,
+}
+
 impl<'a> L<'a> {
     pub(super) fn edges(&self, n: usize, cbw: f32) -> ([f32; 4], [bool; 4], [f32; 4], [f32; 4]) {
         let s = &self.st[n];
@@ -145,10 +152,27 @@ impl<'a> L<'a> {
         (min, total)
     }
 
-    pub(super) fn inline_intrinsic(&mut self, k: usize, maxc: bool) -> f32 {
+    /// Ширина inline-узла в строке. `run` помнит, началась ли уже строка и стоит ли перед нами пробел:
+    /// пробел на границе текстов (`<b>a</b> b`) занимает место, а в начале и конце строки схлопывается.
+    pub(super) fn inline_intrinsic(&mut self, k: usize, maxc: bool, run: &mut RunState) -> f32 {
         if self.is_text(k) {
             let (mn, mx) = self.text_widths(k);
-            return if maxc { mx } else { mn };
+            if !maxc {
+                return mn;
+            }
+            let s = &self.st[k];
+            let sp = self.fonts.width(" ", s.font_size, s.bold);
+            let t = &self.dom[k].text;
+            if mx == 0.0 {
+                // только пробелы
+                run.space |= run.started && !t.is_empty() && !s.pre;
+                return 0.0;
+            }
+            let lead = t.starts_with(char::is_whitespace);
+            let w = mx + if (lead || run.space) && run.started { sp } else { 0.0 };
+            run.started = true;
+            run.space = t.ends_with(char::is_whitespace);
+            return w;
         }
         let st = self.st;
         let s = &st[k];
@@ -160,7 +184,7 @@ impl<'a> L<'a> {
                 if st.get(c).map_or(false, |x| x.out_of_flow()) && !self.is_text(c) {
                     continue;
                 }
-                let w = self.inline_intrinsic(c, maxc);
+                let w = self.inline_intrinsic(c, maxc, run);
                 if maxc {
                     acc += w
                 } else {
@@ -209,12 +233,13 @@ impl<'a> L<'a> {
                 }
             } else {
                 let mut run = 0.0f32;
+                let mut rs = RunState::default();
                 for k in kids {
                     if !self.is_text(k) && st[k].out_of_flow() {
                         continue;
                     }
                     if self.inline_level(k) {
-                        let w = self.inline_intrinsic(k, maxc);
+                        let w = self.inline_intrinsic(k, maxc, &mut rs);
                         if maxc {
                             run += w
                         } else {
@@ -223,6 +248,7 @@ impl<'a> L<'a> {
                     } else {
                         best = best.max(run);
                         run = 0.0;
+                        rs = RunState::default();
                         let (m, ..) = self.edges(k, 0.0);
                         best = best.max(self.intrinsic(k, maxc) + m[1] + m[3]);
                     }

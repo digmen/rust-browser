@@ -23,6 +23,8 @@ use std::collections::HashMap;
 
 /// Результат раскладки и рисования страницы: то, что проверяют строки ожиданий.
 pub struct Rendered {
+    /// дерево вместе с узлами ::before/::after (первые узлы — как в странице)
+    pub dom: Vec<crate::html::Node>,
     pub rects: Vec<Option<crate::layout::Rect>>,
     pub texts: Vec<crate::layout::TextFrag>,
     pub buf: Vec<u32>,
@@ -36,9 +38,12 @@ pub fn render(page: &Page, vw: f32, vh: f32) -> Rendered {
     let fonts = Fonts::load();
     let env = Env { vw, vh, dpr: 1.0 };
     let (sheet, _) = crate::sheet(page, &env);
-    let st = style::compute_all(&page.dom, &sheet, &env);
-    let mut l = L::new(&page.dom, &st, &fonts, vw, vh);
+    let dom = style::with_pseudo(&page.dom, &sheet);
+    let st = style::compute_all(&dom, &sheet, &env);
+    let mut l = L::new(&dom, &st, &fonts, vw, vh);
     l.run();
+    let (rects, texts) = (l.rects.clone(), std::mem::take(&mut l.texts));
+    drop(l);
     let scene = paint::build(page, &fonts, vw, vh, 1.0);
     let mut imgs: Images = HashMap::new();
     for it in &scene.items {
@@ -55,7 +60,7 @@ pub fn render(page: &Page, vw: f32, vh: f32) -> Rendered {
     let mut buf = vec![0u32; w * h];
     let mut cache = HashMap::new();
     Canvas { buf: &mut buf, w: w as i32, h: h as i32, sc: 1.0 }.paint_with(&scene, 0.0, &fr, &fb, &mut cache, &imgs);
-    Rendered { rects: l.rects.clone(), texts: std::mem::take(&mut l.texts), buf, w, h, canvas: scene.canvas }
+    Rendered { dom: dom.into_owned(), rects, texts, buf, w, h, canvas: scene.canvas }
 }
 
 fn hex(s: &str) -> Option<u32> {
@@ -68,7 +73,7 @@ fn near(a: u32, b: u32, tol: i32) -> bool {
 
 /// Прогнать строки ожиданий; вернёт (прошло, не прошло, отчёт построчно).
 pub fn run_spec(page: &Page, r: &Rendered, spec: &str) -> (usize, usize, Vec<String>) {
-    let d = Dom { n: &page.dom };
+    let d = Dom { n: &r.dom };
     let (mut ok, mut bad) = (0, 0);
     let mut report = vec![];
     for line in spec.lines() {
@@ -141,10 +146,10 @@ pub fn run_spec(page: &Page, r: &Rendered, spec: &str) -> (usize, usize, Vec<Str
                     if n == e {
                         return true;
                     }
-                    if page.dom[n].parent == n {
+                    if r.dom[n].parent == n {
                         return false;
                     }
-                    n = page.dom[n].parent;
+                    n = r.dom[n].parent;
                 };
                 let mut ys: Vec<i32> =
                     r.texts.iter().filter(|f| inside(f.node)).map(|f| (f.y * 2.0).round() as i32).collect();
@@ -160,8 +165,8 @@ pub fn run_spec(page: &Page, r: &Rendered, spec: &str) -> (usize, usize, Vec<Str
                     .iter()
                     .filter(|f| {
                         let mut n = f.node;
-                        while n != e && page.dom[n].parent != n {
-                            n = page.dom[n].parent;
+                        while n != e && r.dom[n].parent != n {
+                            n = r.dom[n].parent;
                         }
                         n == e
                     })

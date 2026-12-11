@@ -50,6 +50,8 @@ pub struct Rule {
     pub spec: u32,
     pub order: u32,
     pub origin: u8,
+    /// 0 — обычное правило; 1 — для `::before`; 2 — для `::after`
+    pub pseudo: u8,
     pub decls: Rc<Vec<Decl>>,
 }
 

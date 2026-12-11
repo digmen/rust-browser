@@ -18,7 +18,7 @@ impl<'a> Dom<'a> {
     }
     fn siblings(&self, e: usize) -> impl Iterator<Item = usize> + '_ {
         let p = self.n[e].parent;
-        self.n[p].kids.iter().copied().filter(move |&k| self.n[k].is_el())
+        self.n[p].kids.iter().copied().filter(move |&k| self.n[k].is_el() && self.n[k].pseudo == 0)
     }
     fn prev_el(&self, e: usize) -> Option<usize> {
         let mut prev = None;
@@ -106,7 +106,7 @@ impl<'a> Dom<'a> {
                     d % a == 0 && d / a >= 0
                 }
             }
-            S::Empty => nd.kids.iter().all(|&k| self.n[k].tag == "#comment"),
+            S::Empty => nd.kids.iter().all(|&k| self.n[k].tag == "#comment" || self.n[k].pseudo != 0),
             S::Root => nd.tag == "html",
             S::Link => (nd.tag == "a" || nd.tag == "area") && nd.attr("href").is_some(),
             S::Checked => nd.attr("checked").is_some() || nd.attr("selected").is_some(),

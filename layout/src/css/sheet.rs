@@ -118,15 +118,15 @@ impl Sheet {
             }
             for sel in split_top(prelude, b',') {
                 match parse_complex(sel.trim()) {
-                    Some((cx, spec, false)) => self.push(cx, spec, origin, decls.clone()),
-                    Some((_, _, true)) => self.skipped_pe += 1,
+                    Some((cx, spec, pe @ 0..=2)) => self.push(cx, spec, origin, pe, decls.clone()),
+                    Some(_) => self.skipped_pe += 1,
                     None => self.bad_sel += 1,
                 }
             }
         }
     }
 
-    fn push(&mut self, sel: Complex, spec: u32, origin: u8, decls: Rc<Vec<Decl>>) {
+    fn push(&mut self, sel: Complex, spec: u32, origin: u8, pseudo: u8, decls: Rc<Vec<Decl>>) {
         let idx = self.rules.len() as u32;
         let subj = sel.parts.last().unwrap();
         let key = subj
@@ -140,7 +140,7 @@ impl Sheet {
             Some((_, v)) => self.by_tag.entry(v).or_default().push(idx),
             None => self.any.push(idx),
         }
-        self.rules.push(Rule { sel, spec, order: self.order, origin, decls });
+        self.rules.push(Rule { sel, spec, order: self.order, origin, pseudo, decls });
         self.order += 1;
     }
 

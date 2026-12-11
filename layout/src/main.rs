@@ -70,11 +70,12 @@ fn main() {
     let out = get("--out").unwrap_or_else(|| "boxes.json".into());
     let t0 = Instant::now();
     let page = layout::load(&rep, cssdir.as_deref());
-    let dom = &page.dom;
     let t1 = t0.elapsed();
     let env = css::Env { vw, vh, dpr };
     let (sheet, ncss) = layout::sheet(&page, &env);
     let t2 = t0.elapsed();
+    let dom_full = style::with_pseudo(&page.dom, &sheet);
+    let dom: &[layout::html::Node] = &dom_full;
     let styles = style::compute_all(dom, &sheet, &env);
     let t3 = t0.elapsed();
     let fonts = layout::layout::Fonts::load();

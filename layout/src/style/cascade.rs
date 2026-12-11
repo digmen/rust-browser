@@ -46,23 +46,25 @@ pub fn compute_all(dom: &[Node], sheet: &Sheet, env: &Env) -> Vec<Style> {
             continue;
         }
         let parent = if nd.parent == e { &root } else { &out[nd.parent] };
-        sheet.candidates(nd, &mut cand);
+        // у ::before/::after правила ищутся по породившему элементу, у остальных — по самому узлу
+        let subject = if nd.pseudo != 0 { nd.parent } else { e };
+        sheet.candidates(&dom[subject], &mut cand);
         let mut hits: Vec<(u8, u8, u32, u32, usize, usize)> = vec![];
         for &ri in &cand {
             let r = &sheet.rules[ri as usize];
-            if d.matches(&r.sel, e) {
+            if r.pseudo == nd.pseudo && d.matches(&r.sel, subject) {
                 for (di, dc) in r.decls.iter().enumerate() {
                     hits.push((dc.imp as u8, r.origin, r.spec, r.order, ri as usize, di));
                 }
             }
         }
-        let inline = nd.attr("style").map(crate::css::parse_decls).unwrap_or_default();
+        let inline = nd.attr("style").filter(|_| nd.pseudo == 0).map(crate::css::parse_decls).unwrap_or_default();
         for (di, dc) in inline.iter().enumerate() {
             hits.push((dc.imp as u8, 2, u32::MAX, u32::MAX, usize::MAX, di));
         }
         hits.sort_unstable_by_key(|h| (h.0, h.1, h.2, h.3, h.5));
         // атрибуты HTML, которые действуют как стили (border, cellpadding, bgcolor…): ниже любых правил
-        let hint = presentation_hints(nd, dom, e);
+        let hint = if nd.pseudo == 0 { presentation_hints(nd, dom, e) } else { vec![] };
         for (di, _) in hint.iter().enumerate() {
             hits.push((0, 0, 0, 0, usize::MAX - 1, di));
         }

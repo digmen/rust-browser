@@ -1,4 +1,5 @@
 // Разбор HTML, который выдаёт jsvm (сериализация живого дерева страницы), в плоский массив узлов.
+#[derive(Clone)]
 pub struct Node {
     pub tag: String, // "#document", "#text" или имя элемента в нижнем регистре
     pub attrs: Vec<(String, String)>,
@@ -7,10 +8,12 @@ pub struct Node {
     pub kids: Vec<usize>,
     pub id: String,
     pub classes: Vec<String>,
+    /// 0 — обычный узел; 1 — `::before`, 2 — `::after` (создаются при раскладке, в разбор html не попадают)
+    pub pseudo: u8,
 }
 
 impl Node {
-    fn new(tag: &str, parent: usize) -> Node {
+    pub fn new(tag: &str, parent: usize) -> Node {
         Node {
             tag: tag.into(),
             attrs: vec![],
@@ -19,6 +22,7 @@ impl Node {
             kids: vec![],
             id: String::new(),
             classes: vec![],
+            pseudo: 0,
         }
     }
     pub fn is_el(&self) -> bool {
