@@ -566,8 +566,11 @@ const HTMLElement = iface('HTMLElement', Element, function HTMLElement() {
   if (this[S.type] !== undefined) return;
   const def = ceByCtor.get(this.constructor);
   if (!def) illegal();
+  const top = ceConstructing.length ? ceConstructing[ceConstructing.length - 1] : null;
+  if (top && top.d === def && top.el) { const el = top.el; top.el = null; host.setProto(el, Object.getPrototypeOf(this)); return el; }
   initElement(this, def.name, HTML_NS, document); this[S.ce] = 'custom';
 });
+const ceConstructing = [];
 onProps(HTMLElement.prototype, commonEvents);
 function reflect(proto, list, kind) {
   const d = {};
@@ -784,8 +787,10 @@ function upgrade(el, d) {
   if (el[S.ce] === 'custom' || el[S.ce] === 'failed') return;
   host.setProto(el, d.proto);
   el[S.ce] = 'precustomized';
+  ceConstructing.push({ el, d });
   try { host.construct(d.ctor, el, []); el[S.ce] = 'custom'; }
   catch (e) { el[S.ce] = 'failed'; report(e); return; }
+  finally { ceConstructing.pop(); }
   if (d.proto.attributeChangedCallback) for (const a of el[S.attrs].slice()) if (d.observed.indexOf(a.n) >= 0) ceCall(el, 'attributeChangedCallback', [a.n, null, a.v, null]);
   if (connected(el) && d.proto.connectedCallback) ceCall(el, 'connectedCallback', []);
 }

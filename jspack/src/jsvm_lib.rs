@@ -10,7 +10,7 @@ enum Nat {
     ReTest, ReExec, ReToString,
     Push, Pop, Shift, Unshift, Splice, Join, Reverse, Sort, ForEach, Map, Filter, Reduce, ReduceRight, ASome, Every, Find, FindIndex, FindLast, FindLastIndex,
     Fill, Keys, Values, Entries, Flat, FlatMap, ArrToString, IsArray, ArrFrom, ArrOf,
-    OKeys, OValues, OEntries, OAssign, OCreate, ODefProp, ODefProps, OGetDesc, OGetNames, OGetSyms, OGetProto, OSetProto, ProtoGet, ProtoSet, OIdent, OFalse, OTrue, OIs, OFreeze(u8), OIsFrozen(u8), OFromEntries,
+    OKeys, OValues, OEntries, OAssign, OCreate, ODefProp, ODefProps, OGetDesc, OGetNames, OGetSyms, OGetProto, OSetProto, ProtoGet, ProtoSet, RApply, RConstruct, RGet, RSet, RHas, RDelete, ROwnKeys, RDefProp, RTrue, OIdent, OFalse, OTrue, OIs, OFreeze(u8), OIsFrozen(u8), OFromEntries,
     HasOwn, OToString, ValueOf, IsProtoOf, PropIsEnum,
     FCall, FApply, FBind, FToString, RetGlobal, Noop,
     NToString, ToFixed, NIsFinite, NIsNaN, NIsInt, ParseInt, ParseFloat, GIsNaN, GIsFinite, BoolToString,
@@ -793,6 +793,32 @@ impl VM {
             }
             ProtoGet => { if matches!(this, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } self.proto_of(&this) }
             ProtoSet => { let p = a(0); if matches!(p, V::O(_) | V::N | V::C(_)) { match &this { V::O(m) => m.borrow_mut().proto = p, V::C(c) => self.fobj(c).borrow_mut().proto = p, V::Re(r) => self.reobj(r).borrow_mut().proto = p, _ => {} } } V::U }
+            RApply => { let xs = match a(2) { V::U | V::N => vec![], v => match self.arr_like(&v) { Some(x) => x, None => return V::U } }; let f = a(0); if !callable(&f) { return self.throw_err(1, "Function.prototype.apply was called on a non-function"); } self.call_fn(&f, a(1), xs).unwrap_or(V::U) }
+            RConstruct => {
+                let f = a(0); if !callable(&f) { return self.throw_err(1, "Reflect.construct target is not a constructor"); }
+                let nt = match a(2) { V::U => f.clone(), v => v };
+                let xs = match a(1) { V::U | V::N => vec![], v => match self.arr_like(&v) { Some(x) => x, None => return V::U } };
+                let p = self.get_prop(&nt, self.kk.prototype); let p = if matches!(p, V::O(_) | V::C(_) | V::N) { p } else { self.pr.object.clone() };
+                let th = new_o(&p, Kind::Plain);
+                self.new_target = true; let k = xs.len(); self.st.extend(xs);
+                let r = self.invoke(f, th.clone(), k); if self.exc.is_some() { return V::U; }
+                if matches!(r, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) { r } else { th }
+            }
+            RGet => { let (o, k) = (a(0), a(1)); self.get_elem(&o, &k) }
+            RSet => { let (o, k) = (a(0), a(1)); self.set_elem(&o, &k, a(2)); V::B(self.exc.is_none()) }
+            RHas => { let (o, k) = (a(0), a(1)); self.op_in(&k, &o) }
+            RDelete => {
+                let (o, k) = (a(0), a(1));
+                match (&o, self.elem_key(&k)) {
+                    (V::A(x), Ok(i)) => { if let Some(e) = x.borrow_mut().get_mut(i) { *e = V::H; } }
+                    (V::O(m), r) => { let kid = match r { Ok(i) => self.ks(&i.to_string()), Err(k) => k }; m.borrow_mut().props.retain(|(k, _)| *k != kid); }
+                    _ => {}
+                }
+                V::B(true)
+            }
+            ROwnKeys => { let o = a(0); let ks = self.own_keys(&o, false); let mut v: Vec<V> = ks.into_iter().map(|k| V::S(self.keys[k as usize].clone())).collect(); if let V::O(m) = &o { let syms: Vec<u32> = m.borrow().props.iter().map(|x| x.0).filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).collect(); for k in syms { v.push(V::Sym(k)); } } arr(v) }
+            RDefProp => { let _ = self.native(ODefProp, V::U, args, false); V::B(self.exc.is_none()) }
+            RTrue => V::B(true),
             HasOwn => { let k = self.prop_key(&a(0)); V::B(self.own_has(&this, k)) }
             OToString => {
                 if let V::O(_) = &this { let t = self.get_prop(&this, self.kk.tostringtag); if let V::S(s) = t { return V::S(format!("[object {}]", s).into()); } }
@@ -1060,6 +1086,9 @@ impl VM {
         meths(self, &object, &[("keys", OKeys), ("values", OValues), ("entries", OEntries), ("assign", OAssign), ("create", OCreate), ("defineProperty", ODefProp), ("defineProperties", ODefProps),
             ("getOwnPropertyDescriptor", OGetDesc), ("getOwnPropertyNames", OGetNames), ("getOwnPropertySymbols", OGetSyms), ("getPrototypeOf", OGetProto), ("setPrototypeOf", OSetProto),
             ("freeze", OFreeze(3)), ("seal", OFreeze(2)), ("preventExtensions", OFreeze(1)), ("isFrozen", OIsFrozen(3)), ("isSealed", OIsFrozen(2)), ("isExtensible", OIsFrozen(1)), ("is", OIs), ("fromEntries", OFromEntries)]);
+        { let rf = new_o(&pr.object, Kind::Plain); let k = self.ks("Reflect"); let g = self.global.clone(); self.define_own(&g, k, rf.clone(), true);
+          meths(self, &rf, &[("apply", RApply), ("construct", RConstruct), ("get", RGet), ("set", RSet), ("has", RHas), ("deleteProperty", RDelete), ("ownKeys", ROwnKeys), ("defineProperty", RDefProp),
+            ("getOwnPropertyDescriptor", OGetDesc), ("getPrototypeOf", OGetProto), ("setPrototypeOf", OSetProto), ("isExtensible", OIsFrozen(1)), ("preventExtensions", OFreeze(1))]); }
         let array = ctor(self, ArrayCtor, &pr.array); meths(self, &array, &[("isArray", IsArray), ("from", ArrFrom), ("of", ArrOf)]);
         let string = ctor(self, StringCtor, &pr.string); meths(self, &string, &[("fromCharCode", FromCharCode), ("fromCodePoint", FromCodePoint)]);
         let number = ctor(self, NumberCtor, &pr.number);
