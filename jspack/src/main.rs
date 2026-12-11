@@ -206,7 +206,7 @@ fn run() {
         println!("строк разных {}: длинных (≥1 КБ) {} на {:.2} MB, коротких имён (≤3 симв.) {:.2} MB, самая длинная {:.2} MB",
             v.len(), nbig, mb(big), mb(short), mb(v[0]));
         let mut z = Vec::new(); for s in &t.strs { z.extend_from_slice(s.as_bytes()); z.push(0); }
-        std::fs::write("/private/tmp/claude-501/s/867951551559/scratchpad/strs.bin", &z).unwrap();
+        std::fs::write(std::env::temp_dir().join("strs.bin"), &z).unwrap();
     }
     let (raw_seq, _) = layout_bytes(&seq, &[], nterm as usize);
     println!("файлов переведено {} из {}, не перевелось {}", ok_files.len(), files.len(), failed.len());
