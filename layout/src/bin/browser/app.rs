@@ -1,0 +1,410 @@
+//! Окно браузера: события winit, состояние страницы, рисование кадра.
+use crate::fonts::Typefaces;
+use crate::images::ImageLoader;
+use crate::input::{self, PageKey, Typing};
+use crate::loadbar::{draw_bar, Load};
+use crate::source::{self, Command, Event, PageSource};
+use crate::VIEWPORT;
+use layout::layout::Rect;
+use layout::paint::{build, Canvas, Images, Img, Scene, Txt};
+use layout::Page;
+use softbuffer::Surface;
+use std::num::NonZeroU32;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
+use winit::window::{Window, WindowId};
+
+/// События, которые приходят в цикл окна из других потоков.
+pub enum Ev {
+    /// событие источника страницы; число — поколение (номер открытия), чтобы отбросить устаревшее
+    Source(u32, Event),
+    Img(String, Option<Img>),
+}
+
+/// Шаг колеса мыши (строка) в пикселях.
+const WHEEL_LINE: f32 = 60.0;
+
+pub struct App {
+    proxy: EventLoopProxy<Ev>,
+    source: Option<Box<dyn PageSource>>,
+    /// номер текущего открытия страницы
+    gen: u32,
+    url: String,
+    history: Vec<String>,
+    /// сообщение поверх страницы («Загрузка…», ошибка)
+    status: String,
+    page: Option<Page>,
+    scene: Option<Scene>,
+    /// страница изменилась: сцену надо построить заново
+    dirty: bool,
+    type_faces: Typefaces,
+    /// ширина (css-пикселей), для которой построена сцена
+    scene_width: f32,
+    scroll: f32,
+    mouse: (f32, f32),
+    opened_at: Instant,
+    /// после щелчка по полю ввода клавиши идут странице
+    typing: bool,
+    images: Images,
+    loader: Option<ImageLoader>,
+    window: Option<Rc<Window>>,
+    surface: Option<Surface<Rc<Window>, Rc<Window>>>,
+    load: Load,
+}
+
+impl App {
+    pub fn new(proxy: EventLoopProxy<Ev>, url: String, type_faces: Typefaces) -> App {
+        App {
+            proxy,
+            source: None,
+            gen: 0,
+            url,
+            history: vec![],
+            status: String::new(),
+            page: None,
+            scene: None,
+            dirty: false,
+            type_faces,
+            scene_width: 0.0,
+            scroll: 0.0,
+            mouse: (0.0, 0.0),
+            opened_at: Instant::now(),
+            typing: false,
+            images: Images::new(),
+            loader: None,
+            window: None,
+            surface: None,
+            load: Load::default(),
+        }
+    }
+
+    fn redraw(&self) {
+        if let Some(w) = &self.window {
+            w.request_redraw();
+        }
+    }
+
+    /// Открывает страницу: прежний источник закрывается, новый начинает загрузку.
+    fn open(&mut self, url: &str, push_history: bool) {
+        self.source = None;
+        if push_history && !self.url.is_empty() {
+            self.history.push(self.url.clone());
+        }
+        self.gen += 1;
+        self.url = url.to_string();
+        self.scroll = 0.0;
+        self.page = None;
+        self.scene = None;
+        self.opened_at = Instant::now();
+        self.typing = false;
+        self.status = format!("Загрузка {url} …");
+        self.load = Load::for_url(url);
+        let (proxy, gen) = (self.proxy.clone(), self.gen);
+        match source::open(url, VIEWPORT, move |e| {
+            let _ = proxy.send_event(Ev::Source(gen, e));
+        }) {
+            Ok(s) => self.source = Some(s),
+            Err(e) => self.status = e,
+        }
+        if let Some(w) = &self.window {
+            w.set_title(&format!("{url} — rust-browser"));
+        }
+        self.redraw();
+    }
+
+    fn send(&mut self, cmd: Command) {
+        if let Some(s) = self.source.as_mut() {
+            s.submit(cmd);
+        }
+    }
+
+    fn go_back(&mut self) {
+        if let Some(u) = self.history.pop() {
+            self.open(&u, false);
+        }
+    }
+
+    fn on_source_event(&mut self, ev: Event) {
+        match ev {
+            Event::Frame(f) => {
+                if let Some(n) = f.nav.into_iter().next() {
+                    if n != "reload" {
+                        self.open(&n, true);
+                        return;
+                    }
+                }
+                if self.page.is_none() {
+                    let sec = self.opened_at.elapsed().as_secs_f64();
+                    eprintln!("страница готова за {sec:.1} с");
+                    self.load.finish(sec, &self.url);
+                    if let Some(s) = self.source.as_mut() {
+                        s.set_idle();
+                    }
+                }
+                if std::env::var("FRAME_DBG").is_ok() {
+                    eprintln!(
+                        "кадр {:.1} с: {} узлов",
+                        self.opened_at.elapsed().as_secs_f64(),
+                        f.page.dom.len()
+                    );
+                }
+                self.page = Some(f.page);
+                self.dirty = true;
+                self.status.clear();
+                if f.url != self.url {
+                    self.history.push(std::mem::replace(&mut self.url, f.url));
+                }
+                if let Some(w) = &self.window {
+                    w.set_title(&if f.title.is_empty() {
+                        self.url.clone()
+                    } else {
+                        format!("{} — rust-browser", f.title)
+                    });
+                }
+                self.redraw();
+            }
+            Event::Prog(p) => {
+                if self.page.is_none() {
+                    self.load.apply(&p);
+                    self.redraw();
+                }
+            }
+            Event::Done => {
+                if let Some(s) = self.source.as_mut() {
+                    s.set_idle();
+                }
+                self.pump();
+            }
+            Event::Gone => {
+                self.source = None;
+                if self.page.is_none() {
+                    self.status =
+                        "движок остановился: страница не открылась (подробности в журнале движка)"
+                            .to_string();
+                }
+                self.redraw();
+            }
+        }
+    }
+
+    fn pump(&mut self) {
+        let scroll = self.scroll;
+        if let Some(s) = self.source.as_mut() {
+            s.pump(scroll);
+        }
+    }
+
+    fn on_click(&mut self) {
+        let (x, y) = self.mouse;
+        let hit = self.scene.as_ref().and_then(|s| s.hit(x, y, self.scroll));
+        let Some(dom) = self.page.as_ref().map(|p| &p.dom) else {
+            return;
+        };
+        let typing = hit.is_some_and(|n| input::is_field(dom, n));
+        let jid = hit.and_then(|n| input::jid_of(dom, n));
+        self.typing = typing;
+        if let Some(jid) = jid {
+            self.send(Command::Click { jid, x, y });
+        }
+    }
+
+    fn on_key(&mut self, ev: &winit::event::KeyEvent, page_height: f32) {
+        // после щелчка по полю ввода клавиши идут странице: буквы, Enter, стирание
+        if self.typing {
+            if let Typing::Send { cmd, leave } = input::typing_key(ev) {
+                if leave {
+                    self.typing = false;
+                }
+                self.send(cmd);
+            }
+            self.redraw();
+            return;
+        }
+        match input::page_key(&ev.logical_key) {
+            Some(PageKey::ScrollBy(d)) => self.scroll += d,
+            Some(PageKey::Page(k)) => self.scroll += k * page_height,
+            Some(PageKey::Top) => self.scroll = 0.0,
+            Some(PageKey::Bottom) => self.scroll = 1e9,
+            Some(PageKey::Back) => self.go_back(),
+            Some(PageKey::Reload) => {
+                let u = self.url.clone();
+                self.open(&u, false);
+            }
+            None => {}
+        }
+        self.redraw();
+    }
+
+    /// Строит сцену, если страница изменилась или сменилась ширина окна, и просит картинки.
+    fn ensure_scene(&mut self, vw: f32, vh: f32, sc: f32) {
+        let Some(page) = &self.page else { return };
+        if !(self.dirty || vw != self.scene_width) {
+            return;
+        }
+        let scene = build(page, &self.type_faces.metrics, vw, vh, sc);
+        self.scene_width = vw;
+        self.dirty = false;
+        let loader = self.loader.get_or_insert_with(|| {
+            let proxy = self.proxy.clone();
+            ImageLoader::new(move |u, im| {
+                let _ = proxy.send_event(Ev::Img(u, im));
+            })
+        });
+        loader.request_scene(&scene);
+        self.scene = Some(scene);
+    }
+
+    fn paint(&mut self, window: &Window) {
+        let sc = window.scale_factor() as f32;
+        let size = window.inner_size();
+        let (pw, ph) = (size.width.max(1), size.height.max(1));
+        let (vw, vh) = ((pw as f32 / sc).round(), (ph as f32 / sc).round());
+        self.ensure_scene(vw, vh, sc);
+        let surface = self.surface.as_mut().unwrap();
+        surface
+            .resize(NonZeroU32::new(pw).unwrap(), NonZeroU32::new(ph).unwrap())
+            .unwrap();
+        let mut buf = surface.buffer_mut().unwrap();
+        let mut cv = Canvas {
+            buf: &mut buf,
+            w: pw as i32,
+            h: ph as i32,
+            sc,
+        };
+        let tf = &mut self.type_faces;
+        if let Some(scene) = &self.scene {
+            self.scroll = self.scroll.clamp(0.0, (scene.h - vh).max(0.0));
+            cv.paint_with(
+                scene,
+                self.scroll,
+                &tf.regular,
+                &tf.bold,
+                &mut tf.glyphs,
+                &self.images,
+            );
+        } else {
+            cv.buf.fill(0xffffff);
+        }
+        if !self.status.is_empty() {
+            let dots = if self.page.is_none() && self.source.is_some() {
+                ".".repeat((self.opened_at.elapsed().as_millis() / 400 % 4) as usize)
+            } else {
+                String::new()
+            };
+            let t = Txt {
+                r: Rect {
+                    x: 24.0,
+                    y: 20.0,
+                    w: vw,
+                    h: 24.0,
+                },
+                t: format!("{}{}", self.status, dots),
+                fs: 16.0,
+                bold: false,
+                c: [96, 96, 96, 255],
+                a: 1.0,
+                clip: Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 1e6,
+                    h: 1e6,
+                },
+                fixed: true,
+            };
+            cv.text(&t, 0.0, &tf.regular, &mut tf.glyphs);
+        }
+        // полоса загрузки: идёт, пока страницы нет, и ещё 3,5 с после готовности
+        if self.page.is_none() && self.source.is_some() || self.load.recently_done() {
+            draw_bar(
+                &mut cv,
+                &mut self.load,
+                self.opened_at.elapsed(),
+                sc,
+                vw,
+                &tf.regular,
+                &mut tf.glyphs,
+            );
+        }
+        buf.present().unwrap();
+    }
+}
+
+impl ApplicationHandler<Ev> for App {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let attrs = Window::default_attributes()
+            .with_title("rust-browser")
+            .with_inner_size(LogicalSize::new(VIEWPORT.0, VIEWPORT.1));
+        let w = Rc::new(el.create_window(attrs).unwrap());
+        let ctx = softbuffer::Context::new(w.clone()).unwrap();
+        self.surface = Some(Surface::new(&ctx, w.clone()).unwrap());
+        self.window = Some(w);
+        let u = std::mem::take(&mut self.url);
+        self.open(&u, false);
+    }
+
+    fn user_event(&mut self, _: &ActiveEventLoop, ev: Ev) {
+        match ev {
+            Ev::Source(gen, e) if gen == self.gen => self.on_source_event(e),
+            Ev::Img(u, Some(im)) => {
+                self.images.insert(u, im);
+                self.redraw();
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        self.pump();
+        el.set_control_flow(ControlFlow::WaitUntil(
+            Instant::now() + Duration::from_millis(100),
+        ));
+        if self.page.is_none() || self.load.recently_done() {
+            self.redraw();
+        }
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
+        let w = self.window.clone().unwrap();
+        let sc = w.scale_factor() as f32;
+        match ev {
+            WindowEvent::CloseRequested => {
+                self.source = None;
+                el.exit();
+            }
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => w.request_redraw(),
+            WindowEvent::CursorMoved { position, .. } => {
+                self.mouse = (position.x as f32 / sc, position.y as f32 / sc)
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                self.scroll -= match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y * WHEEL_LINE,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / sc,
+                };
+                w.request_redraw();
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => self.on_click(),
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Back,
+                ..
+            } => self.go_back(),
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                let page_height = (w.inner_size().height as f32 / sc) * 0.9;
+                self.on_key(&event, page_height);
+            }
+            WindowEvent::RedrawRequested => self.paint(&w),
+            _ => {}
+        }
+    }
+}
