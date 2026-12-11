@@ -6,11 +6,13 @@
 
 *A research browser engine in Rust that keeps a site's code compressed and executes it directly from the compressed form*
 
+[![version](https://img.shields.io/badge/версия-0.1.0--alpha.1-red)](CHANGELOG.md)
+![stage](https://img.shields.io/badge/этап-alpha_·_зарождение-red)
 ![status](https://img.shields.io/badge/статус-исследование-blue)
 ![lang](https://img.shields.io/badge/Rust-без_V8,_без_Blink-orange)
 [![license](https://img.shields.io/badge/лицензия-PolyForm_Noncommercial-lightgrey)](LICENSE.md)
 
-[Зачем](#зачем) · [Что уже работает](#что-уже-работает) · [Замеры](#замеры) · [Как устроено](#как-устроено) · [Запуск](#запуск) · [Лицензия](#лицензия) · [English](#english)
+[Зачем](#зачем) · [Что уже работает](#что-уже-работает) · [Замеры](#замеры) · [Как устроено](#как-устроено) · [Запуск](#запуск) · [Версии](#версии) · [Лицензия](#лицензия) · [English](#english)
 
 </div>
 
@@ -117,6 +119,14 @@ cd jspack && cargo build --release
 - Картинок, строчной разметки внутри абзаца, форм, прокрутки в отрисовке.
 - `eval`, полноценного `Date`, `Intl`, `Proxy`, `BigInt`.
 
+## Версии
+
+Сейчас этап **alpha (зарождение)**, версия `0.1.0-alpha.1`.
+
+`alpha` (идёт исследование, меняется всё) → `beta` (устойчивые варианты, основное не ломается) → `1.0.0` (рабочий браузер).
+
+Условия перехода между этапами описаны в [VERSIONING.md](VERSIONING.md), что изменилось в каждой версии — в [CHANGELOG.md](CHANGELOG.md).
+
 ## Лицензия
 
 [PolyForm Noncommercial 1.0.0](LICENSE.md): изучать, запускать, менять и делиться можно свободно для **некоммерческих** целей (личные опыты, учёба, исследования, некоммерческие организации). Коммерческое использование запрещено без отдельного разрешения автора.
@@ -130,6 +140,8 @@ cd jspack && cargo build --release
 **rust-browser** is a research project: a browser engine written from scratch in Rust, without V8 or Blink.
 
 **The idea.** A browser receives a site's real JS, HTML and CSS, translates the JS on the fly into its own compact stack-machine bytecode, compresses that bytecode with a grammar-based dictionary (Re-Pair), and **executes it directly from the compressed stream**, never decompressing it ahead of time. YouTube's real 86 page scripts (about 17 MB of source) are the benchmark.
+
+**Version:** `0.1.0-alpha.1`, stage **alpha** (early research). Stages: alpha → beta (stable variants) → 1.0.0 (working browser); see [VERSIONING.md](VERSIONING.md) and [CHANGELOG.md](CHANGELOG.md).
 
 **Status, December 2026:**
 - All of YouTube's JS translates. The compressed form is 9.2 MB, against 16.9 MB of source text that V8 keeps alongside its own bytecode.
