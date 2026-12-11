@@ -3,6 +3,7 @@ pub mod html;
 pub mod layout;
 pub mod paint;
 pub mod style;
+pub mod svg;
 
 pub const UA: &str = r#"
 html, body, div, p, section, article, header, footer, nav, main, aside, h1, h2, h3, h4, h5, h6, ul, ol, li, form, figure, figcaption, blockquote, pre, hr, dl, dt, dd, fieldset, legend, address, details, summary, center, menu, dialog, search { display: block }

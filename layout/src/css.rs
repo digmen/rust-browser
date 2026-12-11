@@ -277,7 +277,7 @@ pub fn parse_complex(s: &str) -> Option<(Complex, u32, bool)> {
         while p < cs.len() && cs[p].is_whitespace() { p += 1; ws = true; }
         if p >= cs.len() { break; }
         if matches!(cs[p], '>' | '+' | '~') { pending = Some(cs[p] as u8); p += 1; continue; }
-        if !parts.is_empty() { combs.push(pending.take().unwrap_or(if ws { b' ' } else { return None })); }
+        if !parts.is_empty() { combs.push(match pending.take() { Some(c) => c, None if ws => b' ', None => return None }); }
         let mut comp = vec![];
         let mut any = false;
         while p < cs.len() {

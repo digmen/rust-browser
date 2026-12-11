@@ -6,7 +6,7 @@ use ab_glyph::{point, Font, FontVec, PxScale, ScaleFont};
 use std::collections::HashMap;
 use std::time::Instant;
 
-pub struct Item {pub r: Rect, pub bg: [u8; 4], pub bc: [u8; 4], pub b: [f32; 4], pub rad: f32, pub a: f32, pub clip: Rect, pub fixed: bool, pub ph: bool, pub src: Option<String> }
+pub struct Item {pub r: Rect, pub bg: [u8; 4], pub bc: [u8; 4], pub b: [f32; 4], pub rad: f32, pub a: f32, pub clip: Rect, pub fixed: bool, pub ph: bool, pub src: Option<String>, pub svg: Option<std::sync::Arc<Img>> }
 pub struct Txt {pub r: Rect, pub t: String, pub fs: f32, pub bold: bool, pub c: [u8; 4], pub a: f32, pub clip: Rect, pub fixed: bool }
 pub struct Scene {pub items: Vec<(i32, usize, Item)>, pub texts: Vec<(i32, usize, Txt)>, pub h: f32, pub canvas: u32, pub hits: Vec<(i32, usize, Rect, bool, Rect)> }
 
@@ -40,9 +40,13 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
         if dom[i].is_el() && s.visible && r.w > 0.0 && r.h > 0.0 { hits.push((layer[i], i, r, fixed[i], pc)); }
         if !dom[i].is_el() || !s.visible { continue; }
         let ph = matches!(dom[i].tag.as_str(), "img" | "video" | "canvas" | "iframe") && r.w > 4.0 && r.h > 4.0;
-        if s.bg[3] == 0 && s.border.iter().all(|&b| b == 0.0) && !ph { continue; }
+        // встроенный svg (значки): рисуем его фигуры в картинку размером с коробку
+        let svg = if dom[i].tag == "svg" && r.w >= 1.0 && r.h >= 1.0 && r.w * r.h < 400_000.0 {
+            crate::svg::collect(dom, &st, i).map(|g| std::sync::Arc::new(crate::svg::raster(&g, (r.w * dpr).round() as u32, (r.h * dpr).round() as u32)))
+        } else { None };
+        if s.bg[3] == 0 && s.border.iter().all(|&b| b == 0.0) && !ph && svg.is_none() { continue; }
         let src = if dom[i].tag == "img" && ph { dom[i].attr("src").filter(|u| u.starts_with("http") || u.starts_with("//")).map(|u| if u.starts_with("//") { format!("https:{u}") } else { u.to_string() }) } else { None };
-        items.push((layer[i], i, Item { r, bg: s.bg, bc: s.border_color, b: s.border, rad: s.radius, a: alpha[i], clip: pc, fixed: fixed[i], ph, src }));
+        items.push((layer[i], i, Item { r, bg: s.bg, bc: s.border_color, b: s.border, rad: s.radius, a: alpha[i], clip: pc, fixed: fixed[i], ph, src, svg }));
     }
     let mut texts = vec![];
     for (k, t) in l.texts.iter().enumerate() {
@@ -200,6 +204,7 @@ impl Canvas<'_> {
                 } else if it.bg[3] > 0 { self.rrect(r, it.rad, rgb(it.bg), it.a * it.bg[3] as f32 / 255.0, clip); }
                 else if it.ph { self.rrect(r, it.rad, 0xe5e5e5, it.a, clip); }
                 if let Some(im) = it.src.as_ref().and_then(|u| imgs.get(u)) { self.image(r, it.rad, im, it.a, clip); }
+                if let Some(im) = &it.svg { self.image(r, 0.0, im, it.a, clip); }
             }
             while ti < sc.texts.len() && sc.texts[ti].0 == layer {
                 let t = &sc.texts[ti].2; ti += 1;

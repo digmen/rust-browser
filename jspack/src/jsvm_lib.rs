@@ -2,6 +2,7 @@
 // Подключается в jsvm.rs через include!, поэтому видит его типы напрямую.
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[allow(dead_code)]
 enum Nat {
     Log, M1(u8), Max, Min, Pow, Random, Imul, Atan2, Hypot,
     CharCodeAt, IndexOf, LastIndexOf, Slice, Substring, Substr, ToLower, ToUpper, Trim, TrimStart, TrimEnd, CharAt, StartsWith, EndsWith, Includes,
@@ -528,7 +529,7 @@ impl VM {
             Reduce | ReduceRight => {
                 let f = a(0); if !callable(&f) { return Some(self.throw_err(1, "reduce callback is not a function")); }
                 let idx: Vec<usize> = if n == Reduce { (0..len).collect() } else { (0..len).rev().collect() };
-                let mut it = idx.into_iter();
+                let it = idx.into_iter();
                 let mut it = it.filter(|&i| !matches!(arc.borrow().get(i), Some(V::H))).collect::<Vec<_>>().into_iter();
                 let mut acc = if args.len() > 1 { a(1) } else { match it.next() { Some(i) => arc.borrow()[i].clone(), None => return Some(self.throw_err(1, "Reduce of empty array with no initial value")) } };
                 for i in it {

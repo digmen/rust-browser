@@ -1764,7 +1764,28 @@ const indexedDB = Object.assign(Object.create(iface('IDBFactory', null).prototyp
 });
 for (const n of ['IDBDatabase', 'IDBTransaction', 'IDBObjectStore', 'IDBIndex', 'IDBCursor', 'IDBCursorWithValue', 'IDBKeyRange', 'IDBVersionChangeEvent']) iface(n, null);
 G.IDBKeyRange.only = (v) => ({ lower: v, upper: v }); G.IDBKeyRange.bound = (a, b) => ({ lower: a, upper: b }); G.IDBKeyRange.lowerBound = (a) => ({ lower: a }); G.IDBKeyRange.upperBound = (b) => ({ upper: b });
-const caches = { open() { return Promise.reject(domErr('', 'SecurityError')); }, has() { return Promise.resolve(false); }, keys() { return Promise.resolve([]); }, match() { return Promise.resolve(undefined); }, delete() { return Promise.resolve(false); } };
+// хранилище кэша страницы в памяти (на время жизни вкладки), как CacheStorage в Chrome
+const cacheKey = r => new URLp(typeof r === 'string' ? r : r.url, PAGE.url).href;
+const Cache = iface('Cache', null, function Cache() { this._m = new Map(); });
+def(Cache.prototype, {
+  match(r) { const x = this._m.get(cacheKey(r)); return Promise.resolve(x ? x.clone() : undefined); },
+  matchAll(r) { return Promise.resolve(r === undefined ? [...this._m.values()].map(x => x.clone()) : (this._m.has(cacheKey(r)) ? [this._m.get(cacheKey(r)).clone()] : [])); },
+  put(r, resp) { this._m.set(cacheKey(r), resp.clone()); return Promise.resolve(); },
+  add(r) { return fetch(r).then(resp => { if (!resp.ok) throw new TypeError('Failed to execute \'add\' on \'Cache\': Request failed'); this._m.set(cacheKey(r), resp); }); },
+  addAll(rs) { return Promise.all([...rs].map(r => this.add(r))).then(() => {}); },
+  delete(r) { return Promise.resolve(this._m.delete(cacheKey(r))); },
+  keys() { return Promise.resolve([...this._m.keys()].map(u => new Request(u))); },
+});
+const cacheNames = new Map();
+const CacheStorage = iface('CacheStorage', null, function CacheStorage() {});
+const caches = Object.create(CacheStorage.prototype);
+def(CacheStorage.prototype, {
+  open(n) { n = String(n); if (!cacheNames.has(n)) cacheNames.set(n, new Cache()); return Promise.resolve(cacheNames.get(n)); },
+  has(n) { return Promise.resolve(cacheNames.has(String(n))); },
+  keys() { return Promise.resolve([...cacheNames.keys()]); },
+  delete(n) { return Promise.resolve(cacheNames.delete(String(n))); },
+  match(r) { for (const c of cacheNames.values()) { const x = c._m.get(cacheKey(r)); if (x) return Promise.resolve(x.clone()); } return Promise.resolve(undefined); },
+});
 // воспроизведение видео: браузер пока не умеет, но объекты есть, чтобы плеер мог их проверить
 const MediaSource = iface('MediaSource', EventTarget, function MediaSource() { this.readyState = 'closed'; this.duration = NaN; this.sourceBuffers = []; this.activeSourceBuffers = []; });
 onProps(MediaSource.prototype, ['sourceopen', 'sourceended', 'sourceclose']);

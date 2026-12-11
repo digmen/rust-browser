@@ -219,7 +219,7 @@ impl VM {
     }
 
     // перевести и выполнить исходник; with_value — вернуть значение последнего выражения (для eval)
-    fn run_source(&mut self, src: &str, name: &str, with_value: bool) -> Result<V, String> {
+    fn run_source(&mut self, src: &str, _name: &str, with_value: bool) -> Result<V, String> {
         let Some(mut cp) = self.host.comp.take() else { self.throw_err(3, "eval is not available"); return Err("нет переводчика".into()) };
         let t0 = Instant::now();
         let Some(mut tree) = parse_tree(src) else {
