@@ -689,7 +689,7 @@ htmlClass('HTMLTableRowElement', ['tr']); htmlClass('HTMLTableCellElement', ['td
 htmlClass('HTMLIFrameElement', ['iframe'], { get contentWindow() { return null; }, get contentDocument() { return null; } });
 reflect(G.HTMLIFrameElement.prototype, ['name', 'allow', 'width', 'height', 'srcdoc', 'loading', ['referrerPolicy', 'referrerpolicy']]); reflect(G.HTMLIFrameElement.prototype, ['src'], 'url'); reflect(G.HTMLIFrameElement.prototype, [['allowFullscreen', 'allowfullscreen']], 'bool');
 def(G.HTMLIFrameElement.prototype, { get sandbox() { return mkTokens(this, 'sandbox'); } });
-htmlClass('HTMLCanvasElement', ['canvas'], { getContext() { return null; }, toDataURL() { return 'data:,'; }, toBlob(cb) { setTimeout(() => cb(null), 0); }, get width() { return parseInt(attrGet(this, 'width'), 10) || 300; }, set width(v) { attrSet(this, 'width', String(v)); }, get height() { return parseInt(attrGet(this, 'height'), 10) || 150; }, set height(v) { attrSet(this, 'height', String(v)); }, captureStream() { return null; }, transferControlToOffscreen() { throw domErr('', 'InvalidStateError'); } });
+htmlClass('HTMLCanvasElement', ['canvas'], { getContext(t) { if (t !== '2d') return null; if (!this.__ctx2d) this.__ctx2d = new G.CanvasRenderingContext2D(this); return this.__ctx2d; }, toDataURL() { return 'data:,'; }, toBlob(cb) { setTimeout(() => cb(null), 0); }, get width() { return parseInt(attrGet(this, 'width'), 10) || 300; }, set width(v) { attrSet(this, 'width', String(v)); }, get height() { return parseInt(attrGet(this, 'height'), 10) || 150; }, set height(v) { attrSet(this, 'height', String(v)); }, captureStream() { return null; }, transferControlToOffscreen() { throw domErr('', 'InvalidStateError'); } });
 const TimeRanges = iface('TimeRanges', null);
 def(TimeRanges.prototype, { get length() { return 0; }, start() { throw domErr("Failed to execute 'start' on 'TimeRanges': The index provided (0) is greater than or equal to the maximum bound (0).", 'IndexSizeError'); }, end() { return this.start(); } });
 const HTMLMediaElement = htmlClass('HTMLMediaElement', [], {
@@ -1709,6 +1709,29 @@ G.DOMMatrix = iface('DOMMatrix', null, function DOMMatrix() { Object.assign(this
 G.DOMPoint = iface('DOMPoint', null, function DOMPoint(x, y, z, w) { this.x = x || 0; this.y = y || 0; this.z = z || 0; this.w = w === undefined ? 1 : w; });
 G.DOMStringList = iface('DOMStringList', null);
 G.Path2D = iface('Path2D', null, function Path2D() {}); G.ImageData = iface('ImageData', null, function ImageData(w, h) { this.width = w; this.height = h; this.data = new Uint8ClampedArray(w * h * 4); });
+// 2D-контекст без рисования: состояние хранится, вызовы ничего не рисуют (пикселей у движка пока нет)
+G.CanvasRenderingContext2D = iface('CanvasRenderingContext2D', null, function CanvasRenderingContext2D(c) { this.canvas = c || null; this.__st = []; });
+(function () {
+  const P = G.CanvasRenderingContext2D.prototype;
+  const st = { fillStyle: '#000000', strokeStyle: '#000000', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', miterLimit: 10, globalAlpha: 1, globalCompositeOperation: 'source-over', font: '10px sans-serif', textAlign: 'start', textBaseline: 'alphabetic', direction: 'inherit', shadowBlur: 0, shadowColor: 'rgba(0, 0, 0, 0)', shadowOffsetX: 0, shadowOffsetY: 0, lineDashOffset: 0, imageSmoothingEnabled: true, filter: 'none' };
+  for (const k in st) P[k] = st[k];
+  const noop = () => {};
+  for (const m of ['fillRect', 'strokeRect', 'clearRect', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'bezierCurveTo', 'quadraticCurveTo', 'arc', 'arcTo', 'ellipse', 'rect', 'roundRect', 'fill', 'stroke', 'clip', 'fillText', 'strokeText', 'drawImage', 'putImageData', 'translate', 'rotate', 'scale', 'transform', 'setTransform', 'resetTransform', 'setLineDash', 'drawFocusIfNeeded', 'reset']) P[m] = noop;
+  P.save = function () { const o = {}; for (const k in st) o[k] = this[k]; this.__st.push(o); };
+  P.restore = function () { const o = this.__st.pop(); if (o) for (const k in o) this[k] = o[k]; };
+  P.getLineDash = () => [];
+  P.isPointInPath = P.isPointInStroke = () => false;
+  P.measureText = function (t) { const w = String(t).length * (parseFloat(this.font) || 10) * 0.55; return { width: w, actualBoundingBoxLeft: 0, actualBoundingBoxRight: w, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, fontBoundingBoxAscent: 9, fontBoundingBoxDescent: 3 }; };
+  const img = (w, h) => ({ width: w | 0, height: h | 0, data: new Uint8ClampedArray(Math.max(0, (w | 0) * (h | 0) * 4)) });
+  P.createImageData = function (w, h) { return typeof w === 'object' ? img(w.width, w.height) : img(w, h); };
+  P.getImageData = function (x, y, w, h) { return img(w, h); };
+  const grad = () => ({ addColorStop: noop });
+  P.createLinearGradient = P.createRadialGradient = P.createConicGradient = grad;
+  P.createPattern = () => ({ setTransform: noop });
+  P.getTransform = () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+  P.getContextAttributes = () => ({ alpha: true, desynchronized: false, colorSpace: 'srgb', willReadFrequently: false });
+})();
+G.Path2D = G.Path2D || function Path2D() {}; for (const m of ['moveTo', 'lineTo', 'bezierCurveTo', 'quadraticCurveTo', 'arc', 'arcTo', 'ellipse', 'rect', 'closePath', 'addPath']) G.Path2D.prototype[m] = function () {};
 G.OffscreenCanvas = iface('OffscreenCanvas', EventTarget, function OffscreenCanvas(w, h) { this.width = w; this.height = h; }); G.OffscreenCanvas.prototype.getContext = function () { return null; };
 G.ImageBitmap = iface('ImageBitmap', null); G.createImageBitmap = () => Promise.reject(domErr('', 'InvalidStateError'));
 G.WeakRef = G.WeakRef || setName(function WeakRef(t) { if (Object(t) !== t) throw new TypeError('WeakRef: target must be an object'); hide(this, '_t', t); }, 'WeakRef'); if (!G.WeakRef.prototype.deref) G.WeakRef.prototype.deref = function () { return this._t; };

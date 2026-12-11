@@ -834,7 +834,12 @@ impl VM {
             }
             FBind => {
                 if !callable(&this) { return self.throw_err(1, "Bind must be called on a function"); }
-                new_o(&self.pr.function, Kind::Bound(Rc::new((this, a(0), args.iter().skip(1).cloned().collect()))))
+                let nm = self.get_prop(&this, self.kk.name); let nm = format!("bound {}", if let V::S(x) = &nm { x.to_string() } else { String::new() });
+                let ln = match self.get_prop(&this, self.k_length) { V::F(x) => (x - (args.len().max(1) - 1) as f64).max(0.0), _ => 0.0 };
+                let o = new_o(&self.pr.function, Kind::Bound(Rc::new((this, a(0), args.iter().skip(1).cloned().collect()))));
+                let (kn, kl) = (self.kk.name, self.k_length);
+                self.define_own(&o, kn, V::S(nm.into()), true); self.define_own(&o, kl, V::F(ln), true);
+                o
             }
             FToString => V::S("function () { [native code] }".into()),
             RetGlobal => self.global.clone(), Noop => V::U, RetThis => this,

@@ -99,7 +99,7 @@ fn opi(s: &str) -> Option<u32> { OPS.iter().position(|o| *o == s).map(|i| i as u
 enum K { F(f64), S(String) }
 
 struct FnC { names: FxHashMap<u32, u32>, nslots: u32, nparams: u32, code: Vec<Ins>, labels: Vec<Option<u32>>,
-    loops: Vec<(Option<String>, u32, u32)>, pending: Vec<String>, args_slot: u32, strict: bool, arrow: bool, rest: bool }
+    loops: Vec<(Option<String>, u32, u32)>, tries: Vec<(bool, Value, usize)>, pending: Vec<String>, args_slot: u32, strict: bool, arrow: bool, rest: bool }
 struct FnOut { nslots: u32, nparams: u32, code: Vec<Ins>, labels: Vec<u32>, args_slot: u32, sloppy: bool, rest: bool, name: u32 }
 // тело функции обращается к arguments (вложенные обычные функции не считаются, стрелочные — считаются)
 // есть ли в теле стрелочная функция, обращающаяся к this (this у стрелки берётся из внешней функции)
@@ -354,7 +354,7 @@ impl Comp {
         let body = if program { node } else { &node["body"] };
         let arrow = ty(node) == "ArrowFunctionExpression";
         let strict = self.fs.last().map_or(false, |f| f.strict) || (!tru(&node["expression"]) && has_use_strict(body));
-        self.fs.push(FnC { names: FxHashMap::default(), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false });
+        self.fs.push(FnC { names: FxHashMap::default(), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false });
         let mut pats = Vec::new();
         if !program {
             for (i, p) in node["params"].as_array().unwrap().iter().enumerate() {
@@ -464,6 +464,17 @@ impl Comp {
         let Some((Some(sn), _, st)) = self.cls.last().cloned() else { return false };
         self.load(&sn); if !st { let k = self.name("prototype"); self.e(Op::GetProp, k); }
         true
+    }
+    // выход из try-областей начиная с from (изнутри наружу): снять обработчик, выполнить finally
+    fn exit_tries(&mut self, from: usize) {
+        let n = self.f().tries.len();
+        for i in (from..n).rev() {
+            let saved: Vec<(bool, Value, usize)> = self.f().tries.drain(i..).collect();
+            let (h, fin, _) = saved[0].clone();
+            if h { self.e(Op::TryPop, 0); }
+            if !fin.is_null() { self.stmt(&fin); }
+            self.f().tries.extend(saved);
+        }
     }
     fn loop_push(&mut self, lx: u32, lc: u32) { let f = self.f(); let name = f.pending.pop(); f.loops.push((name, lx, lc)); }
     fn iter_scope(&mut self, s: &Value) -> Option<Value> {
@@ -582,26 +593,46 @@ impl Comp {
             }
             "TryStatement" => {
                 let (lc, lx) = (self.label(), self.label());
-                let h = &s["handler"]; let fin = &s["finalizer"];
-                if !h.is_null() { self.e(Op::TryPush, lc); } else { self.place(lc); }
+                let h = &s["handler"]; let fin = &s["finalizer"]; let has_fin = !fin.is_null();
+                let depth = self.f().loops.len();
+                self.e(Op::TryPush, lc);
+                self.f().tries.push((true, fin.clone(), depth));
                 self.stmt(&s["block"]);
-                if !h.is_null() { self.e(Op::TryPop, 0); }
-                if !fin.is_null() { self.stmt(fin); }
+                self.f().tries.pop();
+                self.e(Op::TryPop, 0);
+                if has_fin { self.stmt(fin); }
+                self.e(Op::Jmp, lx); self.place(lc);
                 if !h.is_null() {
-                    self.e(Op::Jmp, lx); self.place(lc);
+                    let lf = self.label();
+                    if has_fin { self.e(Op::TryPush, lf); self.f().tries.push((true, fin.clone(), depth)); }
                     if h["param"].is_null() { self.e(Op::Pop, 0) } else { self.bind(&h["param"]) }
                     self.stmt(&h["body"]);
-                    if !fin.is_null() { self.stmt(fin); }
+                    if has_fin { self.f().tries.pop(); self.e(Op::TryPop, 0); self.stmt(fin); self.e(Op::Jmp, lx); }
+                    self.place(lf);
+                }
+                if has_fin {
+                    let te = self.temp(); self.declare(&te); self.store(&te, false);
+                    self.stmt(fin); self.load(&te); self.e(Op::Throw, 0);
                 }
                 self.place(lx);
             }
             "ThrowStatement" => { self.expr(&s["argument"]); self.e(Op::Throw, 0); }
-            "ReturnStatement" => if s["argument"].is_null() { self.e(Op::RetU, 0) } else { self.expr(&s["argument"]); self.e(Op::Ret, 0) },
+            "ReturnStatement" => if !self.f().tries.iter().any(|t| !t.1.is_null()) {
+                if s["argument"].is_null() { self.e(Op::RetU, 0) } else { self.expr(&s["argument"]); self.e(Op::Ret, 0) }
+            } else {
+                if s["argument"].is_null() { self.e(Op::Undef, 0) } else { self.expr(&s["argument"]) }
+                let tr = self.temp(); self.declare(&tr); self.store(&tr, false);
+                self.exit_tries(0); self.load(&tr); self.e(Op::Ret, 0)
+            },
             "BreakStatement" | "ContinueStatement" => {
                 let brk = ty(s) == "BreakStatement"; let lab = s["label"]["name"].as_str().map(|x| x.to_string());
-                let t = self.f().loops.iter().rev().find(|(n, _, lc)| match &lab { Some(l) => n.as_deref() == Some(l.as_str()), None => brk || *lc != NOC })
-                    .map(|&(_, lx, lc)| if brk { lx } else { lc });
-                match t { Some(t) if t != NOC => self.e(Op::Jmp, t), _ => self.bad(s, false) }
+                let pos = self.f().loops.iter().rposition(|(n, _, lc)| match &lab { Some(l) => n.as_deref() == Some(l.as_str()), None => brk || *lc != NOC });
+                let t = pos.map(|p| { let (_, lx, lc) = self.f().loops[p]; if brk { lx } else { lc } });
+                match t { Some(t) if t != NOC => {
+                    let p = pos.unwrap(); let from = self.f().tries.iter().position(|x| x.2 > p);
+                    if let Some(from) = from { self.exit_tries(from); }
+                    self.e(Op::Jmp, t)
+                } _ => self.bad(s, false) }
             }
             "ClassDeclaration" => { self.class(s); let n = s["id"]["name"].as_str().unwrap_or(" ").to_string(); self.store(&n, false); }
             "FunctionDeclaration" | "EmptyStatement" | "DebuggerStatement" => {}
@@ -1336,7 +1367,9 @@ impl VM {
                 Op::New => {
                     let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { self.throw_err(1, "Spread syntax requires an iterable"); Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
                     sync!();
-                    let proto = match &fv { V::C(cl) => self.fn_prototype(cl), V::O(_) => { let k = self.kk.prototype; self.get_prop(&fv, k) } _ => V::U };
+                    let mut tg = fv.clone();
+                    for _ in 0..64 { let nx = match &tg { V::O(o) => match &o.borrow().kind { Kind::Bound(bd) => Some(bd.0.clone()), _ => None }, _ => None }; match nx { Some(x) => tg = x, None => break } }
+                    let proto = match &tg { V::C(cl) => self.fn_prototype(cl), V::O(_) => { let k = self.kk.prototype; self.get_prop(&tg, k) } _ => V::U };
                     check!();
                     let proto = if matches!(proto, V::O(_) | V::C(_)) { proto } else { self.pr.object.clone() };
                     let this = new_o(&proto, Kind::Plain);
