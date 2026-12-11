@@ -1,0 +1,243 @@
+// Promise, очередь микрозадач, таймеры и цикл событий для jsvm.
+// Подключается в jsvm.rs через include!, как и jsvm_lib.rs.
+
+struct Prom { state: u8, val: V, reacts: Vec<(V, V, V)>, handled: bool }
+enum Job { React { h: V, arg: V, ok: bool, derived: V }, Thenable { p: V, x: V, then: V }, Call { f: V, args: Vec<V> } }
+struct Timer { id: u32, at: f64, seq: u64, f: V, args: Vec<V>, every: Option<f64>, kind: u8 }
+#[derive(Default)]
+struct Loop { micro: std::collections::VecDeque<Job>, timers: Vec<Timer>, seq: u64, next_id: u32, clock: f64, unhandled: Vec<V>, errors: Vec<String> }
+
+fn prom_of(v: &V) -> Option<Rc<RefCell<Prom>>> {
+    if let V::O(o) = v { if let Kind::Promise(p) = &o.borrow().kind { return Some(p.clone()); } }
+    None
+}
+
+impl VM {
+    // ---------- глобальные имена ----------
+    fn slot_get(&self, s: u32, i: u32) -> V { unsafe { (&mut *self.scripts[s as usize].s.get())[i as usize].clone() } }
+    fn gget(&mut self, k: u32, soft: bool) -> V {
+        let V::O(g) = &self.global else { return V::U };
+        let found = {
+            let gb = g.borrow(); let ci = self.gcache.get(k as usize).copied().unwrap_or(u32::MAX) as usize;
+            match gb.props.get(ci) {
+                Some((x, v)) if *x == k => Some(v.clone()),
+                _ => match gb.props.iter().position(|(x, _)| *x == k) {
+                    Some(i) => { if (k as usize) < self.gcache.len() { self.gcache[k as usize] = i as u32; } Some(gb.props[i].1.clone()) }
+                    None => None,
+                },
+            }
+        };
+        match found {
+            Some(V::Acc(a)) => match a.0 { V::Nat(Nat::GSlot(s, i)) => self.slot_get(s, i), _ => { let g = self.global.clone(); self.call_getter(a.0.clone(), &g) } },
+            Some(v) => v,
+            None => {
+                let g = self.global.clone();
+                if self.has_prop(&g, k) { return self.get_prop(&g, k); }
+                if soft { V::U } else { let m = format!("{} is not defined", self.keys[k as usize]); self.throw_err(4, &m) }
+            }
+        }
+    }
+    fn gset(&mut self, k: u32, v: V) {
+        let g = self.global.clone();
+        if let V::O(o) = &g {
+            let hit = { let ob = o.borrow(); ob.props.iter().find(|(x, _)| *x == k).map(|(_, x)| if let V::Acc(a) = x { Some(a.1.clone()) } else { None }) };
+            if let Some(Some(V::Nat(Nat::GSlotSet(s, i)))) = hit { unsafe { (&mut *self.scripts[s as usize].s.get())[i as usize] = v; } return; }
+        }
+        self.set_prop(&g, k, v)
+    }
+
+    // ---------- Promise ----------
+    fn new_promise(&self) -> V { new_o(&self.pr.promise, Kind::Promise(Rc::new(RefCell::new(Prom { state: 0, val: V::U, reacts: Vec::new(), handled: false })))) }
+    fn natd(&self, n: Nat, d: Vec<V>) -> V { new_o(&self.pr.function, Kind::NatD(n, Rc::new(d))) }
+    fn resolvers(&self, p: &V) -> (V, V) {
+        let flag = arr(vec![V::B(false)]);
+        (self.natd(Nat::PFn(0), vec![p.clone(), flag.clone()]), self.natd(Nat::PFn(1), vec![p.clone(), flag]))
+    }
+    fn settle(&mut self, p: &V, ok: bool, v: V) {
+        let Some(pr) = prom_of(p) else { return };
+        let reacts = {
+            let mut b = pr.borrow_mut(); if b.state != 0 { return; }
+            b.state = if ok { 1 } else { 2 }; b.val = v.clone(); std::mem::take(&mut b.reacts)
+        };
+        if !ok && reacts.is_empty() && !pr.borrow().handled { self.lp.unhandled.push(p.clone()); }
+        for (f, r, d) in reacts { self.lp.micro.push_back(Job::React { h: if ok { f } else { r }, arg: v.clone(), ok, derived: d }); }
+    }
+    fn resolve_p(&mut self, p: &V, x: V) {
+        if let (V::O(a), V::O(b)) = (p, &x) { if Rc::ptr_eq(a, b) { let e = self.make_err(1, "Chaining cycle detected for promise"); return self.settle(p, false, e); } }
+        if matches!(x, V::O(_) | V::C(_) | V::A(_)) {
+            let kt = self.ks("then");
+            let then = self.get_prop(&x, kt);
+            if let Some(e) = self.exc.take() { return self.settle(p, false, e); }
+            if callable(&then) { self.lp.micro.push_back(Job::Thenable { p: p.clone(), x, then }); return; }
+        }
+        self.settle(p, true, x)
+    }
+    fn then_p(&mut self, p: &V, f: V, r: V, derived: V) {
+        let Some(pr) = prom_of(p) else { return };
+        let mut b = pr.borrow_mut(); b.handled = true;
+        match b.state {
+            0 => b.reacts.push((f, r, derived)),
+            st => { let v = b.val.clone(); drop(b); self.lp.unhandled.retain(|u| !seq_eq(u, p)); self.lp.micro.push_back(Job::React { h: if st == 1 { f } else { r }, arg: v, ok: st == 1, derived }) }
+        }
+    }
+    // значение → обещание (как Promise.resolve)
+    fn to_promise(&mut self, x: V) -> V {
+        if prom_of(&x).is_some() { return x; }
+        let p = self.new_promise(); self.resolve_p(&p, x); p
+    }
+    fn run_job(&mut self, j: Job) {
+        match j {
+            Job::React { h, arg, ok, derived } => {
+                if callable(&h) {
+                    match self.call_fn(&h, V::U, vec![arg]) {
+                        Some(r) => if !matches!(derived, V::U) { self.resolve_p(&derived, r) },
+                        None => { let e = self.exc.take().unwrap(); if matches!(derived, V::U) { self.report(&e, "в обработчике обещания") } else { self.settle(&derived, false, e) } }
+                    }
+                } else if !matches!(derived, V::U) { if ok { self.resolve_p(&derived, arg) } else { self.settle(&derived, false, arg) } }
+            }
+            Job::Thenable { p, x, then } => {
+                let (res, rej) = self.resolvers(&p);
+                if self.call_fn(&then, x, vec![res, rej.clone()]).is_none() { let e = self.exc.take().unwrap(); let _ = self.call_fn(&rej, V::U, vec![e]); self.exc = None; }
+            }
+            Job::Call { f, args } => { if self.call_fn(&f, V::U, args).is_none() { let e = self.exc.take().unwrap(); self.report(&e, "в микрозадаче") } }
+        }
+    }
+    fn report(&mut self, e: &V, wh: &str) {
+        let m = self.to_str(e); self.exc = None;
+        if self.lp.errors.len() < 50 { self.lp.errors.push(format!("{}: {}", wh, m)); }
+    }
+    fn drain_micro(&mut self) -> usize {
+        let mut n = 0;
+        while let Some(j) = self.lp.micro.pop_front() { self.run_job(j); n += 1; if n > 5_000_000 { break; } }
+        n
+    }
+    // цикл событий: микрозадачи, затем таймеры по виртуальному времени (без реального ожидания)
+    fn event_loop(&mut self) -> usize {
+        let limit_ms: f64 = std::env::var("JSVM_VTIME").ok().and_then(|x| x.parse().ok()).unwrap_or(10000.0);
+        let mut n = self.drain_micro();
+        let mut tasks = 0usize;
+        loop {
+            let Some(i) = (0..self.lp.timers.len()).min_by(|&a, &b| { let (x, y) = (&self.lp.timers[a], &self.lp.timers[b]); x.at.partial_cmp(&y.at).unwrap().then(x.seq.cmp(&y.seq)) }) else { break };
+            if self.lp.timers[i].at > limit_ms || tasks > 200_000 { break; }
+            let t = self.lp.timers.swap_remove(i);
+            self.lp.clock = self.lp.clock.max(t.at);
+            let args = match t.kind { 2 => vec![V::F(self.lp.clock)], 3 => vec![self.idle_deadline()], _ => t.args.clone() };
+            if let Some(ev) = t.every { self.lp.seq += 1; self.lp.timers.push(Timer { id: t.id, at: t.at + ev.max(1.0), seq: self.lp.seq, f: t.f.clone(), args: t.args.clone(), every: t.every, kind: t.kind }); }
+            if callable(&t.f) { if self.call_fn(&t.f, V::U, args).is_none() { let e = self.exc.take().unwrap(); self.report(&e, "в таймере"); } }
+            tasks += 1;
+            n += 1 + self.drain_micro();
+        }
+        for p in std::mem::take(&mut self.lp.unhandled) {
+            if let Some(pr) = prom_of(&p) { let (h, v) = { let b = pr.borrow(); (b.handled, b.val.clone()) }; if !h { self.report(&v, "необработанный отказ обещания"); } }
+        }
+        for e in &self.lp.errors { eprintln!("ошибка {}", e); }
+        self.lp.errors.clear();
+        n
+    }
+    fn idle_deadline(&mut self) -> V {
+        let o = new_o(&self.pr.object, Kind::Plain);
+        let k = self.ks("timeRemaining"); self.define_own(&o, k, V::Nat(Nat::IdleLeft), false);
+        let k = self.ks("didTimeout"); self.define_own(&o, k, V::B(false), false);
+        o
+    }
+
+    fn async_native(&mut self, n: Nat, this: V, args: &[V], nt: bool) -> V {
+        use Nat::*;
+        let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
+        match n {
+            PromiseCtor => {
+                if !nt { return self.throw_err(1, "Promise constructor cannot be invoked without 'new'"); }
+                let f = a(0); if !callable(&f) { return self.throw_err(1, "Promise resolver is not a function"); }
+                let p = match &this { V::O(o) => { o.borrow_mut().kind = Kind::Promise(Rc::new(RefCell::new(Prom { state: 0, val: V::U, reacts: Vec::new(), handled: false }))); this.clone() } _ => self.new_promise() };
+                let (res, rej) = self.resolvers(&p);
+                if self.call_fn(&f, V::U, vec![res, rej.clone()]).is_none() { let e = self.exc.take().unwrap(); let _ = self.call_fn(&rej, V::U, vec![e]); }
+                p
+            }
+            PThen | PCatch | PFinally => {
+                if prom_of(&this).is_none() { return self.throw_err(1, "Promise.prototype.then called on incompatible receiver"); }
+                let d = self.new_promise();
+                match n {
+                    PThen => self.then_p(&this, a(0), a(1), d.clone()),
+                    PCatch => self.then_p(&this, V::U, a(0), d.clone()),
+                    _ => { let f = a(0); if callable(&f) { let (x, y) = (self.natd(PFn(6), vec![f.clone()]), self.natd(PFn(7), vec![f])); self.then_p(&this, x, y, d.clone()) } else { self.then_p(&this, f.clone(), f, d.clone()) } }
+                }
+                d
+            }
+            PResolveS => self.to_promise(a(0)),
+            PRejectS => { let p = self.new_promise(); self.settle(&p, false, a(0)); p }
+            PWithResolvers => {
+                let p = self.new_promise(); let (res, rej) = self.resolvers(&p);
+                let o = new_o(&self.pr.object, Kind::Plain);
+                for (k, v) in [("promise", p), ("resolve", res), ("reject", rej)] { let k = self.ks(k); self.define_own(&o, k, v, false); }
+                o
+            }
+            PAll(kind) => {
+                let Some(items) = self.iterate(&a(0)) else { return V::U };
+                let d = self.new_promise();
+                let len = items.len();
+                if len == 0 { if kind == 3 { let e = self.make_err(0, "All promises were rejected"); self.settle(&d, false, e); } else if kind != 2 { self.settle(&d, true, arr(vec![])); } return d; }
+                let results = arr(vec![V::U; len]); let rem = arr(vec![V::F(len as f64)]);
+                let (res, rej) = self.resolvers(&d);
+                for (i, x) in items.into_iter().enumerate() {
+                    let p = self.to_promise(x); let iv = V::F(i as f64);
+                    let mk = |vm: &VM, k: u8| vm.natd(PFn(k), vec![results.clone(), rem.clone(), d.clone(), iv.clone()]);
+                    let (f, r) = match kind { 0 => (mk(self, 2), rej.clone()), 1 => (mk(self, 3), mk(self, 4)), 2 => (res.clone(), rej.clone()), _ => (res.clone(), mk(self, 5)) };
+                    self.then_p(&p, f, r, V::U);
+                }
+                d
+            }
+            PFn(k) => {
+                let d = match self.cur_data.take() { Some(d) => d, None => return V::U };
+                let x = a(0);
+                match k {
+                    0 | 1 => {
+                        let V::A(flag) = &d[1] else { return V::U };
+                        if truthy(&flag.borrow()[0]) { return V::U; } flag.borrow_mut()[0] = V::B(true);
+                        if k == 0 { self.resolve_p(&d[0], x) } else { self.settle(&d[0], false, x) }
+                        V::U
+                    }
+                    2..=5 => {
+                        let (V::A(res), V::A(rem)) = (&d[0], &d[1]) else { return V::U };
+                        let i = to_n(&d[3]) as usize;
+                        let v = match k {
+                            3 | 4 => { let o = new_o(&self.pr.object, Kind::Plain); let ks = self.ks("status"); self.define_own(&o, ks, V::S(if k == 3 { "fulfilled" } else { "rejected" }.into()), false);
+                                let kv = self.ks(if k == 3 { "value" } else { "reason" }); self.define_own(&o, kv, x, false); o }
+                            _ => x,
+                        };
+                        res.borrow_mut()[i] = v;
+                        let left = to_n(&rem.borrow()[0]) - 1.0; rem.borrow_mut()[0] = V::F(left);
+                        if left == 0.0 {
+                            let all = V::A(res.clone());
+                            if k == 5 { let e = self.make_err(0, "All promises were rejected"); let ke = self.ks("errors"); self.define_own(&e, ke, all, true); self.settle(&d[2], false, e) }
+                            else { self.settle(&d[2], true, all) }
+                        }
+                        V::U
+                    }
+                    6 | 7 => {
+                        let r = match self.call_fn(&d[0], V::U, vec![]) { Some(r) => r, None => return V::U };
+                        let p = self.to_promise(r); let nd = self.new_promise();
+                        let th = self.natd(PFn(if k == 6 { 8 } else { 9 }), vec![x]);
+                        self.then_p(&p, th, V::U, nd.clone()); nd
+                    }
+                    8 => d[0].clone(),
+                    9 => { self.exc = Some(d[0].clone()); V::U }
+                    _ => V::U,
+                }
+            }
+            QueueMicro => { self.lp.micro.push_back(Job::Call { f: a(0), args: vec![] }); V::U }
+            SetTimer(kind) => {
+                let ms = if kind >= 2 { if kind == 2 { 16.0 } else { 1.0 } } else { let m = to_n(&a(1)); if m.is_nan() || m < 0.0 { 0.0 } else { m } };
+                self.lp.next_id += 1; self.lp.seq += 1;
+                let id = self.lp.next_id;
+                let at = self.lp.clock + if kind == 2 { (16.0 - self.lp.clock % 16.0).max(1.0) } else { ms };
+                let extra = if kind < 2 && args.len() > 2 { args[2..].to_vec() } else { vec![] };
+                self.lp.timers.push(Timer { id, at, seq: self.lp.seq, f: a(0), args: extra, every: if kind == 1 { Some(ms) } else { None }, kind });
+                V::F(id as f64)
+            }
+            ClearTimer => { let id = to_n(&a(0)); self.lp.timers.retain(|t| t.id as f64 != id); V::U }
+            PerfNow => V::F(self.lp.clock),
+            IdleLeft => V::F(50.0),
+            _ => V::U,
+        }
+    }
+}

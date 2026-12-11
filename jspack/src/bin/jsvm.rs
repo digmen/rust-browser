@@ -60,7 +60,7 @@ enum Op {
     Undef, Null, True, False, Int, Const, Load, Store, Tee, LoadUp, StoreUp, TeeUp, Bin, Un, ToNum, Inc, Dec,
     Jmp, JF, JT, JFK, JTK, JNK, GetProp, SetProp, GetElem, SetElem, UpdProp, UpdElem, Dup, Dup2, Pop,
     MethodGet, MethodGetE, Regex, Call, CallM, New, Ret, RetU, Closure, MkArr, NewObj, InitProp, InitElem, InitAcc, InitAccE, This, Unsup,
-    OptJ, DefJ, IterKeys, IterVals, IterNext, TryPush, TryPop, Throw, DelProp, DelElem,
+    OptJ, DefJ, GGet, GSet, IterKeys, IterVals, IterNext, TryPush, TryPop, Throw, DelProp, DelElem,
     // склеенные пары
     LL, LBin, IBin, BinJF, IncL, DecL, LBinJF, IBinJF, SetElemP, SetPropP, LLGetElem, LGetProp, LLSetElemP,
 }
@@ -198,14 +198,17 @@ impl Comp {
         let x = f.nslots; f.nslots += 1; f.names.insert(id, x); x
     }
     fn temp(&mut self) -> String { self.tmp += 1; format!(" t{}", self.tmp) }
-    fn resolve(&mut self, s: &str) -> (u32, u32) {
+    // имя ищется в объемлющих функциях; не нашлось — это свойство глобального объекта (window)
+    fn resolve(&mut self, s: &str) -> Option<(u32, u32)> {
         let id = self.name(s); let n = self.fs.len();
-        for d in 0..n { if let Some(&x) = self.fs[n - 1 - d].names.get(&id) { return (d as u32, x); } }
-        let top = &mut self.fs[0]; let x = top.nslots; top.nslots += 1; top.names.insert(id, x); ((n - 1) as u32, x)
+        for d in 0..n { if let Some(&x) = self.fs[n - 1 - d].names.get(&id) { return Some((d as u32, x)); } }
+        None
     }
-    fn load(&mut self, s: &str) { let (d, x) = self.resolve(s); if d == 0 { self.e(Op::Load, x) } else { self.e(Op::LoadUp, d << 16 | x) } }
+    fn load(&mut self, s: &str) {
+        match self.resolve(s) { Some((0, x)) => self.e(Op::Load, x), Some((d, x)) => self.e(Op::LoadUp, d << 16 | x), None => { let k = self.name(s); self.f().code.push(Ins { op: Op::GGet, a: k, b: 0 }) } }
+    }
     fn store(&mut self, s: &str, keep: bool) {
-        let (d, x) = self.resolve(s);
+        let Some((d, x)) = self.resolve(s) else { let k = self.name(s); self.f().code.push(Ins { op: Op::GSet, a: k, b: keep as u32 }); return };
         match (d, keep) { (0, false) => self.e(Op::Store, x), (0, true) => self.e(Op::Tee, x), (_, false) => self.e(Op::StoreUp, d << 16 | x), _ => self.e(Op::TeeUp, d << 16 | x) }
     }
     fn hoist<'v>(&mut self, v: &'v Value, fd: &mut Vec<&'v Value>) {
@@ -517,6 +520,9 @@ impl Comp {
                     if ty(a) == "MemberExpression" { match self.member_obj_key(a) { Some(k) => self.e(Op::DelProp, k), None => self.e(Op::DelElem, 0) } }
                     else { self.expr(a); self.e(Op::Pop, 0); self.e(Op::True, 0); }
                 }
+                "typeof" if ty(&e["argument"]) == "Identifier" && self.resolve(e["argument"]["name"].as_str().unwrap()).is_none() && e["argument"]["name"] != "undefined" => {
+                    let k = self.name(e["argument"]["name"].as_str().unwrap()); self.f().code.push(Ins { op: Op::GGet, a: k, b: 1 }); self.e(Op::Un, 36)
+                }
                 o => { self.expr(&e["argument"]); self.e(Op::Un, opi(o).unwrap()) }
             },
             "ChainExpression" => { let l = self.label(); self.chain.push(l); self.expr(&e["expression"]); self.chain.pop(); self.place(l); }
@@ -601,7 +607,7 @@ fn repair(seq: &mut Vec<u32>, mark: &mut Vec<u32>, nterm: u32) -> Vec<(u32, u32)
     rules
 }
 
-struct Code { seq: Vec<u32>, rules: Vec<(u32, u32)>, base: u32 }
+struct Code { seq: Vec<u32>, rules: Vec<(u32, u32)>, base: u32, ins: Vec<Ins> }
 struct Cur { pos: u32, sp: usize, st: [u32; 64] }
 impl Code {
     #[inline(always)]
@@ -621,13 +627,14 @@ enum V { U, N, B(bool), F(f64), S(Rc<str>), A(Rc<RefCell<Vec<V>>>), O(Rc<RefCell
     Sym(u32), Acc(Rc<(V, V)>) }
 // объект: свойства в порядке добавления, прототип, особый вид; hidden — неперечисляемые ключи
 struct Obj { props: Vec<(u32, V)>, proto: V, kind: Kind, hidden: Vec<u32> }
-enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), Map(MapData), Set(MapData), Iter(Vec<V>, usize), Date(f64), Err, Prim(V) }
+enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), NatD(Nat, Rc<Vec<V>>), Promise(Rc<RefCell<Prom>>), Map(MapData), Set(MapData), Iter(Vec<V>, usize), Date(f64), Err, Prim(V) }
 #[derive(Clone)]
-struct Protos { object: V, function: V, array: V, string: V, number: V, boolean: V, regexp: V, symbol: V, map: V, set: V, iter: V, date: V, errs: Vec<V> }
+struct Protos { object: V, function: V, array: V, string: V, number: V, boolean: V, regexp: V, symbol: V, map: V, set: V, iter: V, date: V, promise: V, errs: Vec<V> }
 #[derive(Default, Clone, Copy)]
 struct KK { message: u32, name: u32, prototype: u32, constructor: u32, tostring: u32, valueof: u32, iter: u32, next: u32, value: u32, done: u32,
     get: u32, set: u32, enumerable: u32, configurable: u32, writable: u32, tojson: u32, tostringtag: u32, proto: u32 }
 include!("../jsvm_lib.rs");
+include!("../jsvm_async.rs");
 // выражение: исходник хранится всегда, разобранный вид строится при первом использовании и общий у всех копий одного литерала
 type ReCell = Rc<std::cell::OnceCell<Result<jsre::Regex, String>>>;
 struct ReObj { pat: Rc<str>, flags: Rc<str>, comp: ReCell, last: std::cell::Cell<usize> }
@@ -671,6 +678,15 @@ fn to_n(v: &V) -> f64 {
     match v { V::F(f) => *f, V::B(b) => if *b { 1.0 } else { 0.0 }, V::N => 0.0, V::S(s) => str_to_num(s), V::A(_) => str_to_num(&to_s(v)), _ => f64::NAN }
 }
 fn i32_(v: &V) -> i32 { let f = to_n(v); if !f.is_finite() { 0 } else { (f.trunc() as i64 as u64 & 0xffff_ffff) as u32 as i32 } }
+// == между примитивами (объекты сюда приходят уже приведёнными)
+fn loose_eq(a: &V, b: &V) -> bool {
+    match (a, b) {
+        (V::U | V::N, V::U | V::N) => true, (V::U | V::N, _) | (_, V::U | V::N) => false,
+        (V::B(_), _) => loose_eq(&V::F(to_n(a)), b), (_, V::B(_)) => loose_eq(a, &V::F(to_n(b))),
+        (V::F(_), V::S(_)) | (V::S(_), V::F(_)) => to_n(a) == to_n(b),
+        _ => seq_eq(a, b),
+    }
+}
 fn seq_eq(a: &V, b: &V) -> bool {
     match (a, b) {
         (V::U, V::U) | (V::N, V::N) => true, (V::B(x), V::B(y)) => x == y, (V::F(x), V::F(y)) => x == y,
@@ -702,7 +718,7 @@ fn binop_slow(op: u32, a: &V, b: &V) -> V {
                 else { let (x, y) = (to_n(a), to_n(b)); match op { 5 => x < y, 6 => x > y, 7 => x <= y, _ => x >= y } };
             V::B(r)
         }
-        9 => V::B(seq_eq(a, b) || (matches!(a, V::U | V::N) && matches!(b, V::U | V::N)) || (matches!((a, b), (V::F(_), V::S(_)) | (V::S(_), V::F(_))) && to_n(a) == to_n(b))),
+        9 => V::B(loose_eq(a, b)),
         10 => V::B(!truthy(&binop_slow(9, a, b))), 11 => V::B(seq_eq(a, b)), 12 => V::B(!seq_eq(a, b)),
         13 => V::F((i32_(a) & i32_(b)) as f64), 14 => V::F((i32_(a) | i32_(b)) as f64), 15 => V::F((i32_(a) ^ i32_(b)) as f64),
         16 => V::F(i32_(a).wrapping_shl(i32_(b) as u32 & 31) as f64), 17 => V::F((i32_(a) >> (i32_(b) as u32 & 31)) as f64),
@@ -711,17 +727,17 @@ fn binop_slow(op: u32, a: &V, b: &V) -> V {
     }
 }
 
-struct FnRt { start: u32, nslots: u32, nparams: u32, labels: Vec<u32>, leaf: bool, args_slot: u32, sloppy: bool }
+struct FnRt { seg: u32, start: u32, nslots: u32, nparams: u32, labels: Vec<u32>, leaf: bool, args_slot: u32, sloppy: bool }
 
-struct VM<'a> {
-    code: &'a Code, ins: &'a [Ins], fns: &'a [FnRt], consts: Vec<V>,
+struct VM {
+    segs: Vec<Box<Code>>, fns: Vec<FnRt>, consts: Vec<V>, gcache: Vec<u32>, scripts: Vec<Rc<Frame>>,
     keys: Vec<Rc<str>>, key_id: FxHashMap<Rc<str>, u32>, k_length: u32,
     st: Vec<V>, out: String, steps: u64, exc: Option<V>, pool: Vec<Vec<V>>, re_lit: Vec<Option<ReCell>>,
     pr: Protos, kk: KK, global: V, arr_props: FxHashMap<usize, (Weak<RefCell<Vec<V>>>, Vec<(u32, V)>)>, arr_props_gc: usize,
-    n_setters: usize, new_target: bool, rng: u64, sym_n: u32,
+    n_setters: usize, new_target: bool, rng: u64, sym_n: u32, lp: Loop, cur_data: Option<Rc<Vec<V>>>,
 }
 
-impl<'a> VM<'a> {
+impl VM {
     fn key(&mut self, s: Rc<str>) -> u32 {
         if let Some(&i) = self.key_id.get(&s) { return i; }
         let i = self.keys.len() as u32; self.keys.push(s.clone()); self.key_id.insert(s, i); i
@@ -877,7 +893,7 @@ impl<'a> VM<'a> {
         let nt = std::mem::replace(&mut self.new_target, false);
         match f {
             V::C(clo) => {
-                let fr = &self.fns[clo.fid as usize];
+                let fr: &FnRt = unsafe { &*self.fns.as_ptr().add(clo.fid as usize) };
                 let np = fr.nparams as usize; let ns = fr.nslots as usize; let asl = fr.args_slot;
                 let this = if fr.sloppy && matches!(this, V::U | V::N) { self.global.clone() } else { this };
                 if self.st.len() + ns + 65536 > self.st.capacity() { self.st.truncate(base); return self.throw_err(2, "Maximum call stack size exceeded"); }
@@ -905,7 +921,7 @@ impl<'a> VM<'a> {
             }
             V::Nat(nat) => { let args: Vec<V> = self.st.drain(base..).collect(); self.native(nat, this, &args, nt) }
             V::O(ref o) => {
-                let k = match &o.borrow().kind { Kind::Fn(n) => Some(Ok(*n)), Kind::Bound(b) => Some(Err(b.clone())), _ => None };
+                let k = match &o.borrow().kind { Kind::Fn(n) => Some(Ok(*n)), Kind::Bound(b) => Some(Err(b.clone())), Kind::NatD(n, d) => { self.cur_data = Some(d.clone()); Some(Ok(*n)) } _ => None };
                 match k {
                     Some(Ok(nat)) => { let args: Vec<V> = self.st.drain(base..).collect(); self.native(nat, this, &args, nt) }
                     Some(Err(b)) => {
@@ -928,7 +944,7 @@ impl<'a> VM<'a> {
     }
 
     fn run(&mut self, fid: u32, slots: *mut V, env: Option<&Rc<Frame>>, this: &V, me: Option<&Rc<Frame>>) -> V {
-        let code = self.code; let ins = self.ins; let f = &self.fns[fid as usize];
+        let f: &FnRt = unsafe { &*self.fns.as_ptr().add(fid as usize) }; let code: &Code = unsafe { &*(&*self.segs[f.seg as usize] as *const Code) }; let ins = &code.ins[..];
         let mut c = Cur { pos: f.start, sp: 0, st: [0; 64] };
         let mut handlers: Vec<(u32, usize)> = Vec::new();
         if self.st.len() + 65536 > self.st.capacity() { panic!("переполнение стека вызовов"); }
@@ -946,7 +962,7 @@ impl<'a> VM<'a> {
         macro_rules! jump { ($l:expr) => {{ c.pos = unsafe { *f.labels.get_unchecked($l as usize) }; c.sp = 0; }} }
         macro_rules! bin { ($op:expr, $x:expr, $y:expr) => {{ let (op, x, y): (u32, &V, &V) = ($op, $x, $y);
             if let (V::F(_), V::F(_)) = (x, y) { binop(op, x, y) }
-            else if op != 39 && op != 40 && !matches!(x, V::O(_) | V::C(_) | V::A(_)) && !matches!(y, V::O(_) | V::C(_) | V::A(_)) { binop_slow(op, x, y) }
+            else if op != 39 && op != 40 && !matches!(x, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) && !matches!(y, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) { binop_slow(op, x, y) }
             else { sync!(); let r = self.bin_slow(op, x, y); check!(); r } }} }
         loop {
             let t = code.next(&mut c);
@@ -980,7 +996,7 @@ impl<'a> VM<'a> {
                     push!(match a {
                         35 => V::B(!truthy(&x)), 1 => V::F(-to_n(&x)), 0 => V::F(to_n(&x)), 37 => V::F(!i32_(&x) as f64), 38 => V::U,
                         36 => V::S(match &x { V::U => "undefined", V::B(_) => "boolean", V::F(_) => "number", V::S(_) => "string", V::Sym(_) => "symbol", V::C(_) | V::Nat(_) => "function",
-                            V::O(o) if matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_)) => "function", _ => "object" }.into()),
+                            V::O(o) if matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)) => "function", _ => "object" }.into()),
                         _ => panic!("унарный {} не поддержан", OPS[a as usize]),
                     })
                 }
@@ -1057,6 +1073,8 @@ impl<'a> VM<'a> {
                 Op::InitAcc => { let fv = pop!(); let o = last!().clone(); self.init_acc(&o, a, b, fv) }
                 Op::InitAccE => { let fv = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); self.init_acc(&o, kid, a, fv) }
                 Op::This => push!(this.clone()),
+                Op::GGet => { sync!(); let v = self.gget(a, b != 0); check!(); push!(v) }
+                Op::GSet => { let v = if b != 0 { last!().clone() } else { pop!() }; sync!(); self.gset(a, v); check!() }
                 Op::Unsup => { let m = format!("не поддержано: {}", self.keys[a as usize]); sync!(); self.throw_err(3, &m); check!() }
                 Op::OptJ => { if matches!(last!(), V::U | V::N) { *last!() = V::U; jump!(a) } }
                 Op::DefJ => { if !matches!(last!(), V::U) { jump!(a) } else { drop_v(pop!()) } }
@@ -1123,7 +1141,7 @@ impl Txt {
     }
     fn whole(&self) -> V { self.sub(0, self.len()) }
 }
-impl<'a> VM<'a> {
+impl VM {
     fn compiled<'r>(&mut self, r: &'r ReObj) -> Option<&'r jsre::Regex> {
         match r.comp.get_or_init(|| jsre::Regex::new(&r.pat, &r.flags)) {
             Ok(x) => Some(x),
@@ -1308,105 +1326,163 @@ fn varint(x: u32) -> usize { match x { 0..=127 => 1, 128..=16383 => 2, 16384..=2
 
 fn main() { std::thread::Builder::new().stack_size(1 << 30).spawn(run).unwrap().join().unwrap(); }
 
-fn run() {
-    let args: Vec<String> = std::env::args().collect();
-    let prog = &args[1];
-    let plain = args.iter().any(|a| a == "--plain");
-    let with = args.iter().position(|a| a == "--with").map(|i| args[i + 1].clone());
-    let reps: usize = args.iter().position(|a| a == "--reps").map_or(1, |i| args[i + 1].parse().unwrap());
+#[derive(Default)]
+struct Stat { prog_ins: usize, all_ins: usize, kinds: usize, rules: usize, depth: usize, plain_bytes: usize, comp_bytes: usize, ins_bytes: usize }
 
-    let mut cp = Comp::default();
-    let v = parse_tree(&std::fs::read_to_string(prog).unwrap()).expect("программа не разобралась");
-    let pfid = cp.func(&v, true);
-    assert!(cp.bad.is_empty() && cp.unsup.is_empty(), "в программе есть неподдержанное: {:?} {:?}", cp.bad, cp.unsup);
-    let top_names: Vec<(String, u32)> = cp.last_top.iter().map(|&(k, x)| (cp.strs[k as usize].clone(), x)).collect();
-    let nprog_fns = cp.fns.len();
-    let (mut src_bytes, mut yt_nodes, mut yt_files) = (0usize, 0usize, 0usize);
-    if let Some(dir) = &with {
-        let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().filter_map(|e| e.ok()).map(|e| e.path())
-            .filter(|p| p.extension().map_or(false, |x| x == "js")).collect();
-        files.sort();
-        for f in files {
-            let src = std::fs::read_to_string(&f).unwrap();
-            if let Some(v) = parse_tree(&src) { src_bytes += src.len(); yt_nodes += count_nodes(&v); yt_files += 1; cp.func(&v, true); }
-        }
-    }
-
-    if let Some(i) = args.iter().position(|a| a == "--regex-dump") { std::fs::write(&args[i + 1], cp.regexes.join("\n")).unwrap(); }
-    // раскладка: все функции подряд; метки начала функций и переходов
-    let nofuse = args.iter().any(|x| x == "--nofuse");
-    if !nofuse { for f in cp.fns.iter_mut() { fuse(f); fuse(f); fuse(f); } }
-    if args.iter().any(|x| x == "--dump") { for (i, f) in cp.fns.iter().enumerate() { eprintln!("fn {}: {:?}", i, f.code.iter().map(|x| format!("{:?} {}", x.op, x.a)).collect::<Vec<_>>()); } }
+// перевести разобранный скрипт в команды, сжать отдельным куском и подключить к исполнителю
+fn load_script(vm: &mut VM, cp: &mut Comp, tree: &Value, plain: bool, nofuse: bool, st: &mut Stat) -> (u32, Vec<(String, u32)>) {
+    for i in cp.strs.len()..vm.keys.len() { let s = vm.keys[i].to_string(); cp.str_id.insert(s.clone(), i as u32); cp.strs.push(s); }
+    let f0 = cp.fns.len();
+    let pfid = cp.func(tree, true);
+    let top: Vec<(String, u32)> = cp.last_top.iter().map(|&(k, x)| (cp.strs[k as usize].clone(), x)).collect();
+    for i in vm.keys.len()..cp.strs.len() { let k = vm.key(cp.strs[i].as_str().into()); debug_assert_eq!(k as usize, i); }
+    for k in &cp.consts[vm.consts.len()..] { vm.consts.push(match k { K::F(f) => V::F(*f), K::S(s) => V::S(s.as_str().into()) }); }
+    vm.re_lit.resize(vm.consts.len(), None);
+    vm.gcache.resize(vm.keys.len(), u32::MAX);
+    if !nofuse { for f in cp.fns[f0..].iter_mut() { fuse(f); fuse(f); fuse(f); } }
     let mut tid: FxHashMap<Ins, u32> = FxHashMap::default(); let mut ins: Vec<Ins> = Vec::new();
     let (mut seq, mut mark) = (Vec::new(), Vec::new());
     let mut starts = Vec::new();
-    for f in &cp.fns {
+    for f in &cp.fns[f0..] {
         let s0 = seq.len(); starts.push(s0);
         for (i, x) in f.code.iter().enumerate() {
             let t = *tid.entry(*x).or_insert_with(|| { ins.push(*x); (ins.len() - 1) as u32 });
             seq.push(t); mark.push(if i == 0 || f.labels.contains(&(i as u32)) { (s0 + i) as u32 } else { u32::MAX });
         }
     }
-    let n_ins = seq.len(); let n_prog_ins: usize = cp.fns[..nprog_fns].iter().map(|f| f.code.len()).sum();
-    let plain_bytes: usize = seq.iter().map(|&t| varint(t)).sum();
+    let n_ins = seq.len();
+    st.all_ins += n_ins; if f0 == 0 { st.prog_ins = n_ins; }
+    st.plain_bytes += seq.iter().map(|&t| varint(t)).sum::<usize>();
     let nterm = ins.len() as u32;
     let rules = if plain { Vec::new() } else { repair(&mut seq, &mut mark, nterm) };
-    // где каждая отмеченная позиция оказалась в сжатом потоке
     let mut pos_of: FxHashMap<u32, u32> = FxHashMap::default();
     for (p, &m) in mark.iter().enumerate() { if m != u32::MAX { pos_of.insert(m, p as u32); } }
-    let fns: Vec<FnRt> = cp.fns.iter().zip(&starts).map(|(f, &s0)| FnRt {
-        start: pos_of[&(s0 as u32)], nslots: f.nslots, nparams: f.nparams, leaf: !f.code.iter().any(|x| x.op == Op::Closure), args_slot: f.args_slot, sloppy: f.sloppy,
-        labels: f.labels.iter().map(|&l| pos_of[&((s0 + l as usize) as u32)]).collect(),
-    }).collect();
-    let comp_bytes: usize = seq.iter().map(|&t| varint(t)).sum::<usize>() + rules.iter().map(|&(a, b)| varint(a) + varint(b)).sum::<usize>();
-    let code = Code { seq, rules, base: nterm };
-    let mut depth = 0usize;
-    { let mut d = vec![0usize; code.rules.len()]; for (i, &(a, b)) in code.rules.iter().enumerate() {
+    let seg = vm.segs.len() as u32;
+    for (f, &s0) in cp.fns[f0..].iter().zip(&starts) {
+        vm.fns.push(FnRt { seg, start: pos_of[&(s0 as u32)], nslots: f.nslots, nparams: f.nparams, leaf: !f.code.iter().any(|x| x.op == Op::Closure), args_slot: f.args_slot, sloppy: f.sloppy,
+            labels: f.labels.iter().map(|&l| pos_of[&((s0 + l as usize) as u32)]).collect() });
+        // команды уже лежат в сжатом куске; исходный список больше не нужен
+    }
+    for f in cp.fns[f0..].iter_mut() { f.code = Vec::new(); f.labels = Vec::new(); }
+    st.comp_bytes += seq.iter().map(|&t| varint(t)).sum::<usize>() + rules.iter().map(|&(a, b)| varint(a) + varint(b)).sum::<usize>();
+    st.ins_bytes += ins.iter().map(|i| 1 + varint(i.a) + if i.b != 0 { varint(i.b) } else { 0 }).sum::<usize>();
+    st.kinds += ins.len(); st.rules += rules.len();
+    let code = Code { seq, rules, base: nterm, ins };
+    let mut d = vec![0usize; code.rules.len()];
+    for (i, &(a, b)) in code.rules.iter().enumerate() {
         let g = |s: u32, d: &Vec<usize>| if s < code.base { 0 } else { d[(s - code.base) as usize] };
-        d[i] = 1 + g(a, &d).max(g(b, &d)); depth = depth.max(d[i]); } }
-    assert!(depth < 60, "правила слишком глубокие для курсора");
+        d[i] = 1 + g(a, &d).max(g(b, &d)); st.depth = st.depth.max(d[i]);
+    }
+    assert!(st.depth < 60, "правила слишком глубокие для курсора");
+    vm.segs.push(Box::new(code));
+    (pfid, top)
+}
 
-    let consts: Vec<V> = cp.consts.iter().map(|k| match k { K::F(f) => V::F(*f), K::S(s) => V::S(s.as_str().into()) }).collect();
-    let keys: Vec<Rc<str>> = cp.strs.iter().map(|s| Rc::from(s.as_str())).collect();
-    let key_id: FxHashMap<Rc<str>, u32> = keys.iter().enumerate().map(|(i, k)| (k.clone(), i as u32)).collect();
-    let re_lit = vec![None; consts.len()];
+// выполнить верхний уровень скрипта: его var и function становятся свойствами window, видимыми другим скриптам
+fn exec_script(vm: &mut VM, pfid: u32, top: &[(String, u32)]) -> Option<String> {
+    let nslots = vm.fns[pfid as usize].nslots as usize;
+    let sid = vm.scripts.len() as u32;
+    let frame = Rc::new(Frame { s: UnsafeCell::new(vec![V::U; nslots]), up: None, this: vm.global.clone() });
+    vm.scripts.push(frame.clone());
+    let g = vm.global.clone();
+    for (name, slot) in top {
+        if name.starts_with(' ') { continue; }
+        let k = vm.ks(name);
+        let old = if let V::O(o) = &g { o.borrow().props.iter().find(|(x, _)| *x == k).map(|(_, v)| v.clone()) } else { None };
+        let cur = match old { Some(V::Acc(a)) => match a.0 { V::Nat(Nat::GSlot(s2, i2)) => vm.slot_get(s2, i2), _ => V::U }, Some(v) => v, None => V::U };
+        unsafe { (&mut *frame.s.get())[*slot as usize] = cur; }
+        let acc = V::Acc(Rc::new((V::Nat(Nat::GSlot(sid, *slot)), V::Nat(Nat::GSlotSet(sid, *slot)))));
+        if let V::O(o) = &g { let mut ob = o.borrow_mut(); match ob.props.iter_mut().find(|(x, _)| *x == k) { Some(e) => e.1 = acc, None => ob.props.push((k, acc)) } }
+    }
+    let sl = unsafe { (*frame.s.get()).as_mut_ptr() };
+    vm.run(pfid, sl, None, &g, Some(&frame));
+    vm.exc.take().map(|e| { let m = vm.to_str(&e); m.to_string() })
+}
+
+fn new_vm() -> VM {
     let objp = new_o(&V::N, Kind::Plain);
     let mk = |k: Kind| new_o(&objp, k);
     let errs0 = mk(Kind::Plain);
     let pr = Protos { object: objp.clone(), function: mk(Kind::Fn(Nat::Noop)), array: mk(Kind::Plain), string: mk(Kind::Prim(V::S("".into()))), number: mk(Kind::Prim(V::F(0.0))),
-        boolean: mk(Kind::Prim(V::B(false))), regexp: mk(Kind::Plain), symbol: mk(Kind::Plain), map: mk(Kind::Plain), set: mk(Kind::Plain), iter: mk(Kind::Plain), date: mk(Kind::Plain),
+        boolean: mk(Kind::Prim(V::B(false))), regexp: mk(Kind::Plain), symbol: mk(Kind::Plain), map: mk(Kind::Plain), set: mk(Kind::Plain), iter: mk(Kind::Plain), date: mk(Kind::Plain), promise: mk(Kind::Plain),
         errs: { let mut v = vec![errs0.clone()]; for _ in 1..7 { v.push(new_o(&errs0, Kind::Plain)); } v } };
     let global = mk(Kind::Plain);
-    let mut vm = VM { code: &code, ins: &ins, fns: &fns, consts, keys, key_id, k_length: 0, st: Vec::with_capacity(1 << 21), out: String::new(), steps: 0, exc: None, pool: Vec::new(), re_lit,
-        pr, kk: KK::default(), global, arr_props: FxHashMap::default(), arr_props_gc: 1024, n_setters: 0, new_target: false, rng: 0x2545F4914F6CDD1D, sym_n: 0 };
+    let mut vm = VM { segs: Vec::new(), fns: Vec::new(), consts: Vec::new(), gcache: Vec::new(), scripts: Vec::new(), keys: Vec::new(), key_id: FxHashMap::default(), k_length: 0,
+        st: Vec::with_capacity(1 << 21), out: String::new(), steps: 0, exc: None, pool: Vec::new(), re_lit: Vec::new(),
+        pr, kk: KK::default(), global, arr_props: FxHashMap::default(), arr_props_gc: 1024, n_setters: 0, new_target: false, rng: 0x2545F4914F6CDD1D, sym_n: 0, lp: Loop::default(), cur_data: None };
     let _ = vm.steps;
     vm.k_length = vm.ks("length");
     vm.kk = KK { message: vm.ks("message"), name: vm.ks("name"), prototype: vm.ks("prototype"), constructor: vm.ks("constructor"), tostring: vm.ks("toString"), valueof: vm.ks("valueOf"),
         iter: vm.ks("\u{1}Symbol.iterator"), next: vm.ks("next"), value: vm.ks("value"), done: vm.ks("done"), get: vm.ks("get"), set: vm.ks("set"), enumerable: vm.ks("enumerable"),
         configurable: vm.ks("configurable"), writable: vm.ks("writable"), tojson: vm.ks("toJSON"), tostringtag: vm.ks("\u{1}Symbol.toStringTag"), proto: vm.ks("__proto__") };
-    let globals = vm.setup();
-    let nslots = fns[pfid as usize].nslots as usize;
+    vm.setup();
+    vm
+}
+
+fn js_files(dir: &str) -> Vec<std::path::PathBuf> {
+    let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().map_or(false, |x| x == "js")).collect();
+    files.sort(); files
+}
+
+fn run() {
+    let args: Vec<String> = std::env::args().collect();
+    let flag = |f: &str| args.iter().any(|a| a == f);
+    let opt = |f: &str| args.iter().position(|a| a == f).map(|i| args[i + 1].clone());
+    let plain = flag("--plain"); let nofuse = flag("--nofuse");
+    let reps: usize = opt("--reps").map_or(1, |x| x.parse().unwrap());
+    let mut vm = new_vm();
+    let mut cp = Comp::default();
+    let mut st = Stat::default();
+
+    // режим страницы: скрипты по порядку, каждый переводится, когда до него дошла очередь, и сразу выполняется
+    if let Some(dir) = opt("--page") {
+        let t0 = Instant::now(); let (mut ok, mut fail, mut bytes) = (0, 0, 0usize);
+        for f in js_files(&dir) {
+            let src = std::fs::read_to_string(&f).unwrap(); bytes += src.len();
+            let name = f.file_name().unwrap().to_string_lossy().to_string();
+            let Some(tree) = parse_tree(&src) else { eprintln!("{} :: не разобрался", name); fail += 1; continue };
+            let tc = Instant::now();
+            let (pfid, top) = load_script(&mut vm, &mut cp, &tree, plain, nofuse, &mut st);
+            let tl = tc.elapsed().as_secs_f64() * 1000.0; let tr = Instant::now();
+            let r = exec_script(&mut vm, pfid, &top);
+            let te = tr.elapsed().as_secs_f64() * 1000.0;
+            match r { None => { ok += 1; eprintln!("{} {} :: перевод {:.0} мс, выполнение {:.0} мс", name, src.len(), tl, te) }
+                Some(m) => { fail += 1; eprintln!("{} {} :: перевод {:.0} мс, выполнение {:.0} мс, исключение: {}", name, src.len(), tl, te, m) } }
+        }
+        let n = vm.event_loop();
+        print!("{}", vm.out);
+        eprintln!("страница: скриптов без ошибок {}, с ошибкой {}, исходник {} байт, всего {:.0} мс; задач из очереди {}", ok, fail, bytes, t0.elapsed().as_secs_f64() * 1000.0, n);
+        eprintln!("размер: поток+правила {:.2} МБ, таблица команд {:.2} МБ", st.comp_bytes as f64 / 1e6, st.ins_bytes as f64 / 1e6);
+        return;
+    }
+
+    let prog = &args[1];
+    let v = parse_tree(&std::fs::read_to_string(prog).unwrap()).expect("программа не разобралась");
+    let (pfid, top) = load_script(&mut vm, &mut cp, &v, plain, nofuse, &mut st);
+    assert!(cp.bad.is_empty() && cp.unsup.is_empty(), "в программе есть неподдержанное: {:?} {:?}", cp.bad, cp.unsup);
+    let (mut src_bytes, mut yt_nodes, mut yt_files) = (0usize, 0usize, 0usize);
+    if let Some(dir) = opt("--with") {
+        for f in js_files(&dir) {
+            let src = std::fs::read_to_string(&f).unwrap();
+            if let Some(v) = parse_tree(&src) { src_bytes += src.len(); yt_nodes += count_nodes(&v); yt_files += 1; load_script(&mut vm, &mut cp, &v, plain, nofuse, &mut st); }
+        }
+    }
+    if let Some(p) = opt("--regex-dump") { std::fs::write(p, cp.regexes.join("\n")).unwrap(); }
     let mut best = f64::MAX;
     for _ in 0..reps {
         vm.out.clear();
-        let mut s = vec![V::U; nslots];
-        for (name, slot) in &top_names {
-            s[*slot as usize] = match globals.iter().find(|g| g.0 == *name) { Some(g) => g.1.clone(), None => { if std::env::var("JSVM_MISSING").is_ok() { eprintln!("нет глобального: {}", name); } V::U } };
-        }
-        let frame = Rc::new(Frame { s: UnsafeCell::new(s), up: None, this: vm.global.clone() });
         let t0 = Instant::now();
-        let sl = unsafe { (*frame.s.get()).as_mut_ptr() }; let g = vm.global.clone(); vm.run(pfid, sl, None, &g, Some(&frame));
-        if let Some(e) = vm.exc.take() { let m = vm.to_str(&e); print!("{}", vm.out); eprintln!("необработанное исключение: {}", m); std::process::exit(1); }
+        if let Some(m) = exec_script(&mut vm, pfid, &top) { print!("{}", vm.out); eprintln!("необработанное исключение: {}", m); std::process::exit(1); }
+        vm.event_loop();
         best = best.min(t0.elapsed().as_secs_f64() * 1000.0);
     }
     print!("{}", vm.out);
     eprintln!("ms {:.1}  ({}; команд программы {}, всего команд {}, видов команд {}, правил {}, глубина {}, байт без сжатия {}, сжато {})",
-        best, if plain { "без сжатия" } else { "из сжатого" }, n_prog_ins, n_ins, ins.len(), code.rules.len(), depth, plain_bytes, comp_bytes);
-    let ins_bytes: usize = ins.iter().map(|i| 1 + varint(i.a) + if i.b != 0 { varint(i.b) } else { 0 }).sum();
+        best, if plain { "без сжатия" } else { "из сжатого" }, st.prog_ins, st.all_ins, st.kinds, st.rules, st.depth, st.plain_bytes, st.comp_bytes);
     let str_bytes: usize = cp.strs.iter().map(|s| s.len() + 1).sum::<usize>() + cp.consts.iter().map(|k| match k { K::F(_) => 8, K::S(s) => s.len() + 1 }).sum::<usize>();
     eprintln!("размер: поток+правила {:.2} МБ, таблица команд {:.2} МБ, строки и числа {:.2} МБ, итого {:.2} МБ",
-        comp_bytes as f64 / 1e6, ins_bytes as f64 / 1e6, str_bytes as f64 / 1e6, (comp_bytes + ins_bytes + str_bytes) as f64 / 1e6);
-    if with.is_some() {
+        st.comp_bytes as f64 / 1e6, st.ins_bytes as f64 / 1e6, str_bytes as f64 / 1e6, (st.comp_bytes + st.ins_bytes + str_bytes) as f64 / 1e6);
+    if yt_files > 0 {
         let bad: usize = cp.bad_nodes;
         let mut b: Vec<_> = cp.bad.iter().collect(); b.sort_by(|x, y| y.1.cmp(x.1));
         eprintln!("YouTube: файлов {}, исходник {} байт, узлов {}, не переведено узлов {} ({:.1}%), чаще всего: {:?}",
@@ -1415,4 +1491,3 @@ fn run() {
         eprintln!("переведено, но исполнитель ещё не умеет: {} мест: {:?}", cp.unsup_nodes, &u[..u.len().min(15)]);
     }
 }
-

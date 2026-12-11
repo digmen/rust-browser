@@ -17,7 +17,9 @@ enum Nat {
     ObjectCtor, ArrayCtor, StringCtor, NumberCtor, BooleanCtor, FunctionCtor, RegExpCtor, ErrCtor(u8), SymbolCtor, MapCtor(bool), DateCtor,
     SymFor, SymToString, SymDesc, ErrToString,
     MGet, MSet, MHas, MDelete, MClear, MForEach, MKeys, MValues, MEntries, MSize, SAdd,
-    ItNext, RetThis, JParse, JStringify, DateNow, DGetTime, DToISO, EncURI(bool), DecURI,
+    ItNext, RetThis, JParse, JStringify, DateNow, DGetTime, DToISO, EncURI(bool), DecURI, LogErr, Escape, Unescape,
+    GSlot(u32, u32), GSlotSet(u32, u32),
+    PromiseCtor, PThen, PCatch, PFinally, PResolveS, PRejectS, PAll(u8), PWithResolvers, PFn(u8), QueueMicro, SetTimer(u8), ClearTimer, PerfNow, IdleLeft,
 }
 
 // ключ словаря Map/Set: равенство SameValueZero
@@ -55,7 +57,7 @@ impl MapData {
 
 const FROZEN: u32 = u32::MAX; const NOEXT: u32 = u32::MAX - 1;
 fn new_o(proto: &V, kind: Kind) -> V { V::O(Rc::new(RefCell::new(Obj { props: Vec::new(), proto: proto.clone(), kind, hidden: Vec::new() }))) }
-fn callable(v: &V) -> bool { match v { V::C(_) | V::Nat(_) => true, V::O(o) => matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_)), _ => false } }
+fn callable(v: &V) -> bool { match v { V::C(_) | V::Nat(_) => true, V::O(o) => matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)), _ => false } }
 fn is_index(s: &str) -> bool { !s.is_empty() && s.len() < 11 && s.bytes().all(|b| b.is_ascii_digit()) && (s == "0" || !s.starts_with('0')) && s.parse::<u64>().map_or(false, |x| x < u32::MAX as u64) }
 fn str_to_num(s: &str) -> f64 {
     let t = s.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
@@ -161,7 +163,7 @@ fn str_native(n: Nat, s: &[u16], st: &str, args: &[V]) -> V {
     }
 }
 
-impl<'a> VM<'a> {
+impl VM {
     fn ks(&mut self, s: &str) -> u32 {
         if let Some(&i) = self.key_id.get(s) { return i; }
         self.key(s.into())
@@ -198,6 +200,8 @@ impl<'a> VM<'a> {
                 self.throw_err(1, "Cannot convert object to primitive value")
             }
             V::C(_) => V::S("function () { [native code] }".into()),
+            V::A(_) => V::S(self.to_str(v)),
+            V::Re(_) => V::S(to_s(v)),
             _ => v.clone(),
         }
     }
@@ -219,13 +223,16 @@ impl<'a> VM<'a> {
     fn bin_slow(&mut self, op: u32, a: &V, b: &V) -> V {
         if op == 39 { return self.op_in(a, b); }
         if op == 40 { return self.op_instanceof(a, b); }
-        let obj = |v: &V| matches!(v, V::O(_) | V::C(_));
+        let obj = |v: &V| matches!(v, V::O(_) | V::C(_) | V::A(_) | V::Re(_));
         let nul = |v: &V| matches!(v, V::U | V::N);
         let conv = match op { 9 | 10 => obj(a) != obj(b) && !nul(a) && !nul(b), 11 | 12 => false, _ => obj(a) || obj(b) };
         if conv {
             let (a, b) = (a.clone(), b.clone());
-            let pa = self.to_prim(&a, false); if self.exc.is_some() { return V::U; }
-            let pb = self.to_prim(&b, false); if self.exc.is_some() { return V::U; }
+            // подсказка «default»: у Date она строковая
+            let dh = |v: &V| matches!(op, 0 | 9 | 10) && matches!(v, V::O(o) if matches!(o.borrow().kind, Kind::Date(_)));
+            let (ha, hb) = (dh(&a), dh(&b));
+            let pa = self.to_prim(&a, ha); if self.exc.is_some() { return V::U; }
+            let pb = self.to_prim(&b, hb); if self.exc.is_some() { return V::U; }
             return binop_slow(op, &pa, &pb);
         }
         if op == 0 && (matches!(a, V::A(_)) || matches!(b, V::A(_))) {
@@ -505,7 +512,7 @@ impl<'a> VM<'a> {
         match v {
             V::U => "Undefined", V::N => "Null", V::A(_) => "Array", V::S(_) => "String", V::F(_) => "Number", V::B(_) => "Boolean",
             V::C(_) | V::Nat(_) => "Function", V::Re(_) => "RegExp", V::Sym(_) => "Symbol",
-            V::O(o) => match &o.borrow().kind { Kind::Fn(_) | Kind::Bound(_) => "Function", Kind::Err => "Error", Kind::Date(_) => "Date", Kind::Map(_) => "Map", Kind::Set(_) => "Set", Kind::Iter(..) => "Array Iterator", _ => "Object" },
+            V::O(o) => match &o.borrow().kind { Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..) => "Function", Kind::Promise(_) => "Promise", Kind::Err => "Error", Kind::Date(_) => "Date", Kind::Map(_) => "Map", Kind::Set(_) => "Set", Kind::Iter(..) => "Array Iterator", _ => "Object" },
             _ => "Object",
         }
     }
@@ -629,7 +636,7 @@ impl<'a> VM<'a> {
             V::F(f) => if f.is_finite() { out.push_str(&num_str(*f)) } else { out.push_str("null") },
             V::S(s) => json_quote(s, out),
             V::U | V::C(_) | V::Nat(_) | V::Sym(_) | V::Acc(_) => return false,
-            V::O(o) if matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_)) => return false,
+            V::O(o) if matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)) => return false,
             V::A(a) => {
                 let items = a.borrow().clone();
                 if items.is_empty() { out.push_str("[]"); return true; }
@@ -661,6 +668,9 @@ impl<'a> VM<'a> {
         use Nat::*;
         let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
         if matches!(n, ReTest | ReExec | Match | MatchAll | Replace | ReplaceAll | Split | Search | RegExpCtor) { return self.re_native(n, this, args); }
+        if matches!(n, PromiseCtor | PThen | PCatch | PFinally | PResolveS | PRejectS | PAll(_) | PWithResolvers | PFn(_) | QueueMicro | SetTimer(_) | ClearTimer | PerfNow | IdleLeft) { return self.async_native(n, this, args, nt); }
+        if let GSlot(s, i) = n { return self.slot_get(s, i); }
+        if let GSlotSet(s, i) = n { unsafe { (&mut *self.scripts[s as usize].s.get())[i as usize] = a(0); } return V::U; }
         if let V::A(_) = this { if let Some(v) = self.arr_native(n, &this, args) { return v; } }
         if let V::O(o) = &this {
             let plain = !matches!(o.borrow().kind, Kind::Prim(_) | Kind::Map(_) | Kind::Set(_));
@@ -679,6 +689,7 @@ impl<'a> VM<'a> {
                 str_native(n, &s, &st, args)
             }
             StrIter => { let s = self.to_str(&this); let xs = s.chars().map(|c| V::S(c.to_string().into())).collect(); self.mk_iter(xs) }
+            LogErr => { let mut s = String::new(); for (i, x) in args.iter().enumerate() { if i > 0 { s.push(' ') } let t = self.to_str(x); s.push_str(&t); } eprintln!("{}", s); V::U }
             Log => { let mut s = String::new(); for (i, x) in args.iter().enumerate() { if i > 0 { s.push(' ') } let t = self.to_str(x); s.push_str(&t); } self.out.push_str(&s); self.out.push('\n'); V::U }
             M1(c) => {
                 let x = args.first().map_or(f64::NAN, |v| self.num(v));
@@ -942,6 +953,27 @@ impl<'a> VM<'a> {
                 }
                 match String::from_utf8(out) { Ok(s) => V::S(s.into()), Err(_) => self.throw_err(5, "URI malformed") }
             }
+            Escape => {
+                let s = self.to_str(&a(0)); let mut out = String::new();
+                for u in s.encode_utf16() {
+                    let c = u as u32;
+                    if c < 128 && ((c as u8).is_ascii_alphanumeric() || "@*_+-./".contains(c as u8 as char)) { out.push(c as u8 as char) }
+                    else if c < 256 { out.push_str(&format!("%{:02X}", c)) } else { out.push_str(&format!("%u{:04X}", c)) }
+                }
+                V::S(out.into())
+            }
+            Unescape => {
+                let s = self.to_str(&a(0)); let u: Vec<u16> = s.encode_utf16().collect(); let mut out: Vec<u16> = Vec::with_capacity(u.len()); let mut i = 0;
+                let hex = |sl: &[u16]| -> Option<u16> { let t = String::from_utf16(sl).ok()?; if t.len() != sl.len() { return None; } u16::from_str_radix(&t, 16).ok() };
+                while i < u.len() {
+                    if u[i] == b'%' as u16 {
+                        if i + 6 <= u.len() && u[i + 1] == b'u' as u16 { if let Some(x) = hex(&u[i + 2..i + 6]) { out.push(x); i += 6; continue; } }
+                        if i + 3 <= u.len() { if let Some(x) = hex(&u[i + 1..i + 3]) { out.push(x); i += 3; continue; } }
+                    }
+                    out.push(u[i]); i += 1;
+                }
+                mkstr(&out)
+            }
             _ => self.throw_err(1, &format!("{:?} called on incompatible receiver", n)),
         }
     }
@@ -1017,14 +1049,22 @@ impl<'a> VM<'a> {
         for (k, v) in [("PI", std::f64::consts::PI), ("E", std::f64::consts::E), ("LN2", std::f64::consts::LN_2), ("LN10", std::f64::consts::LN_10), ("LOG2E", std::f64::consts::LOG2_E),
             ("LOG10E", std::f64::consts::LOG10_E), ("SQRT2", std::f64::consts::SQRT_2), ("SQRT1_2", std::f64::consts::FRAC_1_SQRT_2)] { val(self, &math, k, V::F(v)); }
         let json = new_o(&pr.object, Kind::Plain); meths(self, &json, &[("parse", JParse), ("stringify", JStringify)]);
-        let console = new_o(&pr.object, Kind::Plain); meths(self, &console, &[("log", Log), ("info", Log), ("warn", Log), ("error", Log), ("debug", Log)]);
+        let promise = ctor(self, PromiseCtor, &pr.promise);
+        meths(self, &pr.promise, &[("then", PThen), ("catch", PCatch), ("finally", PFinally)]);
+        meths(self, &promise, &[("resolve", PResolveS), ("reject", PRejectS), ("all", PAll(0)), ("allSettled", PAll(1)), ("race", PAll(2)), ("any", PAll(3)), ("withResolvers", PWithResolvers)]);
+        let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&pr.promise, tt, V::S("Promise".into()), true);
+        let perf = new_o(&pr.object, Kind::Plain); meths(self, &perf, &[("now", PerfNow)]);
+        let console = new_o(&pr.object, Kind::Plain); meths(self, &console, &[("log", Log), ("info", Log), ("warn", LogErr), ("error", LogErr), ("debug", Log)]);
         let mut g: Vec<(String, V)> = vec![
             ("Object".into(), object), ("Array".into(), array), ("String".into(), string), ("Number".into(), number), ("Boolean".into(), boolean), ("Function".into(), function),
             ("RegExp".into(), regexp), ("Symbol".into(), symbol), ("Map".into(), map), ("Set".into(), set), ("WeakMap".into(), wmap), ("WeakSet".into(), wset), ("Date".into(), date),
-            ("Math".into(), math), ("JSON".into(), json), ("console".into(), console),
+            ("Math".into(), math), ("JSON".into(), json), ("console".into(), console), ("Promise".into(), promise), ("performance".into(), perf),
+            ("queueMicrotask".into(), V::Nat(QueueMicro)), ("setTimeout".into(), V::Nat(SetTimer(0))), ("setInterval".into(), V::Nat(SetTimer(1))),
+            ("requestAnimationFrame".into(), V::Nat(SetTimer(2))), ("requestIdleCallback".into(), V::Nat(SetTimer(3))),
+            ("clearTimeout".into(), V::Nat(ClearTimer)), ("clearInterval".into(), V::Nat(ClearTimer)), ("cancelAnimationFrame".into(), V::Nat(ClearTimer)), ("cancelIdleCallback".into(), V::Nat(ClearTimer)),
             ("parseInt".into(), V::Nat(ParseInt)), ("parseFloat".into(), V::Nat(ParseFloat)), ("isNaN".into(), V::Nat(GIsNaN)), ("isFinite".into(), V::Nat(GIsFinite)),
             ("NaN".into(), V::F(f64::NAN)), ("Infinity".into(), V::F(f64::INFINITY)),
-            ("encodeURIComponent".into(), V::Nat(EncURI(true))), ("encodeURI".into(), V::Nat(EncURI(false))), ("decodeURIComponent".into(), V::Nat(DecURI)), ("decodeURI".into(), V::Nat(DecURI)),
+            ("encodeURIComponent".into(), V::Nat(EncURI(true))), ("encodeURI".into(), V::Nat(EncURI(false))), ("decodeURIComponent".into(), V::Nat(DecURI)), ("decodeURI".into(), V::Nat(DecURI)), ("escape".into(), V::Nat(Escape)), ("unescape".into(), V::Nat(Unescape)),
         ];
         g.extend(errs);
         let glob = self.global.clone();
