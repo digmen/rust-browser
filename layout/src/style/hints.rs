@@ -1,0 +1,64 @@
+//! Атрибуты html, которые действуют как стили (border, cellpadding, bgcolor, width…): ниже любых правил css.
+
+use crate::html::Node;
+
+pub(super) fn presentation_hints(nd: &Node, dom: &[Node], e: usize) -> Vec<crate::css::Decl> {
+    let mut v = vec![];
+    let mut add = |n: &str, x: String| v.push(crate::css::Decl { name: n.into(), value: x, imp: false });
+    let px = |a: &str| -> String {
+        if a.ends_with('%') || a.ends_with("px") {
+            a.to_string()
+        } else {
+            format!("{}px", a.trim())
+        }
+    };
+    let tag = nd.tag.as_str();
+    if let Some(c) = nd.attr("bgcolor") {
+        add("background-color", c.to_string());
+    }
+    if tag == "font" {
+        if let Some(c) = nd.attr("color") {
+            add("color", c.to_string());
+        }
+    }
+    if matches!(tag, "table" | "td" | "th" | "tr") {
+        if let Some(w) = nd.attr("width").filter(|w| !w.is_empty()) {
+            add("width", px(w));
+        }
+        if let Some(a) = nd.attr("align") {
+            if tag != "table" {
+                add("text-align", a.to_string());
+            } else if a == "center" {
+                add("margin-left", "auto".into());
+                add("margin-right", "auto".into());
+            }
+        }
+    }
+    if tag == "table" {
+        if let Some(b) = nd.attr("border").and_then(|b| b.trim().parse::<f32>().ok()).filter(|b| *b > 0.0) {
+            add("border", format!("{b}px solid #808080"));
+        }
+    }
+    if matches!(tag, "td" | "th") {
+        // родительская таблица: border и cellpadding
+        let mut t = nd.parent;
+        let mut up = 0;
+        while up < 4 && t != 0 && dom[t].tag != "table" {
+            if dom[t].parent == t {
+                break;
+            }
+            t = dom[t].parent;
+            up += 1;
+        }
+        if dom[t].tag == "table" {
+            if dom[t].attr("border").and_then(|b| b.trim().parse::<f32>().ok()).map_or(false, |b| b > 0.0) {
+                add("border", "1px solid #808080".into());
+            }
+            if let Some(cp) = dom[t].attr("cellpadding") {
+                add("padding", px(cp));
+            }
+        }
+    }
+    let _ = e;
+    v
+}

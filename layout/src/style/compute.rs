@@ -1,0 +1,353 @@
+//! Вычисленный стиль: строки свойств (после каскада) → поля `Style`.
+
+use super::shorthands::{border_width_of, SIDES};
+use super::values::{parse_color, parse_len, parse_num, Ctx};
+use super::*;
+use crate::css::Env;
+use crate::html::Node;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// первый цвет градиента: linear-gradient(to right, #fff 0%, ...) → #fff
+fn gradient_first(g: &str) -> Option<[u8; 4]> {
+    let open = g.find('(')?;
+    let inner = &g[open + 1..g.rfind(')')?];
+    for part in crate::css::split_top(inner, b',') {
+        let t = part.trim();
+        if let Some(tok) = crate::css::split_top(t, b' ').into_iter().next() {
+            if let Some(c) = parse_color(&tok.to_ascii_lowercase(), [0; 4]) {
+                return Some(c);
+            }
+        }
+    }
+    None
+}
+
+fn kw(map: &HashMap<String, String>, k: &str) -> Option<String> {
+    map.get(k).map(|s| s.trim().to_ascii_lowercase())
+}
+
+pub(super) fn compute(
+    map: &HashMap<String, String>,
+    parent: &Style,
+    custom: Rc<HashMap<String, String>>,
+    env: &Env,
+    nd: &Node,
+    _dom: &[Node],
+    _e: usize,
+) -> Style {
+    let mut s = Style::initial();
+    s.custom = custom;
+    // наследуемые
+    s.font_size = parent.font_size;
+    s.line_height = parent.line_height;
+    s.bold = parent.bold;
+    s.color = parent.color;
+    s.nowrap = parent.nowrap;
+    s.pre = parent.pre;
+    s.visible = parent.visible;
+    s.text_align = parent.text_align;
+    let rem = 10.0f32.max(0.0);
+    let _ = rem;
+    let pc = Ctx { fs: parent.font_size, rem: ROOT_FS.with(|r| *r.borrow()), vw: env.vw, vh: env.vh };
+    if let Some(v) = kw(map, "font-size") {
+        let f = match v.as_str() {
+            "xx-small" => Some(9.0),
+            "x-small" => Some(10.0),
+            "small" => Some(13.0),
+            "medium" => Some(16.0),
+            "large" => Some(18.0),
+            "x-large" => Some(24.0),
+            "xx-large" => Some(32.0),
+            "smaller" => Some(parent.font_size / 1.2),
+            "larger" => Some(parent.font_size * 1.2),
+            _ => parse_len(&v, &pc).and_then(|l| l.resolve(Some(parent.font_size))),
+        };
+        if let Some(f) = f {
+            s.font_size = f.max(0.0);
+        }
+    }
+    if nd.tag == "html" {
+        ROOT_FS.with(|r| *r.borrow_mut() = s.font_size);
+    }
+    let c = Ctx { fs: s.font_size, rem: ROOT_FS.with(|r| *r.borrow()), vw: env.vw, vh: env.vh };
+    if let Some(v) = kw(map, "line-height") {
+        if v == "normal" {
+            s.line_height = -1.2;
+        } else if let Some(n) = v.parse::<f32>().ok() {
+            s.line_height = -n;
+        } else if let Some(l) = parse_len(&v, &c) {
+            if let Some(x) = l.resolve(Some(s.font_size)) {
+                s.line_height = x;
+            }
+        } else if let Some(n) = parse_num(&v, &c) {
+            s.line_height = -n;
+        }
+    }
+    if let Some(v) = kw(map, "font-weight") {
+        s.bold = match v.as_str() {
+            "bold" | "bolder" => true,
+            "normal" | "lighter" => false,
+            x => x.parse::<f32>().map(|w| w >= 500.0).unwrap_or(s.bold),
+        };
+    }
+    if let Some(v) = kw(map, "color") {
+        if let Some(col) = parse_color(&v, parent.color) {
+            s.color = col;
+        }
+    }
+    if let Some(v) = kw(map, "white-space").or_else(|| kw(map, "text-wrap-mode")).or_else(|| kw(map, "text-wrap")) {
+        match v.as_str() {
+            "nowrap" => {
+                s.nowrap = true;
+                s.pre = false
+            }
+            "pre" => {
+                s.nowrap = true;
+                s.pre = true
+            }
+            "pre-wrap" | "break-spaces" => {
+                s.nowrap = false;
+                s.pre = true
+            }
+            "pre-line" | "normal" | "wrap" => {
+                s.nowrap = false;
+                s.pre = false
+            }
+            _ => {}
+        }
+    }
+    if let Some(v) = kw(map, "visibility") {
+        s.visible = v == "visible";
+    }
+    if let Some(v) = kw(map, "text-align") {
+        s.text_align = match v.as_str() {
+            "center" | "-webkit-center" => 1,
+            "right" | "end" | "-webkit-right" => 2,
+            _ => 0,
+        };
+    }
+    // ненаследуемые
+    if let Some(v) = kw(map, "display") {
+        let first = v.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
+        s.display = match first.as_str() {
+            "none" => Disp::None,
+            "block" | "list-item" | "flow-root" | "table" | "table-row-group" | "table-header-group"
+            | "table-footer-group" | "table-caption" | "block flow" | "block flow-root" | "ruby" => Disp::Block,
+            "inline" | "inline flow" => Disp::Inline,
+            "inline-block" | "inline-table" | "inline flow-root" | "-webkit-inline-box" => Disp::InlineBlock,
+            "flex" | "-webkit-flex" | "block flex" | "-ms-flexbox" => Disp::Flex,
+            "inline-flex" | "-webkit-inline-flex" | "inline flex" => Disp::InlineFlex,
+            "grid" | "block grid" => Disp::Grid,
+            "inline-grid" | "inline grid" => Disp::InlineGrid,
+            "contents" => Disp::Contents,
+            "-webkit-box" => Disp::WebkitBox,
+            "table-row" => Disp::Flex,
+            "table-cell" => Disp::Block,
+            _ => Disp::Inline,
+        };
+    }
+    if let Some(v) = kw(map, "position") {
+        s.position = match v.as_str() {
+            "relative" => Pos::Relative,
+            "absolute" => Pos::Absolute,
+            "fixed" => Pos::Fixed,
+            "sticky" | "-webkit-sticky" => Pos::Sticky,
+            _ => Pos::Static,
+        };
+    }
+    match kw(map, "box-sizing").as_deref() {
+        Some("border-box") => s.border_box = true,
+        Some("inherit") => s.border_box = parent.border_box,
+        _ => {}
+    }
+    if kw(map, "display").as_deref() == Some("inherit") {
+        s.display = parent.display;
+    }
+    if kw(map, "position").as_deref() == Some("inherit") {
+        s.position = parent.position;
+    }
+    let len = |k: &str, d: Val| map.get(k).and_then(|v| parse_len(v, &c)).unwrap_or(d);
+    s.width =
+        if kw(map, "width").as_deref() == Some("inherit") { parent.width.clone() } else { len("width", Val::Auto) };
+    s.height =
+        if kw(map, "height").as_deref() == Some("inherit") { parent.height.clone() } else { len("height", Val::Auto) };
+    s.min_w = len("min-width", Val::Auto);
+    s.min_h = len("min-height", Val::Auto);
+    s.max_w = len("max-width", Val::None);
+    s.max_h = len("max-height", Val::None);
+    let mut bc_set = false;
+    for i in 0..4 {
+        s.margin[i] = len(&format!("margin-{}", SIDES[i]), Val::Px(0.0));
+        s.padding[i] = len(&format!("padding-{}", SIDES[i]), Val::Px(0.0));
+        s.inset[i] = len(SIDES[i], Val::Auto);
+        let style = kw(map, &format!("border-{}-style", SIDES[i])).unwrap_or_else(|| "none".into());
+        if style != "none" && style != "hidden" {
+            s.border[i] = map
+                .get(&format!("border-{}-width", SIDES[i]))
+                .and_then(|v| border_width_of(v))
+                .and_then(|v| parse_len(&v, &c))
+                .and_then(|l| l.resolve(None))
+                .unwrap_or(3.0)
+                .max(0.0);
+            if !bc_set {
+                bc_set = true;
+                s.border_color = map
+                    .get(&format!("border-{}-color", SIDES[i]))
+                    .and_then(|v| parse_color(v, s.color))
+                    .unwrap_or(s.color);
+            }
+        }
+    }
+    if let Some(v) = kw(map, "flex-direction") {
+        s.column = v.starts_with("column");
+        s.reverse = v.ends_with("reverse");
+    }
+    if s.display == Disp::WebkitBox {
+        if kw(map, "-webkit-box-orient").as_deref() == Some("vertical") {
+            s.column = true;
+        }
+    }
+    if let Some(v) = kw(map, "flex-wrap") {
+        s.wrap = v.starts_with("wrap");
+    }
+    if let Some(v) = map.get("flex-grow").and_then(|v| parse_num(v, &c)) {
+        s.grow = v.max(0.0);
+    }
+    if let Some(v) = map.get("flex-shrink").and_then(|v| parse_num(v, &c)) {
+        s.shrink = v.max(0.0);
+    }
+    s.basis = match kw(map, "flex-basis").as_deref() {
+        Some("content") => Val::Content,
+        _ => len("flex-basis", Val::Auto),
+    };
+    let al = |v: Option<String>, d: u8| -> u8 {
+        match v.as_deref().map(|x| x.trim_start_matches("safe ").trim_start_matches("unsafe ")) {
+            Some("flex-start") | Some("start") | Some("self-start") | Some("left") => 1,
+            Some("flex-end") | Some("end") | Some("self-end") | Some("right") => 2,
+            Some("center") => 3,
+            Some("space-between") => 4,
+            Some("space-around") => 5,
+            Some("space-evenly") => 6,
+            Some("stretch") | Some("normal") => 0,
+            Some("baseline") | Some("first baseline") | Some("last baseline") => 7,
+            Some("auto") => 255,
+            _ => d,
+        }
+    };
+    s.justify = al(kw(map, "justify-content"), 0);
+    s.align_items = al(kw(map, "align-items"), 0);
+    s.align_self = al(kw(map, "align-self"), 255);
+    s.gap_row = match kw(map, "row-gap").as_deref() {
+        Some("normal") | None => Val::Px(0.0),
+        Some(v) => parse_len(v, &c).unwrap_or(Val::Px(0.0)),
+    };
+    s.gap_col = match kw(map, "column-gap").as_deref() {
+        Some("normal") | None => Val::Px(0.0),
+        Some(v) => parse_len(v, &c).unwrap_or(Val::Px(0.0)),
+    };
+    s.order = map.get("order").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+    s.overflow_hidden = ["overflow-x", "overflow-y"].iter().any(|k| {
+        matches!(kw(map, k).as_deref(), Some("hidden") | Some("auto") | Some("scroll") | Some("clip") | Some("overlay"))
+    });
+    if let Some(v) = kw(map, "background-color") {
+        if let Some(col) = parse_color(&v, s.color) {
+            s.bg = col;
+        }
+    }
+    // градиент рисовать пока не умеем: берём первый цвет, чтобы кнопка и плашка не пропадали
+    if s.bg[3] == 0 {
+        if let Some(g) = map.get("background-image").filter(|g| g.contains("gradient(")) {
+            if let Some(c) = gradient_first(g) {
+                s.bg = c;
+            }
+        }
+    }
+    if let Some(v) = map.get("border-radius") {
+        // 1–4 значения как у margin; проценты хранятся отрицательной долей (−0.5 = 50%), px считаются при рисовании
+        let vs: Vec<f32> = v
+            .split_ascii_whitespace()
+            .filter_map(|t| {
+                if let Some(p) = t.strip_suffix('%') {
+                    p.parse::<f32>().ok().map(|n| -(n / 100.0))
+                } else {
+                    parse_len(t, &c).and_then(|l| l.resolve(None))
+                }
+            })
+            .collect();
+        s.radius = match vs.len() {
+            1 => [vs[0]; 4],
+            2 => [vs[0], vs[1], vs[0], vs[1]],
+            3 => [vs[0], vs[1], vs[2], vs[1]],
+            4 => [vs[0], vs[1], vs[2], vs[3]],
+            _ => s.radius,
+        };
+    }
+    // transform: только сдвиги translate / translateX / translateY (проценты — от своей коробки)
+    if let Some(v) = map.get("transform") {
+        let (mut x, mut y) = (Val::Px(0.0), Val::Px(0.0));
+        let mut any = false;
+        for part in v.split(')') {
+            let part = part.trim();
+            let Some((f, a)) = part.split_once('(') else { continue };
+            let args: Vec<&str> = a.split(',').map(|t| t.trim()).collect();
+            let pl = |t: &str| parse_len(t, &c).unwrap_or(Val::Px(0.0));
+            match f.trim() {
+                "translate" => {
+                    x = pl(args[0]);
+                    if let Some(b) = args.get(1) {
+                        y = pl(b);
+                    }
+                    any = true;
+                }
+                "translateX" => {
+                    x = pl(args[0]);
+                    any = true;
+                }
+                "translateY" => {
+                    y = pl(args[0]);
+                    any = true;
+                }
+                "translate3d" => {
+                    x = pl(args[0]);
+                    if let Some(b) = args.get(1) {
+                        y = pl(b);
+                    }
+                    any = true;
+                }
+                _ => {}
+            }
+        }
+        if any {
+            s.tr = Some((x, y));
+        }
+    }
+    if let Some(v) = kw(map, "aspect-ratio") {
+        let v = v.trim_start_matches("auto").trim();
+        let r = if let Some((a, b)) = v.split_once('/') {
+            parse_num(a, &c).zip(parse_num(b, &c)).map(|(a, b)| a / b)
+        } else {
+            parse_num(v, &c)
+        };
+        s.aspect = r.filter(|x| x.is_finite() && *x > 0.0);
+    }
+    if let Some(v) = map.get("-webkit-line-clamp").and_then(|v| v.trim().parse().ok()) {
+        s.line_clamp = v;
+    }
+    if let Some(v) = map.get("opacity").and_then(|v| parse_num(v, &c)) {
+        s.opacity = v;
+    }
+    if let Some(v) = map.get("z-index").and_then(|v| v.trim().parse().ok()) {
+        s.z = v;
+    }
+    if let Some(v) = kw(map, "float") {
+        s.float = match v.as_str() {
+            "left" => 1,
+            "right" => 2,
+            _ => 0,
+        };
+    }
+    s
+}
+
+thread_local! { static ROOT_FS: std::cell::RefCell<f32> = std::cell::RefCell::new(16.0); }
