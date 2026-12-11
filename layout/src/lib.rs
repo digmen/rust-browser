@@ -47,7 +47,12 @@ pub fn sheet(p: &Page, env: &css::Env) -> (css::Sheet, usize) {
     let mut ncss = 0usize;
     let mut used = std::collections::HashSet::new();
     for nd in &p.dom {
-        if nd.tag == "style" { sheet.add_css(&nd.text, env, 1); ncss += nd.text.len(); }
+        if nd.tag == "style" {
+            // текст стиля лежит в дочерних текстовых узлах
+            let t: String = nd.kids.iter().map(|&k| p.dom[k].text.as_str()).collect::<Vec<_>>().concat();
+            let t = if t.is_empty() { nd.text.clone() } else { t };
+            sheet.add_css(&t, env, 1); ncss += t.len();
+        }
         if nd.tag == "link" && nd.attr("rel").map_or(false, |r| r.contains("stylesheet")) {
             if let Some(h) = nd.attr("href") { if let Some((u, f)) = p.list.iter().find(|(u, _)| u == h || u.ends_with(h) || h.ends_with(u.as_str())) { if used.insert(u.clone()) { if let Ok(t) = std::fs::read_to_string(f) { ncss += t.len(); sheet.add_css(&t, env, 1); } } } }
         }
