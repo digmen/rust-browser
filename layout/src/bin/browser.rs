@@ -145,7 +145,8 @@ impl ApplicationHandler<Ev> for App {
         match ev {
             Ev::Frame { gen, page, title, url, nav } if gen == self.gen => {
                 if let Some(n) = nav.into_iter().next() { if n != "reload" { self.open(&n, true); return; } }
-                if self.page.is_none() { eprintln!("страница готова за {:.1} с", self.t_open.elapsed().as_secs_f64()); }
+                if self.page.is_none() { eprintln!("страница готова за {:.1} с", self.t_open.elapsed().as_secs_f64()); if let Some(e) = self.eng.as_mut() { e.busy = false; } }
+                if std::env::var("FRAME_DBG").is_ok() { eprintln!("кадр {:.1} с: {} узлов", self.t_open.elapsed().as_secs_f64(), page.dom.len()); }
                 self.page = Some(page); self.dirty = true; self.status.clear();
                 if url != self.url { self.history.push(std::mem::replace(&mut self.url, url)); }
                 if let Some(w) = &self.win { w.set_title(&if title.is_empty() { self.url.clone() } else { format!("{title} — rust-browser") }); w.request_redraw(); }
