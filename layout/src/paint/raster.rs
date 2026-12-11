@@ -1,0 +1,249 @@
+//! Холст: заливка скруглённых прямоугольников, рамки, картинки и обход сцены по слоям.
+
+use super::image::{Images, Img};
+use super::scene::{rgb, Scene};
+use crate::layout::Rect;
+use ab_glyph::FontVec;
+use std::collections::HashMap;
+
+pub type Glyphs = HashMap<(char, bool, u32), (i32, i32, usize, usize, Vec<u8>)>;
+pub struct Canvas<'a> {
+    pub buf: &'a mut [u32],
+    pub w: i32,
+    pub h: i32,
+    pub sc: f32,
+}
+
+pub(super) fn blend(dst: u32, src: u32, a: f32) -> u32 {
+    let mix = |sh: u32| {
+        let d = ((dst >> sh) & 255) as f32;
+        let s = ((src >> sh) & 255) as f32;
+        ((d + (s - d) * a).round() as u32) << sh
+    };
+    mix(16) | mix(8) | mix(0)
+}
+
+/// Покрытие точки скруглённым прямоугольником (0..1), радиусы углов: левый-верхний, правый-верхний, правый-нижний, левый-нижний.
+fn rcov(fx: f32, fy: f32, x0: f32, y0: f32, x1: f32, y1: f32, rad: &[f32; 4]) -> f32 {
+    let mut a = (fx - x0 + 0.5).min(x1 - fx + 0.5).clamp(0.0, 1.0) * (fy - y0 + 0.5).min(y1 - fy + 0.5).clamp(0.0, 1.0);
+    let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    let rd = if fy < my {
+        if fx < mx {
+            rad[0]
+        } else {
+            rad[1]
+        }
+    } else if fx < mx {
+        rad[3]
+    } else {
+        rad[2]
+    };
+    if rd > 0.0 {
+        let ccx = if fx < mx {
+            if fx < x0 + rd {
+                Some(x0 + rd)
+            } else {
+                None
+            }
+        } else if fx > x1 - rd {
+            Some(x1 - rd)
+        } else {
+            None
+        };
+        let ccy = if fy < my {
+            if fy < y0 + rd {
+                Some(y0 + rd)
+            } else {
+                None
+            }
+        } else if fy > y1 - rd {
+            Some(y1 - rd)
+        } else {
+            None
+        };
+        if let (Some(a1), Some(b1)) = (ccx, ccy) {
+            let d = ((fx - a1).powi(2) + (fy - b1).powi(2)).sqrt();
+            a = a.min((rd - d + 0.5).clamp(0.0, 1.0));
+        }
+    }
+    a
+}
+
+impl Canvas<'_> {
+    pub fn rrect(&mut self, r: Rect, rad: [f32; 4], c: u32, alpha: f32, clip: Rect) {
+        self.ring(r, rad, None, c, alpha, clip)
+    }
+    /// Скруглённый прямоугольник; с `hole` — рамка (внешняя форма минус внутренняя), внутренность не трогается.
+    pub fn ring(&mut self, r: Rect, rad: [f32; 4], hole: Option<(Rect, [f32; 4])>, c: u32, alpha: f32, clip: Rect) {
+        let sc = self.sc;
+        let dev = |r: Rect, rad: [f32; 4]| {
+            let (x0, y0, x1, y1) = (r.x * sc, r.y * sc, (r.x + r.w) * sc, (r.y + r.h) * sc);
+            let half = ((x1 - x0) / 2.0).min((y1 - y0) / 2.0).max(0.0);
+            (x0, y0, x1, y1, rad.map(|v| (v * sc).min(half).max(0.0)))
+        };
+        let (x0, y0, x1, y1, rad) = dev(r, rad);
+        let hole = hole.map(|(h, hr)| dev(h, hr));
+        let (cx0, cy0, cx1, cy1) = (clip.x * sc, clip.y * sc, (clip.x + clip.w) * sc, (clip.y + clip.h) * sc);
+        let iy0 = y0.max(cy0).floor().max(0.0) as i32;
+        let iy1 = y1.min(cy1).ceil().min(self.h as f32) as i32;
+        let ix0 = x0.max(cx0).floor().max(0.0) as i32;
+        let ix1 = x1.min(cx1).ceil().min(self.w as f32) as i32;
+        for y in iy0..iy1 {
+            let fy = y as f32 + 0.5;
+            for x in ix0..ix1 {
+                let fx = x as f32 + 0.5;
+                let mut a = rcov(fx, fy, x0, y0, x1, y1, &rad);
+                if let Some((hx0, hy0, hx1, hy1, hr)) = &hole {
+                    a *= 1.0 - rcov(fx, fy, *hx0, *hy0, *hx1, *hy1, hr);
+                }
+                let a = a * alpha;
+                if a > 0.0 {
+                    let p = &mut self.buf[(y * self.w + x) as usize];
+                    *p = if a >= 1.0 { c } else { blend(*p, c, a) };
+                }
+            }
+        }
+    }
+
+    /// Картинка вписывается с обрезкой (как object-fit: cover), углы скругляются.
+    pub fn image(&mut self, r: Rect, rad: [f32; 4], im: &Img, alpha: f32, clip: Rect) {
+        let sc = self.sc;
+        let (x0, y0, x1, y1) = (r.x * sc, r.y * sc, (r.x + r.w) * sc, (r.y + r.h) * sc);
+        if x1 <= x0 || y1 <= y0 || im.w == 0 || im.h == 0 {
+            return;
+        }
+        let k = ((x1 - x0) / im.w as f32).max((y1 - y0) / im.h as f32);
+        let (ox, oy) = ((im.w as f32 * k - (x1 - x0)) / 2.0, (im.h as f32 * k - (y1 - y0)) / 2.0);
+        let half = ((x1 - x0) / 2.0).min((y1 - y0) / 2.0);
+        let rad = rad.map(|v| (v * sc).min(half).max(0.0));
+        let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        let (cx0, cy0, cx1, cy1) = (clip.x * sc, clip.y * sc, (clip.x + clip.w) * sc, (clip.y + clip.h) * sc);
+        let iy0 = y0.max(cy0).floor().max(0.0) as i32;
+        let iy1 = y1.min(cy1).ceil().min(self.h as f32) as i32;
+        let ix0 = x0.max(cx0).floor().max(0.0) as i32;
+        let ix1 = x1.min(cx1).ceil().min(self.w as f32) as i32;
+        for y in iy0..iy1 {
+            let fy = y as f32 + 0.5;
+            let sy = (((fy - y0 + oy) / k) as u32).min(im.h - 1);
+            for x in ix0..ix1 {
+                let fx = x as f32 + 0.5;
+                let mut a = alpha;
+                let rd = if fy < my {
+                    if fx < mx {
+                        rad[0]
+                    } else {
+                        rad[1]
+                    }
+                } else if fx < mx {
+                    rad[3]
+                } else {
+                    rad[2]
+                };
+                if rd > 0.0 {
+                    let ccx = if fx < mx {
+                        if fx < x0 + rd {
+                            Some(x0 + rd)
+                        } else {
+                            None
+                        }
+                    } else if fx > x1 - rd {
+                        Some(x1 - rd)
+                    } else {
+                        None
+                    };
+                    let ccy = if fy < my {
+                        if fy < y0 + rd {
+                            Some(y0 + rd)
+                        } else {
+                            None
+                        }
+                    } else if fy > y1 - rd {
+                        Some(y1 - rd)
+                    } else {
+                        None
+                    };
+                    if let (Some(a1), Some(b1)) = (ccx, ccy) {
+                        let d = ((fx - a1).powi(2) + (fy - b1).powi(2)).sqrt();
+                        a *= (rd - d + 0.5).clamp(0.0, 1.0);
+                    }
+                }
+                let sx = (((fx - x0 + ox) / k) as u32).min(im.w - 1);
+                let i = (sy * im.w + sx) as usize;
+                let a = a * im.al[i] as f32 / 255.0;
+                if a > 0.0 {
+                    let p = &mut self.buf[(y * self.w + x) as usize];
+                    *p = if a >= 1.0 { im.px[i] } else { blend(*p, im.px[i], a) };
+                }
+            }
+        }
+    }
+    pub fn paint(&mut self, sc: &Scene, scroll: f32, fr: &FontVec, fb: &FontVec, cache: &mut Glyphs) -> (usize, usize) {
+        self.paint_with(sc, scroll, fr, fb, cache, &HashMap::new())
+    }
+    pub fn paint_with(
+        &mut self,
+        sc: &Scene,
+        scroll: f32,
+        fr: &FontVec,
+        fb: &FontVec,
+        cache: &mut Glyphs,
+        imgs: &Images,
+    ) -> (usize, usize) {
+        self.buf.fill(sc.canvas);
+        let mut nb = 0;
+        let mut ng = 0;
+        let vis_h = self.h as f32 / self.sc;
+        let (mut ii, mut ti) = (0, 0);
+        // коробки и текст одного слоя: коробки слоя, затем его текст
+        while ii < sc.items.len() || ti < sc.texts.len() {
+            let li = sc.items.get(ii).map_or(i32::MAX, |x| x.0);
+            let lt = sc.texts.get(ti).map_or(i32::MAX, |x| x.0);
+            let layer = li.min(lt);
+            while ii < sc.items.len() && sc.items[ii].0 == layer {
+                let it = &sc.items[ii].2;
+                ii += 1;
+                let dy = if it.fixed { 0.0 } else { scroll };
+                if it.r.y - dy > vis_h || it.r.y + it.r.h - dy < 0.0 {
+                    continue;
+                }
+                let r = Rect { y: it.r.y - dy, ..it.r };
+                let clip = Rect { y: it.clip.y - dy, ..it.clip };
+                nb += 1;
+                if it.bg[3] > 0 {
+                    self.rrect(r, it.rad, rgb(it.bg), it.a * it.bg[3] as f32 / 255.0, clip);
+                }
+                if it.b.iter().any(|&b| b > 0.0) && it.bc[3] > 0 {
+                    let inner = Rect {
+                        x: r.x + it.b[3],
+                        y: r.y + it.b[0],
+                        w: (r.w - it.b[1] - it.b[3]).max(0.0),
+                        h: (r.h - it.b[0] - it.b[2]).max(0.0),
+                    };
+                    self.ring(
+                        r,
+                        it.rad,
+                        Some((inner, it.rad.map(|v| (v - it.b[0]).max(0.0)))),
+                        rgb(it.bc),
+                        it.a * it.bc[3] as f32 / 255.0,
+                        clip,
+                    );
+                }
+                if it.ph && it.bg[3] == 0 && !(it.bc[3] > 0 && it.b.iter().any(|&b| b > 0.0)) {
+                    self.rrect(r, it.rad, 0xe5e5e5, it.a, clip);
+                }
+                if let Some(im) = it.src.as_ref().and_then(|u| imgs.get(u)) {
+                    self.image(r, it.rad, im, it.a, clip);
+                }
+                if let Some(im) = &it.svg {
+                    self.image(r, [0.0; 4], im, it.a, clip);
+                }
+            }
+            while ti < sc.texts.len() && sc.texts[ti].0 == layer {
+                let t = &sc.texts[ti].2;
+                ti += 1;
+                ng += self.text(t, if t.fixed { 0.0 } else { scroll }, if t.bold { fb } else { fr }, cache);
+            }
+        }
+        (nb, ng)
+    }
+}
