@@ -1,9 +1,36 @@
 use layout::{css, style};
 use std::time::Instant;
 
+/// Проверка по снимку страницы (см. `snapshot`): раскладка, рисование в буфер, числа для сравнения «до/после».
+/// Печатает число коробок и глифов, не белые точки по полосам по 50 px и контрольную сумму всех пикселей.
+fn snap_report(file: &str, vw: f32, vh: f32) {
+    use ab_glyph::FontVec;
+    let html = std::fs::read_to_string(file).expect("снимок не читается");
+    let page = layout::Page { dom: layout::html::parse(&html), list: vec![] };
+    let fonts = layout::layout::Fonts::load();
+    let scene = layout::paint::build(&page, &fonts, vw, vh, 1.0);
+    let font = |p: &str| FontVec::try_from_vec(std::fs::read(p).unwrap()).unwrap();
+    let (fr, fb) = (font("/System/Library/Fonts/Supplemental/Arial.ttf"), font("/System/Library/Fonts/Supplemental/Arial Bold.ttf"));
+    let (w, h) = (vw as usize, vh as usize);
+    let mut buf = vec![0u32; w * h];
+    let mut cache = std::collections::HashMap::new();
+    let (boxes, glyphs) = layout::paint::Canvas { buf: &mut buf, w: w as i32, h: h as i32, sc: 1.0 }.paint(&scene, 0.0, &fr, &fb, &mut cache);
+    let bands: Vec<String> = (0..h / 50).map(|r| buf[r * 50 * w..(r + 1) * 50 * w].iter().filter(|&&c| c & 0xffffff != 0xffffff).count().to_string()).collect();
+    let sum = buf.iter().fold(0xcbf29ce484222325u64, |a, &c| (a ^ c as u64).wrapping_mul(0x100000001b3));
+    println!("коробок в сцене {}, текстов {}, высота {:.0}", scene.items.len(), scene.texts.len(), scene.h);
+    println!("нарисовано коробок {boxes}, букв {glyphs}, фон холста {:06x}", scene.canvas);
+    println!("не белых точек по полосам по 50 px: {}", bands.join(" "));
+    println!("контрольная сумма пикселей {sum:016x}");
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let get = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned();
+    if let Some(f) = get("--snap") {
+        let (vw, vh) = get("--viewport").and_then(|v| { let (x, y) = v.split_once('x')?; Some((x.parse().ok()?, y.parse().ok()?)) }).unwrap_or((1280.0f32, 800.0f32));
+        snap_report(&f, vw, vh);
+        return;
+    }
     let rep = get("--report").expect("--report rep.json");
     let cssdir = get("--css");
     let (vw, vh) = get("--viewport").and_then(|v| { let (x, y) = v.split_once('x')?; Some((x.parse().ok()?, y.parse().ok()?)) }).unwrap_or((1633.0f32, 865.0f32));

@@ -15,6 +15,9 @@ pub fn inter(a: Rect, b: Rect) -> Rect { let x = a.x.max(b.x); let y = a.y.max(b
 
 pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
     let t0 = Instant::now();
+    if let Ok(path) = std::env::var("SNAP_SAVE") {
+        let _ = std::fs::write(path, crate::snapshot::to_html(p));
+    }
     let env = css::Env { vw, vh, dpr };
     let (sheet, _) = crate::sheet(p, &env);
     let st: Vec<Style> = style::compute_all(&p.dom, &sheet, &env);

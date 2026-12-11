@@ -3,6 +3,7 @@ pub mod html;
 pub mod layout;
 pub mod paint;
 pub mod style;
+pub mod snapshot;
 pub mod svg;
 
 pub const UA: &str = r#"
