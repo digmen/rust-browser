@@ -21,6 +21,7 @@ mod images;
 mod input;
 mod loadbar;
 mod protocol;
+mod scenebuild;
 mod source;
 mod testmode;
 mod url;

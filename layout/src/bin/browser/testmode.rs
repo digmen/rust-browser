@@ -306,6 +306,7 @@ fn show(page: &Page, faces: &mut Typefaces, scroll: f32) -> Scene {
     let n = (VIEWPORT.0 * VIEWPORT.1) as usize;
     let (mut bare, mut with) = (vec![0u32; n], vec![0u32; n]);
     let (w, h) = (VIEWPORT.0 as i32, VIEWPORT.1 as i32);
+    let paint_start = Instant::now();
     let (boxes, glyphs) = Canvas {
         buf: &mut bare,
         w,
@@ -334,6 +335,29 @@ fn show(page: &Page, faces: &mut Typefaces, scroll: f32) -> Scene {
         &mut faces.glyphs,
         &loaded,
     );
+    let paint_ms = paint_start.elapsed().as_secs_f64() * 1000.0;
+    // повторные рисования: стоимость кадра, когда кэш букв уже прогрет
+    let mut again = f64::MAX;
+    for _ in 0..5 {
+        let t = Instant::now();
+        Canvas {
+            buf: &mut bare,
+            w,
+            h,
+            sc: 1.0,
+        }
+        .paint_with(
+            &s,
+            scroll,
+            &faces.regular,
+            &faces.bold,
+            &mut faces.glyphs,
+            &HashMap::new(),
+        );
+        again = again.min(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    println!("  рисование кадра повторное (лучшее из 5) {again:.1} мс");
+    println!("  рисование кадра без картинок {paint_ms:.1} мс");
     if dbg("PIX_DBG") {
         dump_pixels(&s, &bare, boxes, glyphs);
     }

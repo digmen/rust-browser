@@ -18,6 +18,7 @@ pub struct Typefaces {
     pub glyphs: Glyphs,
     /// путь к обычному шрифту (для отчётов)
     pub regular_path: String,
+    pub bold_path: String,
 }
 
 impl Typefaces {
@@ -32,6 +33,7 @@ impl Typefaces {
             bold: read(&bold),
             glyphs: HashMap::new(),
             regular_path: reg,
+            bold_path: bold,
         }
     }
 }

@@ -3,14 +3,16 @@ use crate::fonts::Typefaces;
 use crate::images::ImageLoader;
 use crate::input::{self, PageKey, Typing};
 use crate::loadbar::{draw_bar, Load};
+use crate::scenebuild::{Built, Job, SceneBuilder};
 use crate::source::{self, Command, Event, PageSource};
 use crate::VIEWPORT;
 use layout::layout::Rect;
-use layout::paint::{build, Canvas, Images, Img, Scene, Txt};
+use layout::paint::{Canvas, Images, Img, Scene, Txt};
 use layout::Page;
 use softbuffer::Surface;
 use std::num::NonZeroU32;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -23,6 +25,8 @@ pub enum Ev {
     /// событие источника страницы; число — поколение (номер открытия), чтобы отбросить устаревшее
     Source(u32, Event),
     Img(String, Option<Img>),
+    /// сцена построена в фоновом потоке
+    Scene(Built),
 }
 
 /// Шаг колеса мыши (строка) в пикселях.
@@ -48,13 +52,21 @@ pub struct App {
     history: Vec<String>,
     /// сообщение поверх страницы («Загрузка…», ошибка)
     status: String,
-    page: Option<Page>,
+    /// последний кадр страницы
+    page: Option<Arc<Page>>,
     scene: Option<Scene>,
+    /// кадр, из которого построена `scene` (номера узлов сцены относятся к нему)
+    scene_page: Option<Arc<Page>>,
+    builder: Option<SceneBuilder>,
+    /// номер последнего задания на построение; сцены старше `accept_from` отбрасываются
+    seq: u64,
+    accept_from: u64,
     /// страница изменилась: сцену надо построить заново
     dirty: bool,
     type_faces: Typefaces,
     /// ширина (css-пикселей), для которой построена сцена
     scene_width: f32,
+    scene_scale: f32,
     scroll: f32,
     mouse: (f32, f32),
     /// элемент под мышью, о котором страница ещё не знает
@@ -83,9 +95,14 @@ impl App {
             status: String::new(),
             page: None,
             scene: None,
+            scene_page: None,
+            builder: None,
+            seq: 0,
+            accept_from: 0,
             dirty: false,
             type_faces,
             scene_width: 0.0,
+            scene_scale: 0.0,
             scroll: 0.0,
             mouse: (0.0, 0.0),
             hover: None,
@@ -118,6 +135,9 @@ impl App {
         self.scroll = 0.0;
         self.page = None;
         self.scene = None;
+        self.scene_page = None;
+        self.accept_from = self.seq + 1;
+        self.scene_width = 0.0;
         self.opened_at = Instant::now();
         self.typing = false;
         self.hover = None;
@@ -173,7 +193,7 @@ impl App {
                         f.page.dom.len()
                     );
                 }
-                self.page = Some(f.page);
+                self.page = Some(Arc::new(f.page));
                 self.dirty = true;
                 self.status.clear();
                 if f.url != self.url {
@@ -224,7 +244,7 @@ impl App {
     fn on_mouse_move(&mut self, window: &Window) {
         let (x, y) = self.mouse;
         let hit = self.scene.as_ref().and_then(|s| s.hit(x, y, self.scroll));
-        let dom = self.page.as_ref().map(|p| &p.dom);
+        let dom = self.scene_page.as_ref().map(|p| &p.dom);
         let kind = match (hit, dom) {
             (Some(n), Some(dom)) => input::cursor_of(dom, n),
             _ => input::CursorKind::Default,
@@ -271,7 +291,7 @@ impl App {
     fn on_click(&mut self) {
         let (x, y) = self.mouse;
         let hit = self.scene.as_ref().and_then(|s| s.hit(x, y, self.scroll));
-        let Some(dom) = self.page.as_ref().map(|p| &p.dom) else {
+        let Some(dom) = self.scene_page.as_ref().map(|p| &p.dom) else {
             return;
         };
         let typing = hit.is_some_and(|n| input::is_field(dom, n));
@@ -309,23 +329,53 @@ impl App {
         self.redraw();
     }
 
-    /// Строит сцену, если страница изменилась или сменилась ширина окна, и просит картинки.
+    /// Просит фоновый поток построить сцену, если страница изменилась или сменился размер окна.
     fn ensure_scene(&mut self, vw: f32, vh: f32, sc: f32) {
         let Some(page) = &self.page else { return };
-        if !(self.dirty || vw != self.scene_width) {
+        if !(self.dirty || vw != self.scene_width || sc != self.scene_scale) {
             return;
         }
-        let scene = build(page, &self.type_faces.metrics, vw, vh, sc);
         self.scene_width = vw;
+        self.scene_scale = sc;
         self.dirty = false;
+        self.seq += 1;
+        let proxy = self.proxy.clone();
+        let paths = (
+            self.type_faces.regular_path.clone(),
+            self.type_faces.bold_path.clone(),
+        );
+        let builder = self.builder.get_or_insert_with(|| {
+            SceneBuilder::new(paths, move |b| {
+                let _ = proxy.send_event(Ev::Scene(b));
+            })
+        });
+        builder.request(Job {
+            seq: self.seq,
+            page: page.clone(),
+            vw,
+            vh,
+            sc,
+        });
+    }
+
+    /// Готовая сцена из фонового потока: показываем её и просим картинки.
+    fn on_scene_built(&mut self, b: Built) {
+        if b.seq < self.accept_from {
+            return;
+        }
+        if std::env::var("FRAME_DBG").is_ok() {
+            eprintln!("сцена построена за {:.0} мс (окно не ждало)", b.ms);
+        }
         let loader = self.loader.get_or_insert_with(|| {
             let proxy = self.proxy.clone();
             ImageLoader::new(move |u, im| {
                 let _ = proxy.send_event(Ev::Img(u, im));
             })
         });
-        loader.request_scene(&scene);
-        self.scene = Some(scene);
+        loader.request_scene(&b.scene);
+        self.scene = Some(b.scene);
+        self.scene_page = Some(b.page);
+        self.redraw();
     }
 
     fn paint(&mut self, window: &Window) {
@@ -398,7 +448,7 @@ impl App {
             }
         }
         // полоса загрузки: идёт, пока страницы нет, и ещё 3,5 с после готовности
-        if self.page.is_none() && self.source.is_some() || self.load.recently_done() {
+        if self.scene.is_none() && self.source.is_some() || self.load.recently_done() {
             draw_bar(
                 &mut cv,
                 &mut self.load,
@@ -432,6 +482,7 @@ impl ApplicationHandler<Ev> for App {
     fn user_event(&mut self, _: &ActiveEventLoop, ev: Ev) {
         match ev {
             Ev::Source(gen, e) if gen == self.gen => self.on_source_event(e),
+            Ev::Scene(b) => self.on_scene_built(b),
             Ev::Img(u, Some(im)) => {
                 self.images.insert(u, im);
                 self.redraw();
@@ -446,7 +497,7 @@ impl ApplicationHandler<Ev> for App {
         el.set_control_flow(ControlFlow::WaitUntil(
             Instant::now() + Duration::from_millis(100),
         ));
-        if self.page.is_none() || self.load.recently_done() {
+        if self.scene.is_none() || self.load.recently_done() {
             self.redraw();
         }
     }
