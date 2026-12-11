@@ -27,8 +27,11 @@ fn fix_surrogates(j: String) -> String {
     }
     out.push_str(&j[last..]); out
 }
+static PT: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
+fn pt_add(i: usize, t: Instant) { PT[i].fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed); }
 fn parse_tree(src: &str) -> Option<Value> {
     use serde::Deserialize;
+    let t = Instant::now();
     let alloc = Allocator::default();
     let mut ret = Parser::new(&alloc, src, SourceType::script()).parse();
     let alloc2 = Allocator::default();
@@ -36,10 +39,12 @@ fn parse_tree(src: &str) -> Option<Value> {
         ret = Parser::new(&alloc2, src, SourceType::mjs()).parse();
         if ret.diagnostics.has_errors() { return None; }
     }
+    pt_add(0, t); let t = Instant::now();
     let j = fix_surrogates(ret.program.to_estree_json(false, false));
+    pt_add(1, t); let t = Instant::now();
     let mut de = serde_json::Deserializer::from_str(&j);
     de.disable_recursion_limit();
-    Some(Value::deserialize(&mut de).unwrap())
+    let v = Value::deserialize(&mut de).unwrap(); pt_add(2, t); Some(v)
 }
 fn unescape(s: &str) -> String {
     let c: Vec<char> = s.chars().collect(); let mut o = String::with_capacity(s.len()); let mut i = 0;
@@ -1115,7 +1120,7 @@ struct VM {
     pr: Protos, kk: KK, global: V, arr_props: FxHashMap<usize, (Weak<RefCell<Vec<V>>>, Vec<(u32, V)>)>, arr_props_gc: usize,
     n_setters: usize, new_target: bool, rng: u64, sym_n: u32, lp: Loop, cur_data: Option<Rc<Vec<V>>>,
     host: Host, last_exc: Option<V>, dbg_key: u32, dbg_fn: Vec<u32>, dbg_on: bool, nat_names: std::collections::HashMap<Nat, u32>,
-    ylds: Vec<*const Yielder<GIn, V>>, gen_bypass: bool, gen_ret: Option<V>, costacks: Vec<DefaultStack>, genstacks: Vec<Vec<V>>, tpl: FxHashMap<u32, V>, cur_nt: V, stk_lo: usize,
+    ylds: Vec<*const Yielder<GIn, V>>, gen_bypass: bool, gen_ret: Option<V>, costacks: Vec<DefaultStack>, genstacks: Vec<Vec<V>>, tpl: FxHashMap<u32, V>, cur_nt: V, stk_lo: usize, scache: Option<(Rc<str>, Option<Rc<[u16]>>)>,
 }
 
 impl VM {
@@ -1826,7 +1831,7 @@ struct Stat { prog_ins: usize, all_ins: usize, kinds: usize, rules: usize, depth
 fn load_script(vm: &mut VM, cp: &mut Comp, tree: &Value, plain: bool, nofuse: bool, st: &mut Stat) -> (u32, Vec<(String, u32)>) {
     for i in cp.strs.len()..vm.keys.len() { let s = vm.keys[i].to_string(); cp.str_id.insert(s.clone(), i as u32); cp.strs.push(s); }
     let f0 = cp.fns.len();
-    let pfid = cp.func(tree, true);
+    let t = Instant::now(); let pfid = cp.func(tree, true); pt_add(3, t);
     let top: Vec<(String, u32)> = cp.last_top.iter().map(|&(k, x)| (cp.strs[k as usize].clone(), x)).collect();
     for i in vm.keys.len()..cp.strs.len() { let k = vm.key(cp.strs[i].as_str().into()); debug_assert_eq!(k as usize, i); }
     for k in &cp.consts[vm.consts.len()..] { vm.consts.push(match k { K::F(f) => V::F(*f), K::S(s) => V::S(s.as_str().into()), K::Big(b) => V::Big(Rc::new(*b)) }); }
@@ -1847,7 +1852,7 @@ fn load_script(vm: &mut VM, cp: &mut Comp, tree: &Value, plain: bool, nofuse: bo
     st.all_ins += n_ins; if f0 == 0 { st.prog_ins = n_ins; }
     st.plain_bytes += seq.iter().map(|&t| varint(t)).sum::<usize>();
     let nterm = ins.len() as u32;
-    let rules = if plain { Vec::new() } else { repair(&mut seq, &mut mark, nterm) };
+    let t = Instant::now(); let rules = if plain { Vec::new() } else { repair(&mut seq, &mut mark, nterm) }; pt_add(4, t);
     let mut pos_of: FxHashMap<u32, u32> = FxHashMap::default();
     for (p, &m) in mark.iter().enumerate() { if m != u32::MAX { pos_of.insert(m, p as u32); } }
     let seg = vm.segs.len() as u32;
@@ -1902,7 +1907,7 @@ fn new_vm() -> VM {
     let global = mk(Kind::Plain);
     let mut vm = VM { segs: Vec::new(), fns: Vec::new(), consts: Vec::new(), gcache: Vec::new(), scripts: Vec::new(), keys: Vec::new(), key_id: FxHashMap::default(), k_length: 0,
         st: Vec::with_capacity(1 << 21), out: String::new(), steps: 0, exc: None, pool: Vec::new(), re_lit: Vec::new(),
-        pr, kk: KK::default(), global, arr_props: FxHashMap::default(), arr_props_gc: 1024, n_setters: 0, new_target: false, rng: 0x2545F4914F6CDD1D, sym_n: 0, lp: Loop::default(), cur_data: None, host: Host::default(), last_exc: None, dbg_key: 0, dbg_fn: Vec::new(), dbg_on: std::env::var("JSVM_TRACE").is_ok(), nat_names: Default::default(), ylds: Vec::new(), gen_bypass: false, gen_ret: None, costacks: Vec::new(), genstacks: Vec::new(), tpl: FxHashMap::default(), cur_nt: V::U, stk_lo: { let p = 0u8; (&p as *const u8 as usize).saturating_sub(STACK_MAIN - (32 << 20)) } };
+        pr, kk: KK::default(), global, arr_props: FxHashMap::default(), arr_props_gc: 1024, n_setters: 0, new_target: false, rng: 0x2545F4914F6CDD1D, sym_n: 0, lp: Loop::default(), cur_data: None, host: Host::default(), last_exc: None, dbg_key: 0, dbg_fn: Vec::new(), dbg_on: std::env::var("JSVM_TRACE").is_ok(), nat_names: Default::default(), ylds: Vec::new(), gen_bypass: false, gen_ret: None, costacks: Vec::new(), genstacks: Vec::new(), tpl: FxHashMap::default(), cur_nt: V::U, stk_lo: { let p = 0u8; (&p as *const u8 as usize).saturating_sub(STACK_MAIN - (32 << 20)) }, scache: None };
     let _ = vm.steps;
     vm.k_length = vm.ks("length");
     vm.kk = KK { message: vm.ks("message"), name: vm.ks("name"), prototype: vm.ks("prototype"), constructor: vm.ks("constructor"), tostring: vm.ks("toString"), valueof: vm.ks("valueOf"),
@@ -1974,7 +1979,7 @@ fn run() {
         vm.host.comp = Some(Box::new(std::mem::take(&mut cp)));
         let g = vm.global.clone();
         let h = new_o(&vm.pr.object, Kind::Plain);
-        for (k, n) in [("parse", Nat::HostParse), ("exec", Nat::HostExec), ("fetch", Nat::HostFetch), ("construct", Nat::HostConstruct), ("setProto", Nat::HostSetProto)] { let kk = vm.ks(k); vm.set_prop(&h, kk, V::Nat(n)); }
+        for (k, n) in [("parse", Nat::HostParse), ("exec", Nat::HostExec), ("fetch", Nat::HostFetch), ("fetchAsync", Nat::HostFetchAsync), ("construct", Nat::HostConstruct), ("setProto", Nat::HostSetProto)] { let kk = vm.ks(k); vm.set_prop(&h, kk, V::Nat(n)); }
         let (vw, vh) = opt("--viewport").and_then(|v| { let (a, b) = v.split_once('x')?; Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?)) }).unwrap_or((1100.0, 713.0));
         for (k, x) in [("vw", vw), ("vh", vh), ("dpr", 1.0)] { let kk = vm.ks(k); vm.set_prop(&h, kk, V::F(x)); }
         let kh = vm.ks("__host"); vm.set_prop(&g, kh, h.clone());
@@ -1986,6 +1991,7 @@ fn run() {
         vm.invoke(f, h.clone(), 2);
         if let Some(e) = vm.exc.take() { eprintln!("загрузка оборвалась: {}", vm.to_str(&e)); }
         let tl = t0.elapsed().as_secs_f64() * 1000.0;
+        vm.lp.net_wait = 5000.0;
         let n = vm.event_loop();
         // --after file.js: свой код после загрузки (проверки состояния страницы)
         if let Some(p) = opt("--after") { if let Err(m) = vm.run_source(&std::fs::read_to_string(&p).unwrap(), "after", false) { eprintln!("--after: {}", m); } vm.event_loop(); }
@@ -1998,8 +2004,9 @@ fn run() {
         let txt = vm.invoke(fs, js, 3); let txt = vm.to_str(&txt).to_string();
         print!("{}", vm.out);
         if let Some(p) = opt("--report") { std::fs::write(p, &txt).unwrap(); }
-        eprintln!("страница: объекты браузера {:.0} мс, разбор и скрипты {:.0} мс, всего {:.0} мс; скриптов без ошибок {}, с ошибкой {}; задач из очереди {}; исходник {} байт, перевод {:.0} мс, выполнение {:.0} мс",
-            tp, tl - tp, t0.elapsed().as_secs_f64() * 1000.0, vm.host.ok, vm.host.failed.len(), n, vm.host.src_bytes, vm.host.t_compile, vm.host.t_exec);
+        eprintln!("страница: объекты браузера {:.0} мс, разбор и скрипты {:.0} мс, всего {:.0} мс; скриптов без ошибок {}, с ошибкой {}; задач из очереди {}; исходник {} байт, перевод {:.0} мс, выполнение {:.0} мс, сеть {:.0} мс за {} запросов",
+            tp, tl - tp, t0.elapsed().as_secs_f64() * 1000.0, vm.host.ok, vm.host.failed.len(), n, vm.host.src_bytes, vm.host.t_compile, vm.host.t_exec, vm.host.t_fetch, vm.host.n_fetch);
+        eprintln!("  перевод по шагам, мс: разбор {} · в JSON {} · из JSON {} · команды {} · сжатие {}", PT[0].load(std::sync::atomic::Ordering::Relaxed) / 1000, PT[1].load(std::sync::atomic::Ordering::Relaxed) / 1000, PT[2].load(std::sync::atomic::Ordering::Relaxed) / 1000, PT[3].load(std::sync::atomic::Ordering::Relaxed) / 1000, PT[4].load(std::sync::atomic::Ordering::Relaxed) / 1000);
         for f in &vm.host.failed { eprintln!("  ошибка: {}", f.chars().take(200).collect::<String>()); }
         return;
     }
@@ -2080,6 +2087,8 @@ fn serve(vm: &mut VM, h: &V) {
             if let Some(e) = vm.exc.take() { eprintln!("{}: {}", call, vm.to_str(&e)); } else if call == "click" || call == "eval" { eprintln!("{}: {}", if call == "click" { "щелчок" } else { "eval" }, vm.to_str(&r)); }
         }
         vm.lp.limit = vm.lp.clock + run_ms;
+        // после щелчка и клавиши страница обычно что-то запрашивает: подождать ответ, чтобы кадр был уже с ним
+        vm.lp.net_wait = if call == "click" || call == "key" { 1500.0 } else { 0.0 };
         vm.event_loop();
         vm.lp.clock = vm.lp.clock.max(vm.lp.limit);
         emit(vm, call == "click" || call == "key");

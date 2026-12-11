@@ -1582,6 +1582,12 @@ function netGet(url, method, headers, body) {
   if (body != null && ArrayBuffer.isView(body)) return host.fetch(url, method || 'GET', headers || [], bytesStr(new Uint8Array(body.buffer, body.byteOffset, body.byteLength)), true);
   return host.fetch(url, method || 'GET', headers || [], body == null ? null : bodyText(body));
 }
+// то же, но без ожидания: ответ придёт в cb из цикла событий
+function netAsync(url, method, headers, body, cb) {
+  if (body instanceof ArrayBuffer) return host.fetchAsync(url, method || 'GET', headers || [], bytesStr(new Uint8Array(body)), true, cb);
+  if (body != null && ArrayBuffer.isView(body)) return host.fetchAsync(url, method || 'GET', headers || [], bytesStr(new Uint8Array(body.buffer, body.byteOffset, body.byteLength)), true, cb);
+  return host.fetchAsync(url, method || 'GET', headers || [], body == null ? null : bodyText(body), false, cb);
+}
 function offline(url) { const r = netGet(url); return r && r[0] >= 200 && r[0] < 300 ? r[1] : null; }
 function respHeaders(flat) { const h = new Headers(); for (let i = 0; i + 1 < flat.length; i += 2) { const k = flat[i].toLowerCase(); if (k !== 'set-cookie') h.append(k, flat[i + 1]); } return h; }
 const statusText = { 200: 'OK', 204: 'No Content', 301: 'Moved Permanently', 302: 'Found', 304: 'Not Modified', 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 500: 'Internal Server Error' };
@@ -1594,9 +1600,11 @@ G.fetch = function fetch(input, init) {
       if (req.url.startsWith('blob:')) { const b = blobStore.get(req.url); if (b) { const r = new Response(b._text(), { status: 200 }); r.url = req.url; res(r); return; } }
       if (req.url.startsWith('data:')) { const i = req.url.indexOf(','); const body = req.url.slice(i + 1); const r = new Response(/;base64$/.test(req.url.slice(0, i)) ? atob(body) : decodeURIComponent(body), { status: 200 }); r.url = req.url; res(r); return; }
       const flat = []; req.headers.forEach((v, k) => flat.push(k, v));
-      const x = netGet(req.url, req.method, flat, req.method === 'GET' || req.method === 'HEAD' ? null : req._body);
-      if (x === null) { rej(new TypeError('Failed to fetch')); return; }
-      const r = new Response(x[0] === 204 || x[0] === 304 ? null : x[1], { status: x[0], statusText: statusText[x[0]] || '', headers: respHeaders(x[2]) }); r.url = x[3] || req.url; res(r);
+      netAsync(req.url, req.method, flat, req.method === 'GET' || req.method === 'HEAD' ? null : req._body, x => {
+        if (req.signal && req.signal.aborted) { rej(req.signal.reason); return; }
+        if (x === null) { rej(new TypeError('Failed to fetch')); return; }
+        const r = new Response(x[0] === 204 || x[0] === 304 ? null : x[1], { status: x[0], statusText: statusText[x[0]] || '', headers: respHeaders(x[2]) }); r.url = x[3] || req.url; res(r);
+      });
     }, 0);
   });
 };
@@ -1619,12 +1627,14 @@ def(XMLHttpRequest.prototype, {
     setTimeout(() => {
       if (this._abort) return;
       const flat = []; for (const k of Object.keys(this._h)) flat.push(k, this._h[k]);
-      const x = netGet(this._u, this._m, flat, this._m === 'GET' || this._m === 'HEAD' ? null : body);
+      netAsync(this._u, this._m, flat, this._m === 'GET' || this._m === 'HEAD' ? null : body, x => {
+      if (this._abort) return;
       if (x === null) { this.readyState = 4; this.status = 0; fire(this, 'readystatechange'); fire(this, 'error', {}, G.ProgressEvent); fire(this, 'loadend', {}, G.ProgressEvent); return; }
       const t = x[1]; for (let i = 0; i + 1 < x[2].length; i += 2) { const k = x[2][i].toLowerCase(); if (k !== 'set-cookie') this._rh[k] = x[2][i + 1]; }
       this.status = x[0]; this.statusText = statusText[x[0]] || ''; this.responseURL = x[3] || this._u; this.readyState = 2; fire(this, 'readystatechange'); this.readyState = 3; fire(this, 'readystatechange');
       this.responseText = t; this.response = this.responseType === 'json' ? (() => { try { return JSON.parse(t); } catch (e) { return null; } })() : this.responseType === 'arraybuffer' ? new TextEncoder().encode(t).buffer : t;
       this.readyState = 4; fire(this, 'readystatechange'); fire(this, 'load', {}, G.ProgressEvent); fire(this, 'loadend', {}, G.ProgressEvent);
+      });
     }, 0);
   },
   abort() { this._abort = true; if (this.readyState > 0 && this.readyState < 4) { this.readyState = 4; fire(this, 'readystatechange'); fire(this, 'abort', {}, G.ProgressEvent); fire(this, 'loadend', {}, G.ProgressEvent); } this.readyState = 0; },
@@ -1889,8 +1899,11 @@ function prepareScript(el, parserInserted) {
   const url = scriptURL(el);
   if (url === null) { const t = textOf(el); if (t.trim()) execScript(el, t, parserInserted ? 'inline#' + (++inlineN) : 'dynamic-inline#' + (++inlineN)); return; }
   if (parserInserted && attrIdx(el, 'async') < 0) { if (attrIdx(el, 'defer') >= 0) { deferred.push(el); return; } runExternal(el, url); return; }
+  // async и вставленные скриптом: качаются фоном, выполняются по приходу (как в Chrome)
   pendingAsync++;
-  setTimeout(() => { runExternal(el, url); pendingAsync--; maybeLoad(); }, 0);
+  const done = t => { if (t === null) { scriptStats.missing.push(url); fire(el, 'error'); } else { execScript(el, t, url); fire(el, 'load'); } pendingAsync--; maybeLoad(); };
+  if (!url) { setTimeout(() => done(null), 0); return; }
+  netAsync(url, 'GET', [], null, r => done(r && r[0] >= 200 && r[0] < 300 ? r[1] : null));
 }
 let inlineN = 0;
 // <link rel=stylesheet|preload> из скрипта: файл стилей «загружен» на следующем шаге (страницы ждут это событие)

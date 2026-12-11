@@ -5,7 +5,7 @@ struct Prom { state: u8, val: V, reacts: Vec<(V, V, V)>, handled: bool }
 enum Job { React { h: V, arg: V, ok: bool, derived: V }, Thenable { p: V, x: V, then: V }, Call { f: V, args: Vec<V> } }
 struct Timer { id: u32, at: f64, seq: u64, f: V, args: Vec<V>, every: Option<f64>, kind: u8 }
 #[derive(Default)]
-struct Loop { micro: std::collections::VecDeque<Job>, timers: Vec<Timer>, seq: u64, next_id: u32, clock: f64, unhandled: Vec<V>, errors: Vec<String>, limit: f64 }
+struct Loop { micro: std::collections::VecDeque<Job>, timers: Vec<Timer>, seq: u64, next_id: u32, clock: f64, unhandled: Vec<V>, errors: Vec<String>, limit: f64, net_wait: f64 }
 
 fn prom_of(v: &V) -> Option<Rc<RefCell<Prom>>> {
     if let V::O(o) = v { if let Kind::Promise(p) = &o.borrow().kind { return Some(p.clone()); } }
@@ -116,9 +116,19 @@ impl VM {
         let limit_ms: f64 = if self.lp.limit > 0.0 { self.lp.limit } else { std::env::var("JSVM_VTIME").ok().and_then(|x| x.parse().ok()).unwrap_or(10000.0) };
         let mut n = self.drain_micro();
         let mut tasks = 0usize;
+        // ответы сети ждём настоящим временем, но не дольше net_wait от начала цикла
+        // ждём, пока ответы идут один за другим: пауза больше GAP — кадр показывается, остальное подтянут следующие кадры
+        const GAP: std::time::Duration = std::time::Duration::from_millis(400);
+        let cap = Instant::now() + std::time::Duration::from_millis(self.lp.net_wait as u64);
+        let mut deadline = cap.min(Instant::now() + GAP);
         loop {
-            let Some(i) = (0..self.lp.timers.len()).min_by(|&a, &b| { let (x, y) = (&self.lp.timers[a], &self.lp.timers[b]); x.at.partial_cmp(&y.at).unwrap().then(x.seq.cmp(&y.seq)) }) else { break };
-            if self.lp.timers[i].at > limit_ms || tasks > 200_000 { break; }
+            if self.net_pending() { n += self.net_poll(None); }
+            let next = (0..self.lp.timers.len()).min_by(|&a, &b| { let (x, y) = (&self.lp.timers[a], &self.lp.timers[b]); x.at.partial_cmp(&y.at).unwrap().then(x.seq.cmp(&y.seq)) });
+            let Some(i) = next.filter(|&i| self.lp.timers[i].at <= limit_ms && tasks <= 200_000) else {
+                let now = Instant::now();
+                if self.net_pending() && now < deadline && tasks <= 200_000 { if self.net_poll(Some(deadline - now)) > 0 { n += 1; deadline = cap.min(Instant::now() + GAP); continue; } }
+                break;
+            };
             let t = self.lp.timers.swap_remove(i);
             self.lp.clock = self.lp.clock.max(t.at);
             let args = match t.kind { 2 => vec![V::F(self.lp.clock)], 3 => vec![self.idle_deadline()], _ => t.args.clone() };

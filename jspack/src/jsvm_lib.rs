@@ -22,7 +22,7 @@ enum Nat {
     PromiseCtor, PThen, PCatch, PFinally, PResolveS, PRejectS, PAll(u8), PWithResolvers, PFn(u8), QueueMicro, SetTimer(u8), ClearTimer, PerfNow, IdleLeft,
     ABufCtor, ABufLen, ABufSlice, ABufIsView, TACtor(u8), TAFrom(u8), TAOf(u8), TALen, TAByteLen, TAByteOff, TABuf, TASet, TASub, DVCtor, DVGet(u8), DVSet(u8),
     TEncCtor, TDecCtor, TEncode, TDecode, Btoa, Atob, CopyWithin,
-    HostParse, HostExec, HostFetch, HostConstruct, HostSetProto, Eval,
+    HostParse, HostExec, HostFetch, HostFetchAsync, HostConstruct, HostSetProto, Eval,
     BigCtor, BigToString, BigAsN(bool),
     GenNext(u8), AsyncStep(bool), StrRaw,
 }
@@ -114,54 +114,63 @@ fn json_quote(s: &str, out: &mut String) {
     }
     out.push('"');
 }
-fn str_native(n: Nat, s: &[u16], st: &str, args: &[V]) -> V {
+trait Unit: Copy + Ord + Into<u32> { fn pat(v: &V) -> Vec<Self>; fn mk(s: &[Self]) -> V; fn sp() -> Self; }
+impl Unit for u16 { fn pat(v: &V) -> Vec<u16> { u16s(v) } fn mk(s: &[u16]) -> V { mkstr(s) } fn sp() -> u16 { 32 } }
+// u8 — только для строк латиницей (вызывающий проверил, что и строка, и аргументы ASCII)
+impl Unit for u8 { fn pat(v: &V) -> Vec<u8> { match v { V::S(s) => s.as_bytes().to_vec(), v => to_s(v).as_bytes().to_vec() } } fn mk(s: &[u8]) -> V { V::S(std::str::from_utf8(s).unwrap_or("").into()) } fn sp() -> u8 { 32 } }
+fn find_u<T: PartialEq>(h: &[T], n: &[T], from: usize) -> Option<usize> {
+    if n.is_empty() { return if from <= h.len() { Some(from) } else { None }; }
+    if n.len() > h.len() { return None; }
+    (from..=h.len() - n.len()).find(|&i| &h[i..i + n.len()] == n)
+}
+fn str_native<T: Unit>(n: Nat, s: &[T], st: &str, args: &[V]) -> V {
     use Nat::*;
     let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
     let len = s.len();
     match n {
-        IndexOf => { let from = rel(args.get(1), len, 0); V::F(find16(s, &u16s(&a(0)), from).map_or(-1.0, |i| i as f64)) }
+        IndexOf => { let from = rel(args.get(1), len, 0); V::F(find_u(s, &T::pat(&a(0)), from).map_or(-1.0, |i| i as f64)) }
         LastIndexOf => {
-            let p = u16s(&a(0)); let from = match args.get(1).map(to_n) { Some(f) if !f.is_nan() => (f.max(0.0) as usize).min(len), _ => len };
+            let p = T::pat(&a(0)); let from = match args.get(1).map(to_n) { Some(f) if !f.is_nan() => (f.max(0.0) as usize).min(len), _ => len };
             if p.len() > len { return V::F(-1.0); }
             V::F((0..=from.min(len - p.len())).rev().find(|&i| s[i..i + p.len()] == p[..]).map_or(-1.0, |i| i as f64))
         }
-        Includes => V::B(find16(s, &u16s(&a(0)), rel(args.get(1), len, 0)).is_some()),
-        Slice => { let (b, e) = (rel(args.first(), len, 0), rel(args.get(1), len, len)); if b < e { mkstr(&s[b..e]) } else { V::S("".into()) } }
+        Includes => V::B(find_u(s, &T::pat(&a(0)), rel(args.get(1), len, 0)).is_some()),
+        Slice => { let (b, e) = (rel(args.first(), len, 0), rel(args.get(1), len, len)); if b < e { T::mk(&s[b..e]) } else { V::S("".into()) } }
         Substring => {
             let c = |x: Option<&V>, d: usize| match x { None | Some(V::U) => d, Some(v) => { let f = to_n(v); if f.is_nan() || f < 0.0 { 0 } else { (f as usize).min(len) } } };
-            let (x, y) = (c(args.first(), 0), c(args.get(1), len)); mkstr(&s[x.min(y)..x.max(y)])
+            let (x, y) = (c(args.first(), 0), c(args.get(1), len)); T::mk(&s[x.min(y)..x.max(y)])
         }
         Substr => {
             let b = rel(args.first(), len, 0);
             let l = match args.get(1) { None | Some(V::U) => len - b, Some(v) => { let f = to_n(v); if f.is_nan() || f <= 0.0 { 0 } else { (f as usize).min(len - b) } } };
-            mkstr(&s[b..b + l])
+            T::mk(&s[b..b + l])
         }
         ToLower => V::S(st.to_lowercase().into()), ToUpper => V::S(st.to_uppercase().into()),
         Trim => V::S(st.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}').into()),
         TrimStart => V::S(st.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}').into()),
         TrimEnd => V::S(st.trim_end_matches(|c: char| c.is_whitespace() || c == '\u{feff}').into()),
-        CharAt => { let i = args.first().map_or(0.0, to_n); let i = if i.is_nan() { 0.0 } else { i.trunc() }; if i >= 0.0 && (i as usize) < len { mkstr(&s[i as usize..i as usize + 1]) } else { V::S("".into()) } }
-        CharCodeAt => { let i = args.first().map_or(0.0, to_n); let i = if i.is_nan() { 0.0 } else { i.trunc() }; if i >= 0.0 && (i as usize) < len { V::F(s[i as usize] as f64) } else { V::F(f64::NAN) } }
+        CharAt => { let i = args.first().map_or(0.0, to_n); let i = if i.is_nan() { 0.0 } else { i.trunc() }; if i >= 0.0 && (i as usize) < len { T::mk(&s[i as usize..i as usize + 1]) } else { V::S("".into()) } }
+        CharCodeAt => { let i = args.first().map_or(0.0, to_n); let i = if i.is_nan() { 0.0 } else { i.trunc() }; if i >= 0.0 && (i as usize) < len { V::F(s[i as usize].into() as f64) } else { V::F(f64::NAN) } }
         CodePointAt => {
             let i = args.first().map_or(0.0, to_n); let i = if i.is_nan() { 0.0 } else { i.trunc() };
             if i < 0.0 || i as usize >= len { return V::U; }
-            let i = i as usize; let c = s[i] as u32;
-            if (0xd800..0xdc00).contains(&c) && i + 1 < len && (0xdc00..0xe000).contains(&(s[i + 1] as u32)) { V::F((((c - 0xd800) << 10) + (s[i + 1] as u32 - 0xdc00) + 0x10000) as f64) } else { V::F(c as f64) }
+            let i = i as usize; let c: u32 = s[i].into();
+            if (0xd800..0xdc00).contains(&c) && i + 1 < len && (0xdc00..0xe000).contains(&(s[i + 1].into())) { V::F((((c - 0xd800) << 10) + (Into::<u32>::into(s[i + 1]) - 0xdc00) + 0x10000) as f64) } else { V::F(c as f64) }
         }
-        At => { let i = to_n(&a(0)); let i = if i.is_nan() { 0.0 } else { i.trunc() }; let i = if i < 0.0 { i + len as f64 } else { i }; if i >= 0.0 && (i as usize) < len { mkstr(&s[i as usize..i as usize + 1]) } else { V::U } }
-        StartsWith => { let p = u16s(&a(0)); let at = rel(args.get(1), len, 0); V::B(s[at..].starts_with(&p)) }
-        EndsWith => { let p = u16s(&a(0)); let e = rel(args.get(1), len, len); V::B(s[..e].ends_with(&p)) }
+        At => { let i = to_n(&a(0)); let i = if i.is_nan() { 0.0 } else { i.trunc() }; let i = if i < 0.0 { i + len as f64 } else { i }; if i >= 0.0 && (i as usize) < len { T::mk(&s[i as usize..i as usize + 1]) } else { V::U } }
+        StartsWith => { let p = T::pat(&a(0)); let at = rel(args.get(1), len, 0); V::B(s[at..].starts_with(&p)) }
+        EndsWith => { let p = T::pat(&a(0)); let e = rel(args.get(1), len, len); V::B(s[..e].ends_with(&p)) }
         PadStart | PadEnd => {
             let want = to_n(&a(0)); let want = if want.is_nan() { 0 } else { want as usize };
-            let fill = match a(1) { V::U => vec![32u16], v => u16s(&v) };
-            if want <= len || fill.is_empty() { return mkstr(s); }
-            let pad: Vec<u16> = fill.iter().cycle().take(want - len).copied().collect();
+            let fill = match a(1) { V::U => vec![T::sp()], v => T::pat(&v) };
+            if want <= len || fill.is_empty() { return T::mk(s); }
+            let pad: Vec<T> = fill.iter().cycle().take(want - len).copied().collect();
             let mut out = Vec::with_capacity(want);
             if n == PadStart { out.extend(&pad); out.extend(s); } else { out.extend(s); out.extend(&pad); }
-            mkstr(&out)
+            T::mk(&out)
         }
         Repeat => { let k = to_n(&a(0)); if k < 0.0 || k.is_infinite() { return V::U; } V::S(st.repeat(if k.is_nan() { 0 } else { k as usize }).into()) }
-        LocaleCompare => { let o = u16s(&a(0)); V::F(match s.cmp(&o[..]) { std::cmp::Ordering::Less => -1.0, std::cmp::Ordering::Equal => 0.0, _ => 1.0 }) }
+        LocaleCompare => { let o = T::pat(&a(0)); V::F(match s.cmp(&o[..]) { std::cmp::Ordering::Less => -1.0, std::cmp::Ordering::Equal => 0.0, _ => 1.0 }) }
         Concat => { let mut out = st.to_string(); for x in args { push_s(&mut out, x); } V::S(out.into()) }
         Normalize | StrValue => V::S(st.into()),
         _ => V::U,
@@ -209,6 +218,14 @@ impl VM {
             V::Re(_) => V::S(to_s(v)),
             _ => v.clone(),
         }
+    }
+    // строка латиницей → None, иначе её единицы UTF-16; для длинной строки ответ запоминается (одна запись)
+    fn wide_of(&mut self, st: &Rc<str>) -> Option<Rc<[u16]>> {
+        if st.len() < 256 { return if st.is_ascii() { None } else { Some(st.encode_utf16().collect::<Vec<u16>>().into()) }; }
+        if let Some((k, w)) = &self.scache { if Rc::ptr_eq(k, st) { return w.clone(); } }
+        let w: Option<Rc<[u16]>> = if st.is_ascii() { None } else { Some(st.encode_utf16().collect::<Vec<u16>>().into()) };
+        self.scache = Some((st.clone(), w.clone()));
+        w
     }
     fn to_str(&mut self, v: &V) -> Rc<str> {
         match v {
@@ -685,7 +702,7 @@ impl VM {
         let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
         if matches!(n, ReTest | ReExec | Match | MatchAll | Replace | ReplaceAll | Split | Search | RegExpCtor) { return self.re_native(n, this, args); }
         if matches!(n, PromiseCtor | PThen | PCatch | PFinally | PResolveS | PRejectS | PAll(_) | PWithResolvers | PFn(_) | QueueMicro | SetTimer(_) | ClearTimer | PerfNow | IdleLeft) { return self.async_native(n, this, args, nt); }
-        if matches!(n, HostParse | HostExec | HostFetch | HostConstruct | HostSetProto | Eval) { return self.host_native(n, this, args); }
+        if matches!(n, HostParse | HostExec | HostFetch | HostFetchAsync | HostConstruct | HostSetProto | Eval) { return self.host_native(n, this, args); }
         if matches!(n, GenNext(_) | AsyncStep(_)) { return self.gen_native(n, this, args); }
         if let GSlot(s, i) = n { return self.slot_get(s, i); }
         if let GSlotSet(s, i) = n { unsafe { (&mut *self.scripts[s as usize].s.get())[i as usize] = a(0); } return V::U; }
@@ -706,8 +723,15 @@ impl VM {
                 if matches!(this, V::U | V::N) { return self.throw_err(1, "String.prototype method called on null or undefined"); }
                 let st = self.to_str(&this);
                 if n == CharCodeAt && st.is_ascii() { let i = args.first().map_or(0.0, to_n); return if i >= 0.0 && (i as usize) < st.len() { V::F(st.as_bytes()[i as usize] as f64) } else if i.is_nan() && !st.is_empty() { V::F(st.as_bytes()[0] as f64) } else { V::F(f64::NAN) }; }
-                let s: Vec<u16> = st.encode_utf16().collect();
-                str_native(n, &s, &st, args)
+                // не нужен текст по единицам: работаем с самой строкой
+                if matches!(n, ToLower | ToUpper | Trim | TrimStart | TrimEnd | Repeat | Concat | Normalize | StrValue) { return str_native::<u16>(n, &[], &st, args); }
+                // латиница: индекс байта = индекс единицы UTF-16, перекодировать не надо
+                let wide = self.wide_of(&st);
+                match wide {
+                    None if args.iter().all(|x| match x { V::S(t) => t.is_ascii(), V::O(_) | V::A(_) | V::C(_) | V::Re(_) => false, _ => true }) => str_native::<u8>(n, st.as_bytes(), &st, args),
+                    None => { let w: Vec<u16> = st.encode_utf16().collect(); str_native::<u16>(n, &w, &st, args) }
+                    Some(w) => str_native::<u16>(n, &w, &st, args),
+                }
             }
             StrIter => { let s = self.to_str(&this); let xs = s.chars().map(|c| V::S(c.to_string().into())).collect(); self.mk_iter(xs) }
             LogErr => { let mut s = String::new(); for (i, x) in args.iter().enumerate() { if i > 0 { s.push(' ') } let t = self.to_str(x); s.push_str(&t); } eprintln!("{}", s); V::U }

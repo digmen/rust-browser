@@ -109,9 +109,32 @@ fn html_tokens(s: &str) -> Vec<Tok> {
 
 // ---------- обращения страницы к движку ----------
 #[derive(Default)]
-struct Host { comp: Option<Box<Comp>>, stat: Stat, files: FxHashMap<String, std::path::PathBuf>, live: bool, ok: usize, failed: Vec<String>, src_bytes: usize, t_compile: f64, t_exec: f64 }
+struct Host { comp: Option<Box<Comp>>, stat: Stat, files: FxHashMap<String, std::path::PathBuf>, live: bool, ok: usize, failed: Vec<String>, src_bytes: usize, t_compile: f64, t_exec: f64, t_fetch: f64, n_fetch: usize,
+    net_tx: Option<std::sync::mpsc::Sender<(u32, Option<net::Resp>)>>, net_rx: Option<std::sync::mpsc::Receiver<(u32, Option<net::Resp>)>>, net_cbs: FxHashMap<u32, V>, net_id: u32, net_ready: Vec<(V, Option<net::Resp>)> }
 
 impl VM {
+    // ответ сети → [код, тело, [имя, значение…], адрес] или null
+    fn resp_v(&mut self, r: Option<net::Resp>) -> V {
+        let Some(r) = r else { return V::N };
+        let h: Vec<V> = r.headers.iter().flat_map(|(k, v)| [V::S(k.as_str().into()), V::S(v.as_str().into())]).collect();
+        arr(vec![V::F(r.status as f64), V::S(r.text().into()), arr(h), V::S(r.url.as_str().into())])
+    }
+    // отдать странице пришедшие ответы; wait — сколько можно ждать первого, если готовых нет
+    fn net_poll(&mut self, wait: Option<std::time::Duration>) -> usize {
+        let mut got: Vec<(V, Option<net::Resp>)> = std::mem::take(&mut self.host.net_ready);
+        if let Some(rx) = &self.host.net_rx {
+            if got.is_empty() { if let Some(w) = wait { if let Ok(x) = rx.recv_timeout(w) { if let Some(cb) = self.host.net_cbs.remove(&x.0) { got.push((cb, x.1)); } } } }
+            while let Ok(x) = rx.try_recv() { if let Some(cb) = self.host.net_cbs.remove(&x.0) { got.push((cb, x.1)); } }
+        }
+        let n = got.len();
+        for (cb, r) in got {
+            let v = self.resp_v(r);
+            if self.call_fn(&cb, V::U, vec![v]).is_none() { let e = self.exc.take().unwrap(); self.report(&e, "в ответе сети"); }
+            self.drain_micro();
+        }
+        n
+    }
+    fn net_pending(&self) -> bool { !self.host.net_cbs.is_empty() || !self.host.net_ready.is_empty() }
     fn host_native(&mut self, n: Nat, this: V, args: &[V]) -> V {
         let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
         match n {
@@ -142,27 +165,41 @@ impl VM {
             // сохранённый ответ по адресу вместо сети: текст или null
             // ответ: [код, тело, [имя, значение, ...], адрес] или null при сетевой ошибке.
             // Сначала сохранённые файлы (режим записанной копии), затем настоящая сеть (режим --open).
-            Nat::HostFetch => {
+            // fetch — ждать ответ; fetchAsync — запрос уходит в фоновый поток, ответ отдаёт цикл событий вызовом a(5)
+            Nat::HostFetch | Nat::HostFetchAsync => {
                 let url = self.to_str(&a(0)).to_string();
                 let key = url.split('#').next().unwrap_or("").to_string();
-                if let Some(p) = self.host.files.get(&key).cloned() {
-                    return match std::fs::read_to_string(p) { Ok(s) => arr(vec![V::F(200.0), V::S(s.into()), arr(vec![]), V::S(key.as_str().into())]), Err(_) => V::N };
+                let cb = if n == Nat::HostFetchAsync { Some(a(5)) } else { None };
+                let local: Option<Option<net::Resp>> = if let Some(p) = self.host.files.get(&key).cloned() {
+                    Some(std::fs::read(p).ok().map(|b| net::Resp { status: 200, headers: vec![], body: b, url: key.clone() }))
+                } else if !self.host.live { Some(None) } else { None };
+                if let Some(r) = local {
+                    let Some(cb) = cb else { return self.resp_v(r) };
+                    self.host.net_ready.push((cb, r)); return V::U;
                 }
-                if !self.host.live { return V::N; }
                 let method = match a(1) { V::U | V::N => "GET".to_string(), m => self.to_str(&m).to_string() };
                 let mut hs: Vec<(String, String)> = Vec::new();
                 if let V::A(x) = a(2) { let x = x.borrow().clone(); for c in x.chunks(2) { if c.len() == 2 { hs.push((self.to_str(&c[0]).to_string(), self.to_str(&c[1]).to_string())); } } }
                 let body = match a(3) { V::U | V::N => None, b => Some(self.to_str(&b).to_string()) };
                 let bin = matches!(a(4), V::B(true));
                 let raw: Option<Vec<u8>> = body.as_ref().map(|b| if bin { b.chars().map(|c| c as u32 as u8).collect() } else { b.as_bytes().to_vec() });
-                match net::request(&method, &key, &hs, raw.as_deref()) {
-                    None => V::N,
-                    Some(r) => {
-                        if r.status >= 400 && std::env::var("NET_LOG").is_ok() { eprintln!("  запрос {:?}\n  тело {}\n  ответ {}", hs, body.as_deref().unwrap_or("").chars().take(400).collect::<String>(), r.text().chars().take(300).collect::<String>()); }
-                        let h: Vec<V> = r.headers.iter().flat_map(|(k, v)| [V::S(k.as_str().into()), V::S(v.as_str().into())]).collect();
-                        arr(vec![V::F(r.status as f64), V::S(r.text().into()), arr(h), V::S(r.url.as_str().into())])
-                    }
+                self.host.n_fetch += 1;
+                if let Some(cb) = cb {
+                    if self.host.net_rx.is_none() { let (tx, rx) = std::sync::mpsc::channel(); self.host.net_tx = Some(tx); self.host.net_rx = Some(rx); }
+                    let tx = self.host.net_tx.clone().unwrap();
+                    self.host.net_id += 1; let id = self.host.net_id; self.host.net_cbs.insert(id, cb);
+                    let trace = std::env::var("NET_TIME").is_ok();
+                    std::thread::spawn(move || {
+                        let tf = Instant::now(); let r = net::request(&method, &key, &hs, raw.as_deref());
+                        if trace { eprintln!("  сеть фоном {:.0} мс {}", tf.elapsed().as_secs_f64() * 1000.0, key.chars().take(90).collect::<String>()); }
+                        let _ = tx.send((id, r));
+                    });
+                    return V::U;
                 }
+                let tf = Instant::now(); let rq = net::request(&method, &key, &hs, raw.as_deref()); self.host.t_fetch += tf.elapsed().as_secs_f64() * 1000.0;
+                if std::env::var("NET_TIME").is_ok() { eprintln!("  сеть {:.0} мс {}", tf.elapsed().as_secs_f64() * 1000.0, key.chars().take(90).collect::<String>()); }
+                if let Some(r) = &rq { if r.status >= 400 && std::env::var("NET_LOG").is_ok() { eprintln!("  запрос {:?}\n  тело {}\n  ответ {}", hs, body.as_deref().unwrap_or("").chars().take(400).collect::<String>(), r.text().chars().take(300).collect::<String>()); } }
+                self.resp_v(rq)
             }
             // вызвать конструктор на уже готовом объекте (обновление пользовательских элементов)
             Nat::HostConstruct => {
