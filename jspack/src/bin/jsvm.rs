@@ -27,6 +27,14 @@ fn fix_surrogates(j: String) -> String {
     }
     out.push_str(&j[last..]); out
 }
+// --serve: этапы загрузки для полосы в окне браузера: «PROG <этап> <a> <b> <мс от старта движка>»
+static PROG_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static PROG_T0: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+fn prog(stage: &str, a: usize, b: usize) {
+    if !PROG_ON.load(std::sync::atomic::Ordering::Relaxed) { return; }
+    let ms = PROG_T0.get_or_init(Instant::now).elapsed().as_millis();
+    use std::io::Write; let mut o = std::io::stdout().lock(); let _ = writeln!(o, "PROG {stage} {a} {b} {ms}"); let _ = o.flush();
+}
 static PT: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
 fn pt_add(i: usize, t: Instant) { PT[i].fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed); }
 fn parse_tree(src: &str) -> Option<Value> {
@@ -1971,6 +1979,7 @@ fn run() {
     let src_page = opt("--load").map(|d| (d, false)).or_else(|| opt("--open").map(|u| (u, true)));
     if let Some((dir, live)) = src_page {
         let t0 = Instant::now();
+        if args.iter().any(|a| a == "--serve") { PROG_T0.get_or_init(Instant::now); PROG_ON.store(true, std::sync::atomic::Ordering::Relaxed); }
         let (html, page_url) = if live {
             let Some(r) = net::get(&dir) else { eprintln!("страница не открылась: нет сети или адрес неверный"); std::process::exit(2) };
             if r.status >= 400 { eprintln!("сервер ответил {}", r.status); }
@@ -1988,6 +1997,7 @@ fn run() {
         };
         let tn = t0.elapsed().as_secs_f64() * 1000.0;
         if live { eprintln!("страница скачана: {} байт за {:.0} мс", html.len(), tn); }
+        prog("page", html.len(), 0);
         vm.host.comp = Some(Box::new(std::mem::take(&mut cp)));
         let g = vm.global.clone();
         let h = new_o(&vm.pr.object, Kind::Plain);
@@ -1998,6 +2008,7 @@ fn run() {
         let ke = vm.ks("eval"); vm.set_prop(&g, ke, V::Nat(Nat::Eval));
         if let Err(m) = vm.run_source(include_str!("../jsvm_dom.js"), "prelude", false) { eprintln!("объекты браузера не поднялись: {}", m); print!("{}", vm.out); std::process::exit(1); }
         let tp = t0.elapsed().as_secs_f64() * 1000.0;
+        prog("prelude", 0, 0);
         let kl = vm.ks("load"); let f = vm.get_prop(&h, kl);
         vm.st.push(V::S(html.as_str().into())); vm.st.push(V::S(page_url.as_str().into()));
         vm.invoke(f, h.clone(), 2);
@@ -2076,6 +2087,7 @@ fn serve(vm: &mut VM, h: &V) {
         last = hv;
         let mut o = stdout.lock(); let _ = write!(o, "FRAME {}\n{}\n", txt.len(), txt); let _ = o.flush();
     };
+    prog("frame", 0, 0);
     emit(vm, true);
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {

@@ -21,7 +21,46 @@ use winit::window::{Window, WindowId};
 const VW: f64 = 1280.0;
 const VH: f64 = 800.0;
 
-enum Ev { Frame { gen: u32, page: Page, title: String, url: String, nav: Vec<String> }, Done(u32), Gone(u32, String), Img(String, Option<Img>) }
+enum Ev { Frame { gen: u32, page: Page, title: String, url: String, nav: Vec<String> }, Done(u32), Gone(u32, String), Img(String, Option<Img>), Prog { gen: u32, stage: String, a: usize, b: usize, ms: u64 } }
+
+/// Ход загрузки страницы для полосы вверху окна: этапы, сколько скриптов уже выполнено, сколько байт.
+/// Ожидаемый объём берётся из прошлой загрузки того же сайта (файл в кэше), иначе полоса «бегущая».
+#[derive(Default)]
+struct Load { stage: String, bytes: usize, scripts: usize, net: usize, nets: usize, ms: u64, page_ms: Option<u64>, prelude_ms: Option<u64>, expect: Option<usize>, shown: f32, done: Option<f64>, done_at: Option<Instant> }
+
+fn host_of(url: &str) -> String { url.split_once("://").map(|x| x.1).unwrap_or(url).split('/').next().unwrap_or("").to_string() }
+fn profile_path() -> std::path::PathBuf { net::cache_dir().join("../load_profile.txt") }
+fn profile_get(host: &str) -> Option<usize> {
+    std::fs::read_to_string(profile_path()).ok()?.lines().find_map(|l| { let (h, b) = l.split_once(' ')?; if h == host { b.trim().parse().ok() } else { None } })
+}
+fn profile_put(host: &str, bytes: usize) {
+    let old = std::fs::read_to_string(profile_path()).unwrap_or_default();
+    let mut out: Vec<String> = old.lines().filter(|l| l.split_once(' ').map_or(false, |(h, _)| h != host)).map(String::from).collect();
+    out.push(format!("{host} {bytes}"));
+    let _ = std::fs::write(profile_path(), out.join("\n") + "\n");
+}
+
+impl Load {
+    fn apply(&mut self, stage: &str, a: usize, b: usize, ms: u64) {
+        self.ms = ms;
+        match stage {
+            "page" => { self.page_ms = Some(ms); }
+            "prelude" => { self.prelude_ms = Some(ms); }
+            "compile" if self.prelude_ms.is_some() => { self.bytes = self.bytes.max(0); self.stage = format!("перевод скрипта {:.1} МБ", a as f64 / 1e6); self.scripts = b.saturating_sub(1); }
+            "run" if self.prelude_ms.is_some() => { self.bytes = a; self.scripts = b; self.stage = "выполнение скриптов".into(); }
+            "fetch" => { self.stage = "скачивание скрипта".into(); }
+            "net" => { self.net = a; self.nets = b; if self.prelude_ms.is_some() && self.stage.starts_with("скачивание") { self.stage = "выполнение скриптов".into(); } }
+            _ => {}
+        }
+    }
+    /// доля 0..1 и признак «известна ли»
+    fn frac(&mut self) -> (f32, bool) {
+        if self.done.is_some() { self.shown = 1.0; return (1.0, true); }
+        let base = if self.prelude_ms.is_some() { 0.12 } else if self.page_ms.is_some() { 0.06 } else { 0.01 };
+        let f = match self.expect { Some(e) if e > 0 && self.prelude_ms.is_some() => base + 0.85 * (self.bytes as f32 / e as f32).min(1.0), _ => base };
+        self.shown = self.shown.max(f.min(0.97)); (self.shown, self.expect.is_some() && self.prelude_ms.is_some())
+    }
+}
 
 /// Загрузчики картинок: несколько потоков берут адреса из общей очереди.
 fn img_workers(proxy: EventLoopProxy<Ev>) -> std::sync::mpsc::Sender<String> {
@@ -87,6 +126,11 @@ fn start(url: &str, gen: u32, proxy: impl Fn(Ev) + Send + 'static) -> Engine {
             if r.read_line(&mut line).unwrap_or(0) == 0 { proxy(Ev::Gone(gen, "движок остановился".into())); return; }
             let l = line.trim_end();
             if l == "DONE" { proxy(Ev::Done(gen)); continue; }
+            if let Some(r) = l.strip_prefix("PROG ") {
+                let p: Vec<&str> = r.split(' ').collect();
+                if p.len() == 4 { proxy(Ev::Prog { gen, stage: p[0].into(), a: p[1].parse().unwrap_or(0), b: p[2].parse().unwrap_or(0), ms: p[3].parse().unwrap_or(0) }); }
+                continue;
+            }
             let Some(n) = l.strip_prefix("FRAME ").and_then(|x| x.parse::<usize>().ok()) else { continue };
             let mut buf = vec![0u8; n + 1];
             if r.read_exact(&mut buf).is_err() { continue; }
@@ -106,7 +150,7 @@ struct App {
     page: Option<Page>, scene: Option<Scene>, dirty: bool, fonts: Fonts, fr: FontVec, fb: FontVec, cache: Glyphs,
     vw: f32, scroll: f32, sent_scroll: f32, mouse: (f32, f32), queue: Vec<String>, last_tick: Instant, t_open: Instant, typing: bool,
     imgs: Images, asked: std::collections::HashSet<String>, img_tx: Option<std::sync::mpsc::Sender<String>>,
-    win: Option<Rc<Window>>, surf: Option<Surface<Rc<Window>, Rc<Window>>>,
+    win: Option<Rc<Window>>, surf: Option<Surface<Rc<Window>, Rc<Window>>>, load: Load,
 }
 
 impl App {
@@ -116,6 +160,7 @@ impl App {
         self.gen += 1; self.url = url.to_string(); self.scroll = 0.0; self.sent_scroll = 0.0; self.queue.clear();
         self.page = None; self.scene = None; self.t_open = Instant::now(); self.typing = false;
         self.status = format!("Загрузка {url} …");
+        self.load = Load { expect: profile_get(&host_of(url)), ..Default::default() };
         let p = self.proxy.clone(); self.eng = Some(start(url, self.gen, move |e| { let _ = p.send_event(e); }));
         if let Some(w) = &self.win { w.set_title(&format!("{url} — rust-browser")); w.request_redraw(); }
     }
@@ -145,12 +190,13 @@ impl ApplicationHandler<Ev> for App {
         match ev {
             Ev::Frame { gen, page, title, url, nav } if gen == self.gen => {
                 if let Some(n) = nav.into_iter().next() { if n != "reload" { self.open(&n, true); return; } }
-                if self.page.is_none() { eprintln!("страница готова за {:.1} с", self.t_open.elapsed().as_secs_f64()); if let Some(e) = self.eng.as_mut() { e.busy = false; } }
+                if self.page.is_none() { let sec = self.t_open.elapsed().as_secs_f64(); eprintln!("страница готова за {:.1} с", sec); self.load.done = Some(sec); self.load.done_at = Some(Instant::now()); if self.load.bytes > 0 { profile_put(&host_of(&self.url), self.load.bytes); } if let Some(e) = self.eng.as_mut() { e.busy = false; } }
                 if std::env::var("FRAME_DBG").is_ok() { eprintln!("кадр {:.1} с: {} узлов", self.t_open.elapsed().as_secs_f64(), page.dom.len()); }
                 self.page = Some(page); self.dirty = true; self.status.clear();
                 if url != self.url { self.history.push(std::mem::replace(&mut self.url, url)); }
                 if let Some(w) = &self.win { w.set_title(&if title.is_empty() { self.url.clone() } else { format!("{title} — rust-browser") }); w.request_redraw(); }
             }
+            Ev::Prog { gen, stage, a, b, ms } if gen == self.gen => { if self.page.is_none() { self.load.apply(&stage, a, b, ms); if let Some(w) = &self.win { w.request_redraw(); } } }
             Ev::Img(u, im) => { if let Some(im) = im { self.imgs.insert(u, im); if let Some(w) = &self.win { w.request_redraw(); } } }
             Ev::Done(gen) if gen == self.gen => { if let Some(e) = self.eng.as_mut() { e.busy = false; } self.pump(); }
             Ev::Gone(gen, why) if gen == self.gen => { self.eng = None; if self.page.is_none() { self.status = format!("{why}: страница не открылась (подробности в журнале движка)"); } if let Some(w) = &self.win { w.request_redraw(); } }
@@ -160,7 +206,7 @@ impl ApplicationHandler<Ev> for App {
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         self.pump();
         el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(100)));
-        if self.page.is_none() { if let Some(w) = &self.win { w.request_redraw(); } }
+        if self.page.is_none() || self.load.done_at.map_or(false, |t| t.elapsed() < Duration::from_millis(3500)) { if let Some(w) = &self.win { w.request_redraw(); } }
     }
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
         let w = self.win.clone().unwrap();
@@ -228,12 +274,49 @@ impl ApplicationHandler<Ev> for App {
                     let t = Txt { r: Rect { x: 24.0, y: 20.0, w: vw, h: 24.0 }, t: format!("{}{}", self.status, if self.page.is_none() && self.eng.is_some() { dots } else { String::new() }), fs: 16.0, bold: false, c: [96, 96, 96, 255], a: 1.0, clip: Rect { x: 0.0, y: 0.0, w: 1e6, h: 1e6 }, fixed: true };
                     cv.text(&t, 0.0, &self.fr, &mut self.cache);
                 }
+                // полоса загрузки: идёт, пока страницы нет, и ещё 3,5 с после готовности
+                let show_bar = self.page.is_none() && self.eng.is_some() || self.load.done_at.map_or(false, |t| t.elapsed() < Duration::from_millis(3500));
+                if show_bar { draw_bar(&mut cv, &mut self.load, self.t_open.elapsed(), sc, vw, &self.fr, &mut self.cache); }
                 buf.present().unwrap();
             }
             _ => {}
         }
     }
 }
+
+/// Полоса загрузки поверх страницы: заливка, подпись «сколько прошло, что идёт», время по этапам.
+fn draw_bar(cv: &mut Canvas, ld: &mut Load, open: Duration, sc: f32, vw: f32, fr: &FontVec, cache: &mut Glyphs) {
+
+                    let secs = ld.done.unwrap_or_else(|| open.as_secs_f64());
+                    let (fr_, known) = ld.frac();
+                    let (bw, bh) = (cv.w as usize, ((6.0 * sc) as usize).max(3));
+                    let fill = if ld.done.is_some() { 0x188038 } else { 0x1a73e8 };
+                    for y in 0..bh { for x in 0..bw {
+                        let on = if known || ld.done.is_some() { (x as f32) < fr_ * bw as f32 } else {
+                            // длина неизвестна: бегущий отрезок
+                            let t = (open.as_millis() % 1400) as f32 / 1400.0; let c = (t * 1.4 - 0.2) * bw as f32; let w = bw as f32 * 0.2; (x as f32) > c - w && (x as f32) < c + w || (x as f32) < fr_ * bw as f32
+                        };
+                        cv.buf[y * bw + x] = if on { fill } else { 0xe8eaed };
+                    } }
+                    let l = &*ld;
+                    let st = |a: Option<u64>, b: u64| a.map(|x| format!("{:.1}", (b.saturating_sub(x)) as f64 / 1000.0));
+                    let head = if l.done.is_some() { format!("Готово за {:.1} с · скриптов {}, {:.1} МБ", secs, l.scripts, l.bytes as f64 / 1e6) } else {
+                        let pct = if known { format!("{:.0}% · ", fr_ * 100.0) } else { String::new() };
+                        let what = if l.page_ms.is_none() { "скачивание страницы".to_string() } else if l.prelude_ms.is_none() { "объекты браузера".to_string() } else if l.stage.is_empty() { "запуск скриптов".to_string() } else { l.stage.clone() };
+                        format!("{pct}{secs:.1} с · {what} · скриптов {}, {:.1} МБ{}", l.scripts, l.bytes as f64 / 1e6, if l.net > 0 { format!(" · в сети {}", l.net) } else { String::new() })
+                    };
+                    let steps = {
+                        let p = l.page_ms.map(|x| x as f64 / 1000.0); let pr = l.prelude_ms.zip(l.page_ms).map(|(a, b)| (a - b) as f64 / 1000.0);
+                        let sc_ = l.prelude_ms.map(|a| (l.ms.max(a) - a) as f64 / 1000.0);
+                        let _ = st;
+                        format!("страница {} · браузер {} · скрипты {}", p.map_or("…".into(), |x| format!("{x:.1} с")), pr.map_or("…".into(), |x| format!("{x:.1} с")), sc_.map_or("…".into(), |x| format!("{x:.1} с")))
+                    };
+                    let clip = Rect { x: 0.0, y: 0.0, w: 1e6, h: 1e6 };
+                    for (i, t) in [head, steps].into_iter().enumerate() {
+                        let tx = Txt { r: Rect { x: 24.0, y: 56.0 + 24.0 * i as f32, w: vw, h: 22.0 }, t, fs: 14.0, bold: i == 0, c: [60, 64, 67, 255], a: 1.0, clip: clip.clone(), fixed: true };
+                        cv.text(&tx, 0.0, fr, cache);
+                    }
+                }
 
 /// узел — поле ввода (или обёртка, внутри которой поле): тогда клавиатура идёт странице
 fn is_field(dom: &[layout::html::Node], n: usize) -> bool {
@@ -263,11 +346,24 @@ fn test(url: &str, acts: Vec<String>) {
             Ok(Ev::Done(_)) => { e.busy = false; return true; }
             Ok(Ev::Gone(_, w)) => { println!("{w}"); return false; }
             Ok(Ev::Img(..)) => {}
+            Ok(Ev::Prog { stage, a, b, ms, .. }) => { if std::env::var("PROG_DBG").is_ok() { println!("  ход {ms} мс: {stage} {a} {b}"); } }
             Err(_) => { println!("нет ответа"); return false; }
         }
     };
     // первый кадр приходит без DONE
-    loop { match rx.recv_timeout(Duration::from_secs(180)) { Ok(Ev::Frame { page: p, title, url, .. }) => { println!("страница за {:.1} с: «{}» {} узлов {}", t0.elapsed().as_secs_f64(), title, p.dom.len(), url); page = Some(p); break; } Ok(Ev::Gone(_, w)) => { println!("{w}"); return; } _ => { println!("нет ответа"); return; } } }
+    let mut ld = Load::default(); let mut last_bar = 0u64; let bar_font = FontVec::try_from_vec(std::fs::read(&fa).unwrap()).unwrap(); let mut bar_cache: Glyphs = HashMap::new();
+    loop { match rx.recv_timeout(Duration::from_secs(180)) { Ok(Ev::Frame { page: p, title, url, .. }) => { println!("страница за {:.1} с: «{}» {} узлов {}", t0.elapsed().as_secs_f64(), title, p.dom.len(), url); page = Some(p); break; } Ok(Ev::Gone(_, w)) => { println!("{w}"); return; } Ok(Ev::Prog { stage, a, b, ms, .. }) => {
+            if std::env::var("PROG_DBG").is_ok() { println!("  ход {ms} мс: {stage} {a} {b}"); }
+            // проверка рисования полосы без окна: раз в секунду считаем закрашенное и «чернила» подписи
+            ld.apply(&stage, a, b, ms);
+            if std::env::var("BAR_DBG").is_ok() && ms / 1000 > last_bar { last_bar = ms / 1000;
+                let (w, h) = (1280usize, 200usize); let mut px = vec![0xffffffu32; w * h];
+                draw_bar(&mut Canvas { buf: &mut px, w: w as i32, h: h as i32, sc: 1.0 }, &mut ld, Duration::from_millis(ms), 1.0, 1280.0, &bar_font, &mut bar_cache);
+                let filled = px[2 * w..3 * w].iter().filter(|&&c| c == 0x1a73e8).count();
+                let ink: usize = px[40 * w..120 * w].iter().filter(|&&c| c != 0xffffff).count();
+                println!("  полоса на {ms} мс: закрашено {:.0}% · пикселей подписи {ink} · подпись: {} | {}", filled as f64 * 100.0 / w as f64, ld.stage, ld.scripts);
+            } }
+        Ok(_) => {} Err(_) => { println!("нет ответа"); return; } } }
     let mut scroll = 0.0f32;
     let show = |page: &Page, scroll: f32| { let t = Instant::now(); let s = build(page, &fonts, vw, vh, 1.0); println!("  раскладка {:.0} мс, высота {:.0}, коробок {}, на экране: {}", t.elapsed().as_secs_f64() * 1000.0, s.h, s.items.len(), screen_text(&s, scroll, vh));
         let srcs: Vec<&String> = s.items.iter().filter_map(|x| x.2.src.as_ref()).collect();
@@ -343,7 +439,7 @@ fn main() {
     let mut app = App {
         proxy: el.create_proxy(), eng: None, gen: 0, url, history: vec![], status: String::new(), page: None, scene: None, dirty: false,
         fonts: Fonts::from_files(&pa, &pb), fr, fb, cache: HashMap::new(), vw: 0.0, scroll: 0.0, sent_scroll: 0.0, mouse: (0.0, 0.0), queue: vec![], typing: false, imgs: HashMap::new(), asked: Default::default(), img_tx: None,
-        last_tick: Instant::now(), t_open: Instant::now(), win: None, surf: None,
+        last_tick: Instant::now(), t_open: Instant::now(), win: None, surf: None, load: Load::default(),
     };
     el.run_app(&mut app).unwrap();
 }

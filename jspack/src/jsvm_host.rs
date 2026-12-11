@@ -127,6 +127,7 @@ impl VM {
             while let Ok(x) = rx.try_recv() { if let Some(cb) = self.host.net_cbs.remove(&x.0) { got.push((cb, x.1)); } }
         }
         let n = got.len();
+        if n > 0 { prog("net", self.host.net_cbs.len(), self.host.n_fetch); }
         for (cb, r) in got {
             let v = self.resp_v(r);
             if self.call_fn(&cb, V::U, vec![v]).is_none() { let e = self.exc.take().unwrap(); self.report(&e, "в ответе сети"); }
@@ -194,8 +195,10 @@ impl VM {
                         if trace { eprintln!("  сеть фоном {:.0} мс {}", tf.elapsed().as_secs_f64() * 1000.0, key.chars().take(90).collect::<String>()); }
                         let _ = tx.send((id, r));
                     });
+                    prog("net", self.host.net_cbs.len(), self.host.n_fetch);
                     return V::U;
                 }
+                prog("fetch", 0, self.host.n_fetch);
                 let tf = Instant::now(); let rq = net::request(&method, &key, &hs, raw.as_deref()); self.host.t_fetch += tf.elapsed().as_secs_f64() * 1000.0;
                 if std::env::var("NET_TIME").is_ok() { eprintln!("  сеть {:.0} мс {}", tf.elapsed().as_secs_f64() * 1000.0, key.chars().take(90).collect::<String>()); }
                 if let Some(r) = &rq { if r.status >= 400 && std::env::var("NET_LOG").is_ok() { eprintln!("  запрос {:?}\n  тело {}\n  ответ {}", hs, body.as_deref().unwrap_or("").chars().take(400).collect::<String>(), r.text().chars().take(300).collect::<String>()); } }
@@ -238,6 +241,7 @@ impl VM {
                 }
             }
         }
+        if !with_value { prog("compile", src.len(), self.host.ok + self.host.failed.len() + 1); }
         let mut stat = std::mem::take(&mut self.host.stat);
         let (pfid, top) = load_script(self, &mut cp, &tree, false, false, &mut stat);
         self.host.stat = stat; self.host.comp = Some(cp);
@@ -251,6 +255,7 @@ impl VM {
         let saved = self.exc.take();
         let r = exec_script_keep(self, pfid, &top);
         self.host.t_exec += t1.elapsed().as_secs_f64() * 1000.0;
+        if !with_value { prog("run", self.host.src_bytes, self.host.ok + self.host.failed.len() + 1); }
         match r {
             None => { if saved.is_some() { self.exc = saved; } if with_value { let g = self.global.clone(); Ok(self.get_prop(&g, k)) } else { Ok(V::U) } }
             Some(e) => {
