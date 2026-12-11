@@ -2,8 +2,8 @@ pub mod css;
 pub mod html;
 pub mod layout;
 pub mod paint;
-pub mod style;
 pub mod snapshot;
+pub mod style;
 pub mod svg;
 
 pub const UA: &str = r#"
@@ -35,14 +35,27 @@ caption { text-align: center }
 hr { border: 1px inset; margin: .5em auto }
 "#;
 
-
-pub struct Page { pub dom: Vec<html::Node>, pub list: Vec<(String, String)> }
+pub struct Page {
+    pub dom: Vec<html::Node>,
+    pub list: Vec<(String, String)>,
+}
 
 /// Загружает отчёт jsvm (поле html) и список css-файлов страницы.
 pub fn load(rep: &str, cssdir: Option<&str>) -> Page {
     let j: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(rep).unwrap()).unwrap();
     let dom = html::parse(j["html"].as_str().expect("в отчёте нет html"));
-    let list = cssdir.map(|d| std::fs::read_to_string(format!("{d}/list.txt")).unwrap_or_default().lines().filter_map(|l| { let (i, u) = l.split_once(' ')?; Some((u.to_string(), format!("{d}/{i}.css"))) }).collect()).unwrap_or_default();
+    let list = cssdir
+        .map(|d| {
+            std::fs::read_to_string(format!("{d}/list.txt"))
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|l| {
+                    let (i, u) = l.split_once(' ')?;
+                    Some((u.to_string(), format!("{d}/{i}.css")))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     Page { dom, list }
 }
 
@@ -57,12 +70,29 @@ pub fn sheet(p: &Page, env: &css::Env) -> (css::Sheet, usize) {
             // текст стиля лежит в дочерних текстовых узлах
             let t: String = nd.kids.iter().map(|&k| p.dom[k].text.as_str()).collect::<Vec<_>>().concat();
             let t = if t.is_empty() { nd.text.clone() } else { t };
-            sheet.add_css(&t, env, 1); ncss += t.len();
+            sheet.add_css(&t, env, 1);
+            ncss += t.len();
         }
         if nd.tag == "link" && nd.attr("rel").map_or(false, |r| r.contains("stylesheet")) {
-            if let Some(h) = nd.attr("href") { if let Some((u, f)) = p.list.iter().find(|(u, _)| u == h || u.ends_with(h) || h.ends_with(u.as_str())) { if used.insert(u.clone()) { if let Ok(t) = std::fs::read_to_string(f) { ncss += t.len(); sheet.add_css(&t, env, 1); } } } }
+            if let Some(h) = nd.attr("href") {
+                if let Some((u, f)) = p.list.iter().find(|(u, _)| u == h || u.ends_with(h) || h.ends_with(u.as_str())) {
+                    if used.insert(u.clone()) {
+                        if let Ok(t) = std::fs::read_to_string(f) {
+                            ncss += t.len();
+                            sheet.add_css(&t, env, 1);
+                        }
+                    }
+                }
+            }
         }
     }
-    for (u, f) in &p.list { if !used.contains(u) { if let Ok(t) = std::fs::read_to_string(f) { ncss += t.len(); sheet.add_css(&t, env, 1); } } }
+    for (u, f) in &p.list {
+        if !used.contains(u) {
+            if let Ok(t) = std::fs::read_to_string(f) {
+                ncss += t.len();
+                sheet.add_css(&t, env, 1);
+            }
+        }
+    }
     (sheet, ncss)
 }
