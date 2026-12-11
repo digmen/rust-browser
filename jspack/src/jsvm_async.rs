@@ -21,7 +21,7 @@ impl VM {
             let gb = g.borrow(); let ci = self.gcache.get(k as usize).copied().unwrap_or(u32::MAX) as usize;
             match gb.props.get(ci) {
                 Some((x, v)) if *x == k => Some(v.clone()),
-                _ => match gb.props.iter().position(|(x, _)| *x == k) {
+                _ => match gb.props.pos(k) {
                     Some(i) => { if (k as usize) < self.gcache.len() { self.gcache[k as usize] = i as u32; } Some(gb.props[i].1.clone()) }
                     None => None,
                 },
@@ -40,7 +40,7 @@ impl VM {
     fn gset(&mut self, k: u32, v: V) {
         let g = self.global.clone();
         if let V::O(o) = &g {
-            let hit = { let ob = o.borrow(); ob.props.iter().find(|(x, _)| *x == k).map(|(_, x)| if let V::Acc(a) = x { Some(a.1.clone()) } else { None }) };
+            let hit = { let ob = o.borrow(); ob.props.at(k).map(|(_, x)| if let V::Acc(a) = x { Some(a.1.clone()) } else { None }) };
             if let Some(Some(V::Nat(Nat::GSlotSet(s, i)))) = hit { unsafe { (&mut *self.scripts[s as usize].s.get())[i as usize] = v; } return; }
         }
         self.set_prop(&g, k, v)

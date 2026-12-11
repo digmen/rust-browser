@@ -62,7 +62,7 @@ impl MapData {
 }
 
 const FROZEN: u32 = u32::MAX; const NOEXT: u32 = u32::MAX - 1;
-fn new_o(proto: &V, kind: Kind) -> V { V::O(Rc::new(RefCell::new(Obj { props: Vec::new(), proto: proto.clone(), kind, hidden: Vec::new() }))) }
+fn new_o(proto: &V, kind: Kind) -> V { V::O(Rc::new(RefCell::new(Obj { props: Props::default(), proto: proto.clone(), kind, hidden: Vec::new() }))) }
 fn callable(v: &V) -> bool { match v { V::C(_) | V::Nat(_) => true, V::O(o) => matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)), _ => false } }
 fn is_index(s: &str) -> bool { !s.is_empty() && s.len() < 11 && s.bytes().all(|b| b.is_ascii_digit()) && (s == "0" || !s.starts_with('0')) && s.parse::<u64>().map_or(false, |x| x < u32::MAX as u64) }
 fn str_to_num(s: &str) -> f64 {
@@ -291,9 +291,9 @@ impl VM {
     }
     fn own_has(&mut self, o: &V, k: u32) -> bool {
         match o {
-            V::O(m) => m.borrow().props.iter().any(|(x, _)| *x == k),
-            V::C(c) => k == self.kk.prototype || c.obj.get().map_or(false, |m| m.borrow().props.iter().any(|(x, _)| *x == k)),
-            V::Re(r) => &*self.keys[k as usize] == "lastIndex" || r.obj.get().map_or(false, |m| m.borrow().props.iter().any(|(x, _)| *x == k)),
+            V::O(m) => m.borrow().props.pos(k).is_some(),
+            V::C(c) => k == self.kk.prototype || c.obj.get().map_or(false, |m| m.borrow().props.pos(k).is_some()),
+            V::Re(r) => &*self.keys[k as usize] == "lastIndex" || r.obj.get().map_or(false, |m| m.borrow().props.pos(k).is_some()),
             V::A(a) => k == self.k_length || { let s = &self.keys[k as usize]; is_index(s) && s.parse::<usize>().ok().and_then(|i| a.borrow().get(i).map(|x| !matches!(x, V::H))).unwrap_or(false) } || self.arr_extra(a).map_or(false, |ps| ps.iter().any(|(x, _)| *x == k)),
             V::S(s) => k == self.k_length || { let t = &self.keys[k as usize]; is_index(t) && t.parse::<usize>().unwrap() < s.encode_utf16().count() },
             _ => false,
@@ -315,14 +315,14 @@ impl VM {
     }
     // объект, в котором лежат свойства функции (создаётся при первой записи)
     fn reobj(&self, r: &Rc<ReObj>) -> Rc<RefCell<Obj>> {
-        r.obj.get_or_init(|| Rc::new(RefCell::new(Obj { props: Vec::new(), proto: self.pr.regexp.clone(), kind: Kind::Plain, hidden: Vec::new() }))).clone()
+        r.obj.get_or_init(|| Rc::new(RefCell::new(Obj { props: Props::default(), proto: self.pr.regexp.clone(), kind: Kind::Plain, hidden: Vec::new() }))).clone()
     }
     fn fobj(&self, c: &Rc<Clo>) -> Rc<RefCell<Obj>> {
-        c.obj.get_or_init(|| Rc::new(RefCell::new(Obj { props: Vec::new(), proto: self.pr.function.clone(), kind: Kind::Plain, hidden: Vec::new() }))).clone()
+        c.obj.get_or_init(|| Rc::new(RefCell::new(Obj { props: Props::default(), proto: self.pr.function.clone(), kind: Kind::Plain, hidden: Vec::new() }))).clone()
     }
     fn fn_prototype(&mut self, c: &Rc<Clo>) -> V {
         let o = self.fobj(c); let kp = self.kk.prototype;
-        if let Some((_, v)) = o.borrow().props.iter().find(|(x, _)| *x == kp) { return v.clone(); }
+        if let Some((_, v)) = o.borrow().props.at(kp) { return v.clone(); }
         let p = new_o(&self.pr.object, Kind::Plain);
         if let V::O(pm) = &p { let kc = self.kk.constructor; pm.borrow_mut().props.push((kc, V::C(c.clone()))); pm.borrow_mut().hidden.push(kc); }
         let mut ob = o.borrow_mut(); ob.props.push((kp, p.clone())); ob.hidden.push(kp);
@@ -333,7 +333,7 @@ impl VM {
         let mut p = self.proto_of(o);
         for _ in 0..1000 {
             let nx = match &p {
-                V::O(m) => { let mb = m.borrow(); if let Some((_, v)) = mb.props.iter().find(|(x, _)| *x == k) { return if let V::Acc(a) = v { Some(a.1.clone()) } else { None }; } mb.proto.clone() }
+                V::O(m) => { let mb = m.borrow(); if let Some((_, v)) = mb.props.at(k) { return if let V::Acc(a) = v { Some(a.1.clone()) } else { None }; } mb.proto.clone() }
                 V::C(c) => match c.obj.get() { Some(m) => V::O(m.clone()), None => self.pr.function.clone() },
                 _ => return None,
             };
@@ -344,7 +344,7 @@ impl VM {
     fn define_own(&mut self, o: &V, k: u32, v: V, hidden: bool) {
         let m = match o { V::O(m) => m.clone(), V::C(c) => self.fobj(c), V::Re(r) => self.reobj(r), V::A(a) => { let a = a.clone(); return self.set_elem(&V::A(a), &V::S(self.keys[k as usize].clone()), v); } _ => return };
         let mut mb = m.borrow_mut();
-        match mb.props.iter_mut().find(|(x, _)| *x == k) { Some(x) => x.1 = v, None => mb.props.push((k, v)) }
+        match mb.props.at_mut(k) { Some(x) => x.1 = v, None => mb.props.push((k, v)) }
         if hidden { if !mb.hidden.contains(&k) { mb.hidden.push(k) } } else { mb.hidden.retain(|x| *x != k) }
     }
     // собственные ключи: целые по возрастанию, затем строки в порядке добавления; символьные пропускаются
@@ -375,7 +375,7 @@ impl VM {
     }
     fn mk_iter(&self, xs: Vec<V>) -> V { new_o(&self.pr.iter, Kind::Iter(xs, 0)) }
     fn iter_result(&self, v: V, done: bool) -> V {
-        V::O(Rc::new(RefCell::new(Obj { props: vec![(self.kk.value, v), (self.kk.done, V::B(done))], proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Vec::new() })))
+        V::O(Rc::new(RefCell::new(Obj { props: Props::from_vec(vec![(self.kk.value, v), (self.kk.done, V::B(done))]), proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Vec::new() })))
     }
     // всё, что отдаёт перебор for-of / Array.from / spread
     fn iterate(&mut self, v: &V) -> Option<Vec<V>> {
@@ -552,8 +552,8 @@ impl VM {
     }
     fn descriptor(&mut self, o: &V, k: u32) -> V {
         let found: Option<(V, bool)> = match o {
-            V::O(m) => { let mb = m.borrow(); mb.props.iter().find(|(x, _)| *x == k).map(|(_, v)| (v.clone(), !mb.hidden.contains(&k))) }
-            V::C(c) => { if k == self.kk.prototype { Some((self.fn_prototype(c), false)) } else { c.obj.get().and_then(|m| { let mb = m.borrow(); mb.props.iter().find(|(x, _)| *x == k).map(|(_, v)| (v.clone(), !mb.hidden.contains(&k))) }) } }
+            V::O(m) => { let mb = m.borrow(); mb.props.at(k).map(|(_, v)| (v.clone(), !mb.hidden.contains(&k))) }
+            V::C(c) => { if k == self.kk.prototype { Some((self.fn_prototype(c), false)) } else { c.obj.get().and_then(|m| { let mb = m.borrow(); mb.props.at(k).map(|(_, v)| (v.clone(), !mb.hidden.contains(&k))) }) } }
             V::A(_) | V::S(_) => if self.own_has(o, k) { let v = self.get_prop(o, k); Some((v, k != self.k_length)) } else { None },
             _ => None,
         };
@@ -574,7 +574,7 @@ impl VM {
         let existed = self.own_has(o, k);
         let en = if self.has_prop(d, ke) { let e = self.get_prop(d, ke); truthy(&e) } else if existed { match o { V::O(m) => !m.borrow().hidden.contains(&k), _ => true } } else { false };
         if hg || hs {
-            let old = match o { V::O(m) => m.borrow().props.iter().find(|(x, _)| *x == k).and_then(|(_, v)| if let V::Acc(a) = v { Some((a.0.clone(), a.1.clone())) } else { None }), _ => None };
+            let old = match o { V::O(m) => m.borrow().props.at(k).and_then(|(_, v)| if let V::Acc(a) = v { Some((a.0.clone(), a.1.clone())) } else { None }), _ => None };
             let g = if hg { self.get_prop(d, kg) } else { old.as_ref().map_or(V::U, |x| x.0.clone()) };
             let s = if hs { self.get_prop(d, kset) } else { old.as_ref().map_or(V::U, |x| x.1.clone()) };
             if !matches!(s, V::U) { self.n_setters += 1; }
@@ -1196,7 +1196,7 @@ impl VM {
         g.extend(errs);
         self.setup_typed(&mut g);
         let kn = self.kk.name;
-        for (k, v) in &g { if let V::O(o) = v { let isf = matches!(o.borrow().kind, Kind::Fn(_)); if isf && !o.borrow().props.iter().any(|(x, _)| *x == kn) { self.define_own(v, kn, V::S(k.as_str().into()), true); } } }
+        for (k, v) in &g { if let V::O(o) = v { let isf = matches!(o.borrow().kind, Kind::Fn(_)); if isf && !o.borrow().props.pos(kn).is_some() { self.define_own(v, kn, V::S(k.as_str().into()), true); } } }
         let glob = self.global.clone();
         for (k, v) in &g { val(self, &glob, k, v.clone()); }
         for k in ["globalThis", "window", "self", "global"] { val(self, &glob, k, glob.clone()); g.push((k.into(), glob.clone())); }
