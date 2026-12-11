@@ -20,6 +20,8 @@ enum Nat {
     ItNext, RetThis, JParse, JStringify, DateNow, DGetTime, DToISO, EncURI(bool), DecURI, LogErr, Escape, Unescape,
     GSlot(u32, u32), GSlotSet(u32, u32),
     PromiseCtor, PThen, PCatch, PFinally, PResolveS, PRejectS, PAll(u8), PWithResolvers, PFn(u8), QueueMicro, SetTimer(u8), ClearTimer, PerfNow, IdleLeft,
+    ABufCtor, ABufLen, ABufSlice, ABufIsView, TACtor(u8), TAFrom(u8), TAOf(u8), TALen, TAByteLen, TAByteOff, TABuf, TASet, TASub, DVCtor, DVGet(u8), DVSet(u8),
+    TEncCtor, TDecCtor, TEncode, TDecode, Btoa, Atob, CopyWithin,
 }
 
 // ключ словаря Map/Set: равенство SameValueZero
@@ -360,6 +362,7 @@ impl VM {
                     Kind::Map(m) => return Some(m.items().into_iter().map(|(k, v)| arr(vec![k, v])).collect()),
                     Kind::Set(m) => return Some(m.items().into_iter().map(|(k, _)| k).collect()),
                     Kind::Iter(xs, i) => { let r = xs[*i..].to_vec(); *i = xs.len(); return Some(r); }
+                    Kind::Typed(t) => return Some(t.values().into_iter().map(V::F).collect()),
                     _ => {}
                 }
             }
@@ -383,6 +386,7 @@ impl VM {
     fn arr_like(&mut self, v: &V) -> Option<Vec<V>> {
         match v {
             V::A(a) => Some(a.borrow().clone()),
+            V::O(_) if ta_of(v).is_some() => Some(ta_of(v).unwrap().values().into_iter().map(V::F).collect()),
             V::O(_) => {
                 let l = self.get_prop(v, self.k_length); let n = self.num(&l); let n = if n.is_nan() { 0 } else { n as usize };
                 let mut out = Vec::with_capacity(n.min(1 << 20));
@@ -671,7 +675,10 @@ impl VM {
         if matches!(n, PromiseCtor | PThen | PCatch | PFinally | PResolveS | PRejectS | PAll(_) | PWithResolvers | PFn(_) | QueueMicro | SetTimer(_) | ClearTimer | PerfNow | IdleLeft) { return self.async_native(n, this, args, nt); }
         if let GSlot(s, i) = n { return self.slot_get(s, i); }
         if let GSlotSet(s, i) = n { unsafe { (&mut *self.scripts[s as usize].s.get())[i as usize] = a(0); } return V::U; }
+        if matches!(n, ABufCtor | ABufLen | ABufSlice | ABufIsView | TACtor(_) | TAFrom(_) | TAOf(_) | TALen | TAByteLen | TAByteOff | TABuf | TASet | TASub | DVCtor | DVGet(_) | DVSet(_)
+            | TEncCtor | TDecCtor | TEncode | TDecode | Btoa | Atob) { return self.typed_native(n, this, args, nt); }
         if let V::A(_) = this { if let Some(v) = self.arr_native(n, &this, args) { return v; } }
+        if let Some(t) = ta_of(&this) { if let Some(v) = self.ta_arr_method(n, &this, t, args) { return v; } }
         if let V::O(o) = &this {
             let plain = !matches!(o.borrow().kind, Kind::Prim(_) | Kind::Map(_) | Kind::Set(_));
             if plain && matches!(n, Slice | Join | IndexOf | LastIndexOf | Includes | ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | Find | FindIndex | At | Keys | Values | Entries) {
@@ -755,7 +762,7 @@ impl VM {
             OGetNames => { let ks = self.own_keys(&a(0), false); arr(ks.into_iter().map(|k| V::S(self.keys[k as usize].clone())).collect()) }
             OGetSyms => {
                 let ks: Vec<u32> = match a(0) { V::O(m) => m.borrow().props.iter().map(|x| x.0).collect(), _ => vec![] };
-                arr(ks.into_iter().filter(|k| self.sym_key(*k)).map(V::Sym).collect())
+                arr(ks.into_iter().filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).map(V::Sym).collect())
             }
             OGetProto => { let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } self.proto_of(&o) }
             OSetProto => {
@@ -1067,6 +1074,9 @@ impl VM {
             ("encodeURIComponent".into(), V::Nat(EncURI(true))), ("encodeURI".into(), V::Nat(EncURI(false))), ("decodeURIComponent".into(), V::Nat(DecURI)), ("decodeURI".into(), V::Nat(DecURI)), ("escape".into(), V::Nat(Escape)), ("unescape".into(), V::Nat(Unescape)),
         ];
         g.extend(errs);
+        self.setup_typed(&mut g);
+        let kn = self.kk.name;
+        for (k, v) in &g { if let V::O(o) = v { let isf = matches!(o.borrow().kind, Kind::Fn(_)); if isf && !o.borrow().props.iter().any(|(x, _)| *x == kn) { self.define_own(v, kn, V::S(k.as_str().into()), true); } } }
         let glob = self.global.clone();
         for (k, v) in &g { val(self, &glob, k, v.clone()); }
         for k in ["globalThis", "window", "self", "global"] { val(self, &glob, k, glob.clone()); g.push((k.into(), glob.clone())); }

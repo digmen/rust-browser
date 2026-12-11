@@ -5,7 +5,7 @@ use oxc::allocator::Allocator;
 use oxc::parser::Parser;
 use oxc::span::SourceType;
 use rustc_hash::{FxHashMap, FxHashSet};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::cell::{RefCell, UnsafeCell};
 use std::rc::{Rc, Weak};
 use std::time::Instant;
@@ -42,13 +42,37 @@ fn parse_tree(src: &str) -> Option<Value> {
     Some(Value::deserialize(&mut de).unwrap())
 }
 fn unescape(s: &str) -> String {
-    let mut o = String::new(); let mut it = s.chars();
-    while let Some(ch) = it.next() {
+    let c: Vec<char> = s.chars().collect(); let mut o = String::with_capacity(s.len()); let mut i = 0;
+    let hex = |c: &[char]| -> Option<u32> { if c.is_empty() { return None; } let t: String = c.iter().collect(); u32::from_str_radix(&t, 16).ok() };
+    // \uXXXX или \u{...} начиная с позиции p (сразу после 'u'); возвращает код и новую позицию
+    let uesc = |p: usize| -> Option<(u32, usize)> {
+        if c.get(p) == Some(&'{') { let e = (p..c.len()).find(|&k| c[k] == '}')?; Some((hex(&c[p + 1..e])?, e + 1)) }
+        else if p + 4 <= c.len() { Some((hex(&c[p..p + 4])?, p + 4)) } else { None }
+    };
+    while i < c.len() {
+        let ch = c[i]; i += 1;
         if ch != '\\' { o.push(ch); continue; }
-        match it.next() {
-            Some('n') => o.push('\n'), Some('t') => o.push('\t'), Some('r') => o.push('\r'), Some('0') => o.push('\0'),
-            Some('u') => { let h: String = it.by_ref().take(4).collect(); o.push(char::from_u32(u32::from_str_radix(&h, 16).unwrap_or(0xFFFD)).unwrap_or('\u{FFFD}')); }
-            Some(x) => o.push(x), None => {}
+        let Some(&x) = c.get(i) else { break }; i += 1;
+        match x {
+            'n' => o.push('\n'), 't' => o.push('\t'), 'r' => o.push('\r'), 'b' => o.push('\u{8}'), 'f' => o.push('\u{c}'), 'v' => o.push('\u{b}'),
+            '\r' => { if c.get(i) == Some(&'\n') { i += 1; } } '\n' | '\u{2028}' | '\u{2029}' => {}
+            'x' => match c.get(i..i + 2).and_then(hex) { Some(v) => { o.push(char::from_u32(v).unwrap()); i += 2; } None => o.push('x') },
+            'u' => match uesc(i) {
+                Some((v, ni)) => {
+                    i = ni;
+                    if (0xD800..0xDC00).contains(&v) && c.get(i) == Some(&'\\') && c.get(i + 1) == Some(&'u') {
+                        if let Some((lo, nj)) = uesc(i + 2) { if (0xDC00..0xE000).contains(&lo) { o.push(char::from_u32(0x10000 + ((v - 0xD800) << 10) + (lo - 0xDC00)).unwrap_or('\u{FFFD}')); i = nj; continue; } }
+                    }
+                    o.push(char::from_u32(v).unwrap_or('\u{FFFD}'));
+                }
+                None => o.push('u'),
+            },
+            '0'..='7' => {
+                let mut v = x as u32 - 48; let mx = if x <= '3' { 2 } else { 1 }; let mut k = 0;
+                while k < mx { match c.get(i) { Some(&d) if ('0'..='7').contains(&d) => { v = v * 8 + (d as u32 - 48); i += 1; k += 1; } _ => break } }
+                o.push(char::from_u32(v).unwrap());
+            }
+            x => o.push(x),
         }
     }
     o
@@ -59,7 +83,7 @@ fn unescape(s: &str) -> String {
 enum Op {
     Undef, Null, True, False, Int, Const, Load, Store, Tee, LoadUp, StoreUp, TeeUp, Bin, Un, ToNum, Inc, Dec,
     Jmp, JF, JT, JFK, JTK, JNK, GetProp, SetProp, GetElem, SetElem, UpdProp, UpdElem, Dup, Dup2, Pop,
-    MethodGet, MethodGetE, Regex, Call, CallM, New, Ret, RetU, Closure, MkArr, NewObj, InitProp, InitElem, InitAcc, InitAccE, This, Unsup,
+    MethodGet, MethodGetE, Regex, Call, CallM, New, Ret, RetU, Closure, MkArr, NewObj, InitProp, InitElem, InitAcc, InitAccE, This, Unsup, ArrPush, ArrSpread, ObjSpread, InitMeth, InitMethE, ClsExt, SuperCall,
     OptJ, DefJ, GGet, GSet, IterKeys, IterVals, IterNext, TryPush, TryPop, Throw, DelProp, DelElem,
     // склеенные пары
     LL, LBin, IBin, BinJF, IncL, DecL, LBinJF, IBinJF, SetElemP, SetPropP, LLGetElem, LGetProp, LLSetElemP,
@@ -75,8 +99,8 @@ fn opi(s: &str) -> Option<u32> { OPS.iter().position(|o| *o == s).map(|i| i as u
 enum K { F(f64), S(String) }
 
 struct FnC { names: FxHashMap<u32, u32>, nslots: u32, nparams: u32, code: Vec<Ins>, labels: Vec<Option<u32>>,
-    loops: Vec<(Option<String>, u32, u32)>, pending: Vec<String>, args_slot: u32, strict: bool, arrow: bool }
-struct FnOut { nslots: u32, nparams: u32, code: Vec<Ins>, labels: Vec<u32>, args_slot: u32, sloppy: bool }
+    loops: Vec<(Option<String>, u32, u32)>, pending: Vec<String>, args_slot: u32, strict: bool, arrow: bool, rest: bool }
+struct FnOut { nslots: u32, nparams: u32, code: Vec<Ins>, labels: Vec<u32>, args_slot: u32, sloppy: bool, rest: bool, name: u32 }
 // тело функции обращается к arguments (вложенные обычные функции не считаются, стрелочные — считаются)
 // есть ли в теле стрелочная функция, обращающаяся к this (this у стрелки берётся из внешней функции)
 fn arrow_this(v: &Value, in_arrow: bool) -> bool {
@@ -84,7 +108,7 @@ fn arrow_this(v: &Value, in_arrow: bool) -> bool {
         Value::Object(m) => {
             let t = ty(v);
             if t == "FunctionExpression" || t == "FunctionDeclaration" { return false; }
-            if t == "ThisExpression" { return in_arrow; }
+            if t == "ThisExpression" || t == "Super" { return in_arrow; }
             let ia = in_arrow || t == "ArrowFunctionExpression";
             m.values().any(|x| arrow_this(x, ia))
         }
@@ -148,7 +172,8 @@ const NOC: u32 = u32::MAX;
 #[derive(Default)]
 struct Comp { strs: Vec<String>, str_id: FxHashMap<String, u32>, consts: Vec<K>, const_id: FxHashMap<String, u32>,
     fns: Vec<FnOut>, fs: Vec<FnC>, bad: FxHashMap<String, usize>, bad_nodes: usize, last_top: Vec<(u32, u32)>,
-    unsup: FxHashMap<String, usize>, unsup_nodes: usize, chain: Vec<u32>, tmp: u32, regexes: Vec<String> }
+    unsup: FxHashMap<String, usize>, unsup_nodes: usize, chain: Vec<u32>, tmp: u32, regexes: Vec<String>,
+    cls: Vec<(Option<String>, Option<String>, bool)>, ncls: u32, fn_name: Option<String> }
 
 fn ty(v: &Value) -> &str { v.get("type").and_then(|t| t.as_str()).unwrap_or("") }
 fn is_fn(t: &str) -> bool { matches!(t, "FunctionExpression" | "FunctionDeclaration" | "ArrowFunctionExpression") }
@@ -257,10 +282,12 @@ impl Comp {
         }
     }
     fn func(&mut self, node: &Value, program: bool) -> u32 {
+        let fname = node["id"]["name"].as_str().map(String::from).or_else(|| self.fn_name.take()); self.fn_name = None;
+        let fname = match fname { Some(n) => self.name(&n), None => u32::MAX };
         let body = if program { node } else { &node["body"] };
         let arrow = ty(node) == "ArrowFunctionExpression";
         let strict = self.fs.last().map_or(false, |f| f.strict) || (!tru(&node["expression"]) && has_use_strict(body));
-        self.fs.push(FnC { names: FxHashMap::default(), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow });
+        self.fs.push(FnC { names: FxHashMap::default(), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false });
         let mut pats = Vec::new();
         if !program {
             for (i, p) in node["params"].as_array().unwrap().iter().enumerate() {
@@ -268,6 +295,7 @@ impl Comp {
                 else { self.declare(&format!(" p{}", i)); pats.push((i, p)); }
             }
             let np = self.f().nslots; self.f().nparams = np;
+            if node["params"].as_array().unwrap().last().map_or(false, |p| ty(p) == "RestElement") { self.f().nparams = np - 1; self.f().rest = true; }
             for (_, p) in &pats { let mut ns = Vec::new(); pat_names(p, &mut ns); for n in ns { self.declare(n); } }
             if ty(node) != "ArrowFunctionExpression" && uses_args(body) { let s = self.declare("arguments"); self.f().args_slot = s; }
         }
@@ -275,7 +303,7 @@ impl Comp {
         if tru(&node["async"]) { self.unsup("async"); self.e(Op::Pop, 0); }
         if tru(&node["generator"]) { self.unsup("generator"); self.e(Op::Pop, 0); }
         for (i, p) in pats {
-            if ty(p) == "RestElement" { self.unsup("rest-param"); self.bind(&p["argument"]); continue; }
+            if ty(p) == "RestElement" { self.load(&format!(" p{}", i)); self.bind(&p["argument"]); continue; }
             self.load(&format!(" p{}", i)); self.bind(p);
         }
         let mut fd = Vec::new();
@@ -287,23 +315,95 @@ impl Comp {
         self.e(Op::RetU, 0);
         let f = self.fs.pop().unwrap();
         if program { self.last_top = f.names.iter().map(|(&k, &v)| (k, v)).collect(); }
-        self.fns.push(FnOut { nslots: f.nslots, nparams: f.nparams, code: f.code, labels: f.labels.into_iter().map(|l| l.unwrap()).collect(), args_slot: f.args_slot, sloppy: !f.strict && !f.arrow });
+        self.fns.push(FnOut { nslots: f.nslots, nparams: f.nparams, code: f.code, labels: f.labels.into_iter().map(|l| l.unwrap()).collect(), args_slot: f.args_slot, sloppy: !f.strict && !f.arrow, rest: f.rest, name: fname });
         (self.fns.len() - 1) as u32
     }
+    // класс переводится в обычные функции: конструктор, методы на prototype, поля через скрытую функцию " iN"
     fn class(&mut self, c: &Value) {
+        let pend = self.fn_name.take();
+        self.ncls += 1; let n = self.ncls;
+        let (cn, sn, inm) = (format!(" c{n}"), format!(" s{n}"), format!(" i{n}"));
+        let derived = !c["superClass"].is_null();
+        self.declare(&cn);
+        if derived { self.declare(&sn); self.expr(&c["superClass"]); self.store(&sn, false); }
+        let mut ctor = None; let mut fields = Vec::new(); let mut statics = Vec::new(); let mut meths = Vec::new();
         for m in c["body"]["body"].as_array().unwrap() {
-            if ty(m) == "MethodDefinition" && is_fn(ty(&m["value"])) { let fid = self.func(&m["value"], false); self.e(Op::Closure, fid); self.e(Op::Pop, 0); }
-            else if ty(m) == "PropertyDefinition" && !m["value"].is_null() { self.expr(&m["value"]); self.e(Op::Pop, 0); }
+            match ty(m) {
+                "MethodDefinition" if m["kind"] == "constructor" => ctor = Some(m["value"].clone()),
+                "MethodDefinition" => meths.push(m),
+                "PropertyDefinition" | "AccessorProperty" => if tru(&m["static"]) { statics.push(m) } else { fields.push(m) },
+                "StaticBlock" => statics.push(m),
+                _ => {}
+            }
         }
-        if !c["superClass"].is_null() { self.expr(&c["superClass"]); self.e(Op::Pop, 0); }
-        self.unsup("class");
+        let has_init = !fields.is_empty();
+        if has_init { self.declare(&inm); }
+        self.cls.push((if derived { Some(sn.clone()) } else { None }, if has_init { Some(inm.clone()) } else { None }, false));
+        let mut f = ctor.unwrap_or_else(|| if derived {
+            json!({"type":"FunctionExpression","params":[{"type":"RestElement","argument":{"type":"Identifier","name":" args"}}],
+                "body":{"type":"BlockStatement","body":[{"type":"ExpressionStatement","expression":{"type":"CallExpression","callee":{"type":"Super"},
+                "arguments":[{"type":"SpreadElement","argument":{"type":"Identifier","name":" args"}}]}}]}})
+        } else { json!({"type":"FunctionExpression","params":[],"body":{"type":"BlockStatement","body":[]}}) });
+        if !c["id"].is_null() { f["id"] = c["id"].clone(); } else if let Some(p) = pend { self.fn_name = Some(p); }
+        if !derived && has_init {
+            let call = json!({"type":"ExpressionStatement","expression":{"type":"CallExpression","callee":{"type":"MemberExpression","object":{"type":"Identifier","name":inm},
+                "property":{"type":"Identifier","name":"call"},"computed":false},"arguments":[{"type":"ThisExpression"}]}});
+            f["body"]["body"].as_array_mut().unwrap().insert(0, call);
+        }
+        let fid = self.func(&f, false); self.e(Op::Closure, fid); self.store(&cn, false);
+        if ty(c) == "ClassDeclaration" { if let Some(nm) = c["id"]["name"].as_str() { self.load(&cn); self.store(nm, false); } }
+        if derived { self.load(&cn); self.load(&sn); self.e(Op::ClsExt, 0); }
+        for m in meths {
+            let st = tru(&m["static"]); self.cls.last_mut().unwrap().2 = st;
+            self.load(&cn); if !st { let k = self.name("prototype"); self.e(Op::GetProp, k); }
+            let kind = match m["kind"].as_str() { Some("get") => 1, Some("set") => 2, _ => 0 };
+            let key = self.class_key(&m["key"], tru(&m["computed"]));
+            if let Some(k) = key { let kn = self.strs[k as usize].trim_start_matches('\u{1}').to_string(); self.fn_name = Some(match kind { 1 => format!("get {kn}"), 2 => format!("set {kn}"), _ => kn }); }
+            let fid = self.func(&m["value"], false); self.e(Op::Closure, fid);
+            match key { Some(k) => self.f().code.push(Ins { op: Op::InitMeth, a: k, b: kind }), None => self.f().code.push(Ins { op: Op::InitMethE, a: 0, b: kind }) }
+            self.e(Op::Pop, 0);
+        }
+        let def = |m: &Value| json!({"type":"ExpressionStatement","expression":{"type":" Def","obj":{"type":"ThisExpression"},"key":m["key"].clone(),"computed":m["computed"].clone(),
+            "value":if m["value"].is_null() { json!({"type":"Identifier","name":"undefined"}) } else { m["value"].clone() }}});
+        if has_init {
+            self.cls.last_mut().unwrap().2 = false;
+            let body: Vec<Value> = fields.iter().map(|m| def(m)).collect();
+            let fe = json!({"type":"FunctionExpression","params":[],"body":{"type":"BlockStatement","body":body}});
+            let fid = self.func(&fe, false); self.e(Op::Closure, fid); self.store(&inm, false);
+        }
+        self.cls.last_mut().unwrap().2 = true;
+        for m in statics {
+            let body = if ty(m) == "StaticBlock" { m["body"].clone() } else { json!([def(m)]) };
+            let call = json!({"type":"CallExpression","callee":{"type":"MemberExpression","object":{"type":"FunctionExpression","params":[],"body":{"type":"BlockStatement","body":body}},
+                "property":{"type":"Identifier","name":"call"},"computed":false},"arguments":[{"type":"Identifier","name":cn}]});
+            self.expr_drop(&call);
+        }
+        self.cls.pop();
+        self.load(&cn);
+    }
+    // ключ метода/поля: имя (Some) или вычисляемое значение на стеке (None)
+    fn class_key(&mut self, k: &Value, computed: bool) -> Option<u32> {
+        if computed { self.expr(k); return None; }
+        let s = match ty(k) {
+            "Identifier" => k["name"].as_str().unwrap_or("?").to_string(),
+            "PrivateIdentifier" => format!("\u{1}#{}", k["name"].as_str().unwrap_or("?")),
+            "Literal" => match &k["value"] { Value::String(s) => s.clone(), Value::Number(n) => n.to_string(), _ => "?".into() },
+            _ => "?".into(),
+        };
+        Some(self.name(&s))
+    }
+    // объект, в котором ищется super.x: родитель (в static) или его prototype
+    fn super_home(&mut self) -> bool {
+        let Some((Some(sn), _, st)) = self.cls.last().cloned() else { return false };
+        self.load(&sn); if !st { let k = self.name("prototype"); self.e(Op::GetProp, k); }
+        true
     }
     fn loop_push(&mut self, lx: u32, lc: u32) { let f = self.f(); let name = f.pending.pop(); f.loops.push((name, lx, lc)); }
     fn stmt(&mut self, s: &Value) {
         match ty(s) {
             "ExpressionStatement" => self.expr_drop(&s["expression"]),
             "VariableDeclaration" => for d in s["declarations"].as_array().unwrap() {
-                if !d["init"].is_null() { self.expr(&d["init"]); self.bind(&d["id"]); }
+                if !d["init"].is_null() { if let Some(n) = d["id"]["name"].as_str() { self.name_next(&d["init"], n) } self.expr(&d["init"]); self.bind(&d["id"]); }
                 else if s["kind"] != "var" && ty(&d["id"]) == "Identifier" { self.e(Op::Undef, 0); self.bind(&d["id"]); }
             },
             "BlockStatement" => for x in s["body"].as_array().unwrap() { self.stmt(x); },
@@ -398,7 +498,7 @@ impl Comp {
     fn expr_drop(&mut self, e: &Value) {
         match ty(e) {
             "AssignmentExpression" if ty(&e["left"]) == "Identifier" && e["operator"] == "=" => {
-                self.expr(&e["right"]); self.store(e["left"]["name"].as_str().unwrap(), false);
+                self.name_next(&e["right"], e["left"]["name"].as_str().unwrap()); self.expr(&e["right"]); self.store(e["left"]["name"].as_str().unwrap(), false);
             }
             "UpdateExpression" if ty(&e["argument"]) == "Identifier" => {
                 let n = e["argument"]["name"].as_str().unwrap();
@@ -408,14 +508,25 @@ impl Comp {
         }
     }
     fn member_obj_key(&mut self, m: &Value) -> Option<u32> {
-        self.expr(&m["object"]);
+        if ty(&m["object"]) == "Super" { if !self.super_home() { self.e(Op::Undef, 0); self.unsup("super"); } } else { self.expr(&m["object"]); }
         if tru(&m["optional"]) { let l = *self.chain.last().unwrap(); self.e(Op::OptJ, l); }
         if tru(&m["computed"]) { self.expr(&m["property"]); None }
-        else if ty(&m["property"]) == "PrivateIdentifier" { self.unsup("#private"); self.e(Op::Pop, 0); Some(self.name("#")) }
+        else if ty(&m["property"]) == "PrivateIdentifier" { Some(self.name(&format!("\u{1}#{}", m["property"]["name"].as_str().unwrap_or("?")))) }
         else { Some(self.name(m["property"]["name"].as_str().unwrap_or("?"))) }
     }
     fn args(&mut self, args: &[Value]) {
-        for a in args { if ty(a) == "SpreadElement" { self.expr(&a["argument"]); self.unsup("spread"); } else { self.expr(a) } }
+        for a in args { self.expr(a) }
+    }
+    // имя для безымянной функции/класса из места, куда её кладут (const f = () => …, { m: function(){} })
+    fn name_next(&mut self, v: &Value, n: &str) { if is_fn(ty(v)) || ty(v) == "ClassExpression" { self.fn_name = Some(n.to_string()) } }
+    fn has_spread(xs: &[Value]) -> bool { xs.iter().any(|x| ty(x) == "SpreadElement") }
+    fn spread_list(&mut self, xs: &[Value]) {
+        self.e(Op::MkArr, 0);
+        for x in xs {
+            if x.is_null() { self.e(Op::Undef, 0); self.e(Op::ArrPush, 0) }
+            else if ty(x) == "SpreadElement" { self.expr(&x["argument"]); self.e(Op::ArrSpread, 0) }
+            else { self.expr(x); self.e(Op::ArrPush, 0) }
+        }
     }
     fn expr(&mut self, e: &Value) {
         match ty(e) {
@@ -450,7 +561,10 @@ impl Comp {
             }
             "TaggedTemplateExpression" => { self.expr(&e["tag"]); self.expr(&e["quasi"]); self.e(Op::Pop, 0); self.unsup("tagged-template"); }
             "BinaryExpression" => match opi(e["operator"].as_str().unwrap()) {
-                Some(op) => { self.expr(&e["left"]); self.expr(&e["right"]); self.e(Op::Bin, op) }
+                Some(op) => {
+                    if ty(&e["left"]) == "PrivateIdentifier" { let k = self.konst(K::S(format!("\u{1}#{}", e["left"]["name"].as_str().unwrap_or("?")))); self.e(Op::Const, k); } else { self.expr(&e["left"]); }
+                    self.expr(&e["right"]); self.e(Op::Bin, op)
+                }
                 None => self.bad(e, true),
             },
             "LogicalExpression" => {
@@ -532,14 +646,24 @@ impl Comp {
             "CallExpression" | "NewExpression" => {
                 let args = e["arguments"].as_array().unwrap();
                 let c = &e["callee"];
-                if ty(c) == "Super" { self.args(args); self.unsup("super-call"); return; }
+                if ty(c) == "Super" {
+                    let Some((Some(sn), init, _)) = self.cls.last().cloned() else { for a in args { self.expr(a) } self.unsup("super-call"); return; };
+                    self.e(Op::This, 0); self.load(&sn);
+                    if Self::has_spread(args) { self.spread_list(args); self.f().code.push(Ins { op: Op::SuperCall, a: 0, b: 1 }); } else { self.args(args); self.e(Op::SuperCall, args.len() as u32); }
+                    if let Some(i) = init { self.e(Op::Dup, 0); self.load(&i); self.e(Op::CallM, 0); self.e(Op::Pop, 0); }
+                    return;
+                }
                 let method = ty(e) == "CallExpression" && ty(c) == "MemberExpression";
-                if method {
+                if method && ty(&c["object"]) == "Super" {
+                    self.e(Op::This, 0);
+                    match self.member_obj_key(c) { Some(k) => self.e(Op::GetProp, k), None => self.e(Op::GetElem, 0) }
+                } else if method {
                     match self.member_obj_key(c) { Some(k) => self.e(Op::MethodGet, k), None => self.e(Op::MethodGetE, 0) }
                 } else { self.expr(c); }
                 if tru(&e["optional"]) { let l = *self.chain.last().unwrap(); self.e(Op::OptJ, l); }
-                self.args(args);
-                self.e(if ty(e) == "NewExpression" { Op::New } else if method { Op::CallM } else { Op::Call }, args.len() as u32);
+                let op = if ty(e) == "NewExpression" { Op::New } else if method { Op::CallM } else { Op::Call };
+                if Self::has_spread(args) { self.spread_list(args); self.f().code.push(Ins { op, a: 0, b: 1 }); }
+                else { self.args(args); self.e(op, args.len() as u32); }
             }
             "FunctionExpression" | "ArrowFunctionExpression" => { let fid = self.func(e, false); self.e(Op::Closure, fid) }
             "ClassExpression" => self.class(e),
@@ -547,13 +671,14 @@ impl Comp {
             "YieldExpression" => { if e["argument"].is_null() { self.e(Op::Undef, 0) } else { self.expr(&e["argument"]) } self.unsup("yield"); }
             "ArrayExpression" => {
                 let xs = e["elements"].as_array().unwrap();
+                if Self::has_spread(xs) { self.spread_list(xs); return; }
                 for x in xs { if x.is_null() { self.e(Op::Undef, 0) } else if ty(x) == "SpreadElement" { self.expr(&x["argument"]); self.unsup("spread") } else { self.expr(x) } }
                 self.e(Op::MkArr, xs.len() as u32);
             }
             "ObjectExpression" => {
                 self.e(Op::NewObj, 0);
                 for p in e["properties"].as_array().unwrap() {
-                    if ty(p) == "SpreadElement" { self.expr(&p["argument"]); self.unsup("object-spread"); self.e(Op::Pop, 0); continue; }
+                    if ty(p) == "SpreadElement" { self.expr(&p["argument"]); self.e(Op::ObjSpread, 0); continue; }
                     let k = &p["key"];
                     if tru(&p["computed"]) {
                         self.expr(k); self.expr(&p["value"]);
@@ -565,7 +690,7 @@ impl Comp {
                         "Literal" => match &k["value"] { Value::String(s) => s.clone(), Value::Number(n) => n.to_string(), _ => "?".into() },
                         _ => "?".into(),
                     };
-                    let kid = self.name(&key); self.expr(&p["value"]);
+                    let kid = self.name(&key); if p["kind"] == "init" { self.name_next(&p["value"], &key) } self.expr(&p["value"]);
                     match p["kind"].as_str() {
                         Some("get") => self.f().code.push(Ins { op: Op::InitAcc, a: kid, b: 0 }),
                         Some("set") => self.f().code.push(Ins { op: Op::InitAcc, a: kid, b: 1 }),
@@ -573,7 +698,18 @@ impl Comp {
                     }
                 }
             }
-            "MetaProperty" | "Super" | "ImportExpression" | "PrivateInExpression" => { self.e(Op::Undef, 0); self.unsup(ty(e).to_string().as_str()); }
+            " Def" => {
+                self.expr(&e["obj"]);
+                match self.class_key(&e["key"], tru(&e["computed"])) {
+                    Some(k) => { self.expr(&e["value"]); self.e(Op::InitProp, k) }
+                    None => { self.expr(&e["value"]); self.e(Op::InitElem, 0) }
+                }
+            }
+            "PrivateInExpression" => {
+                let k = self.konst(K::S(format!("\u{1}#{}", e["left"]["name"].as_str().unwrap_or("?")))); self.e(Op::Const, k);
+                self.expr(&e["right"]); self.e(Op::Bin, opi("in").unwrap());
+            }
+            "MetaProperty" | "Super" | "ImportExpression" => { self.e(Op::Undef, 0); self.unsup(ty(e).to_string().as_str()); }
             _ => self.bad(e, true),
         }
     }
@@ -627,14 +763,15 @@ enum V { U, N, B(bool), F(f64), S(Rc<str>), A(Rc<RefCell<Vec<V>>>), O(Rc<RefCell
     Sym(u32), Acc(Rc<(V, V)>) }
 // объект: свойства в порядке добавления, прототип, особый вид; hidden — неперечисляемые ключи
 struct Obj { props: Vec<(u32, V)>, proto: V, kind: Kind, hidden: Vec<u32> }
-enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), NatD(Nat, Rc<Vec<V>>), Promise(Rc<RefCell<Prom>>), Map(MapData), Set(MapData), Iter(Vec<V>, usize), Date(f64), Err, Prim(V) }
+enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), NatD(Nat, Rc<Vec<V>>), Promise(Rc<RefCell<Prom>>), Map(MapData), Set(MapData), Iter(Vec<V>, usize), Date(f64), Err, Prim(V), Buf(Bytes), Typed(TA), DView(TA) }
 #[derive(Clone)]
-struct Protos { object: V, function: V, array: V, string: V, number: V, boolean: V, regexp: V, symbol: V, map: V, set: V, iter: V, date: V, promise: V, errs: Vec<V> }
+struct Protos { object: V, function: V, array: V, string: V, number: V, boolean: V, regexp: V, symbol: V, map: V, set: V, iter: V, date: V, promise: V, errs: Vec<V>, typed: Vec<V> }
 #[derive(Default, Clone, Copy)]
 struct KK { message: u32, name: u32, prototype: u32, constructor: u32, tostring: u32, valueof: u32, iter: u32, next: u32, value: u32, done: u32,
     get: u32, set: u32, enumerable: u32, configurable: u32, writable: u32, tojson: u32, tostringtag: u32, proto: u32 }
 include!("../jsvm_lib.rs");
 include!("../jsvm_async.rs");
+include!("../jsvm_typed.rs");
 // выражение: исходник хранится всегда, разобранный вид строится при первом использовании и общий у всех копий одного литерала
 type ReCell = Rc<std::cell::OnceCell<Result<jsre::Regex, String>>>;
 struct ReObj { pat: Rc<str>, flags: Rc<str>, comp: ReCell, last: std::cell::Cell<usize> }
@@ -727,7 +864,7 @@ fn binop_slow(op: u32, a: &V, b: &V) -> V {
     }
 }
 
-struct FnRt { seg: u32, start: u32, nslots: u32, nparams: u32, labels: Vec<u32>, leaf: bool, args_slot: u32, sloppy: bool }
+struct FnRt { seg: u32, start: u32, nslots: u32, nparams: u32, labels: Vec<u32>, leaf: bool, args_slot: u32, sloppy: bool, rest: bool, name: u32 }
 
 struct VM {
     segs: Vec<Box<Code>>, fns: Vec<FnRt>, consts: Vec<V>, gcache: Vec<u32>, scripts: Vec<Rc<Frame>>,
@@ -759,7 +896,8 @@ impl VM {
                     Some(V::Acc(a)) => self.call_getter(a.0.clone(), o),
                     Some(v) => v,
                     None => {
-                        let p = { let mb = m.borrow(); if k == self.k_length { if let Kind::Prim(V::S(s)) = &mb.kind { return V::F(s.encode_utf16().count() as f64); } } mb.proto.clone() };
+                        let p = { let mb = m.borrow(); if k == self.k_length { if let Kind::Prim(V::S(s)) = &mb.kind { return V::F(s.encode_utf16().count() as f64); } }
+                            if let Kind::Typed(t) = &mb.kind { let ks = &self.keys[k as usize]; if is_index(ks) { return t.get(ks.parse().unwrap_or(usize::MAX)); } } mb.proto.clone() };
                         self.lookup(p, k, o)
                     }
                 }
@@ -785,6 +923,7 @@ impl VM {
                 let p = match c.obj.get() { Some(m) => V::O(m.clone()), None => self.pr.function.clone() };
                 let r = self.lookup(p, k, o);
                 if matches!(r, V::U) && k == self.k_length { return V::F(self.fns[c.fid as usize].nparams as f64); }
+                if k == self.kk.name && c.obj.get().map_or(true, |m| !m.borrow().props.iter().any(|x| x.0 == k)) { let n = self.fns[c.fid as usize].name; return V::S(if n == u32::MAX { "".into() } else { self.keys[n as usize].clone() }); }
                 r
             }
             V::Re(r) => match &*self.keys[k as usize] {
@@ -860,6 +999,7 @@ impl VM {
         match (o, self.elem_key(k)) {
             (V::A(a), Ok(i)) => a.borrow().get(i).cloned().unwrap_or(V::U),
             (V::S(s), Ok(i)) => s.encode_utf16().nth(i).map_or(V::U, |u| V::S(String::from_utf16_lossy(&[u]).into())),
+            (V::O(m), Ok(i)) if matches!(m.borrow().kind, Kind::Typed(_)) => { if let Kind::Typed(t) = &m.borrow().kind { t.get(i) } else { V::U } }
             (_, Ok(i)) => { let k = self.key(i.to_string().into()); self.get_prop(o, k) }
             (_, Err(k)) => self.get_prop(o, k),
         }
@@ -884,6 +1024,7 @@ impl VM {
     fn set_elem(&mut self, o: &V, k: &V, v: V) {
         match (o, self.elem_key(k)) {
             (V::A(a), Ok(i)) => { let mut a = a.borrow_mut(); if i >= a.len() { a.resize(i + 1, V::U); } a[i] = v; }
+            (V::O(m), Ok(i)) if matches!(m.borrow().kind, Kind::Typed(_)) => { let t = if let Kind::Typed(t) = &m.borrow().kind { t.clone() } else { unreachable!() }; let x = self.num(&v); t.set(i, x); }
             (_, Ok(i)) => { let k = self.key(i.to_string().into()); self.set_prop(o, k, v) }
             (_, Err(k)) => self.set_prop(o, k, v),
         }
@@ -898,11 +1039,13 @@ impl VM {
                 let this = if fr.sloppy && matches!(this, V::U | V::N) { self.global.clone() } else { this };
                 if self.st.len() + ns + 65536 > self.st.capacity() { self.st.truncate(base); return self.throw_err(2, "Maximum call stack size exceeded"); }
                 let argsv = if asl != u32::MAX { Some(arr(self.st[base..].to_vec())) } else { None };
+                let restv = if fr.rest { Some(arr(if n > np { self.st[base + np..].to_vec() } else { Vec::new() })) } else { None };
                 if fr.leaf {
                     // функция без вложенных функций: её ячейки живут прямо на общем стеке, без выделения памяти
                     if n > np { self.st.truncate(base + np) }
                     self.st.resize(base + ns, V::U);
                     if let Some(av) = argsv { self.st[base + asl as usize] = av; }
+                    if let Some(rv) = restv { self.st[base + np] = rv; }
                     let slots = unsafe { self.st.as_mut_ptr().add(base) };
                     let r = self.run(clo.fid, slots, Some(&clo.env), &this, None);
                     self.st.truncate(base);
@@ -912,6 +1055,7 @@ impl VM {
                 if n <= np { s.extend(self.st.drain(base..)); } else { s.extend(self.st.drain(base..).take(np)); self.st.truncate(base); }
                 s.resize(ns, V::U);
                 if let Some(av) = argsv { s[asl as usize] = av; }
+                if let Some(rv) = restv { s[np] = rv; }
                 let frame = Rc::new(Frame { s: UnsafeCell::new(s), up: Some(clo.env.clone()), this });
                 let slots = unsafe { (*frame.s.get()).as_mut_ptr() };
                 let r = self.run(clo.fid, slots, frame.up.as_ref(), &frame.this, Some(&frame));
@@ -1038,16 +1182,16 @@ impl VM {
                 Op::MethodGet => { let o = last!().clone(); sync!(); let v = self.get_prop(&o, a); check!(); push!(v) }
                 Op::MethodGetE => { let k = pop!(); let o = last!().clone(); sync!(); let v = self.get_elem(&o, &k); check!(); push!(v) }
                 Op::Call => {
-                    let n = a as usize; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
+                    let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { self.throw_err(1, "Spread syntax requires an iterable"); Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
                     sync!(); let r = self.invoke(fv, V::U, n); top = fp; check!(); push!(r)
                 }
                 Op::CallM => {
-                    let n = a as usize; let fp = unsafe { top.sub(n + 1) };
+                    let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { self.throw_err(1, "Spread syntax requires an iterable"); Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) };
                     let fv = unsafe { std::ptr::replace(fp, V::U) }; let this = unsafe { std::ptr::replace(fp.sub(1), V::U) };
                     sync!(); let r = self.invoke(fv, this, n); top = unsafe { fp.sub(1) }; check!(); push!(r)
                 }
                 Op::New => {
-                    let n = a as usize; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
+                    let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { self.throw_err(1, "Spread syntax requires an iterable"); Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
                     sync!();
                     let proto = match &fv { V::C(cl) => self.fn_prototype(cl), V::O(_) => { let k = self.kk.prototype; self.get_prop(&fv, k) } _ => V::U };
                     check!();
@@ -1060,6 +1204,34 @@ impl VM {
                 Op::Ret => { let v = pop!(); sync!(); return v }
                 Op::RetU => { sync!(); return V::U }
                 Op::Closure => push!(V::C(Rc::new(Clo { fid: a, env: unsafe { me.unwrap_unchecked() }.clone(), obj: std::cell::OnceCell::new() }))),
+                Op::InitMeth | Op::InitMethE => {
+                    let fv = pop!(); let k = if op == Op::InitMethE { let kv = pop!(); sync!(); let k = self.prop_key(&kv); check!(); k } else { a };
+                    let o = last!().clone();
+                    if b == 0 { self.define_own(&o, k, fv, true) } else { self.init_acc(&o, k, b - 1, fv); if let V::O(m) = &o { let mut mb = m.borrow_mut(); if !mb.hidden.contains(&k) { mb.hidden.push(k) } } }
+                }
+                Op::ClsExt => {
+                    let sv = pop!(); let cv = pop!(); sync!();
+                    let pp = if matches!(sv, V::N) { V::N } else { let kp = self.kk.prototype; self.get_prop(&sv, kp) }; check!();
+                    if let V::C(cl) = &cv { let p = self.fn_prototype(cl); if let V::O(pm) = &p { pm.borrow_mut().proto = pp; } if !matches!(sv, V::N) { self.fobj(cl).borrow_mut().proto = sv; } }
+                }
+                Op::SuperCall => {
+                    let n = if b == 1 { let av = pop!(); sync!(); let xs = self.iterate(&av).unwrap_or_default(); let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize };
+                    let fp = unsafe { top.sub(n + 1) };
+                    let fv = unsafe { std::ptr::replace(fp, V::U) }; let this = unsafe { std::ptr::replace(fp.sub(1), V::U) };
+                    sync!(); self.new_target = true; let r = self.invoke(fv, this.clone(), n); top = unsafe { fp.sub(1) }; check!();
+                    // родитель встроенный (Error, Map…): он вернул свой объект — переносим его содержимое в this
+                    if let (V::O(rm), V::O(tm)) = (&r, &this) { if !Rc::ptr_eq(rm, tm) {
+                        let mut rb = rm.borrow_mut(); let mut tb = tm.borrow_mut();
+                        tb.kind = std::mem::replace(&mut rb.kind, Kind::Plain);
+                        let props = std::mem::take(&mut rb.props); let hid = std::mem::take(&mut rb.hidden);
+                        for (k, v) in props { if let Some(x) = tb.props.iter_mut().find(|(x, _)| *x == k) { x.1 = v } else { tb.props.push((k, v)) } }
+                        for h in hid { if !tb.hidden.contains(&h) { tb.hidden.push(h) } }
+                    } }
+                    push!(this)
+                }
+                Op::ArrPush => { let v = pop!(); if let V::A(xs) = last!() { xs.borrow_mut().push(v) } }
+                Op::ArrSpread => { let v = pop!(); sync!(); let it = self.iterate(&v); if it.is_none() { self.throw_err(1, "Spread syntax requires an iterable"); } check!(); if let V::A(xs) = last!() { xs.borrow_mut().extend(it.unwrap()) } }
+                Op::ObjSpread => { let v = pop!(); let o = last!().clone(); sync!(); if !matches!(v, V::U | V::N) { for k in self.own_keys(&v, true) { let x = self.get_prop(&v, k); check!(); self.define_own(&o, k, x, false); } } check!() }
                 Op::MkArr => { sync!(); let n = self.st.len() - a as usize; let xs: Vec<V> = self.st.drain(n..).collect(); reload!(); push!(V::A(Rc::new(RefCell::new(xs)))) }
                 Op::Regex => {
                     let cell = self.re_lit[a as usize].get_or_insert_with(|| Rc::new(std::cell::OnceCell::new())).clone();
@@ -1359,7 +1531,7 @@ fn load_script(vm: &mut VM, cp: &mut Comp, tree: &Value, plain: bool, nofuse: bo
     for (p, &m) in mark.iter().enumerate() { if m != u32::MAX { pos_of.insert(m, p as u32); } }
     let seg = vm.segs.len() as u32;
     for (f, &s0) in cp.fns[f0..].iter().zip(&starts) {
-        vm.fns.push(FnRt { seg, start: pos_of[&(s0 as u32)], nslots: f.nslots, nparams: f.nparams, leaf: !f.code.iter().any(|x| x.op == Op::Closure), args_slot: f.args_slot, sloppy: f.sloppy,
+        vm.fns.push(FnRt { seg, start: pos_of[&(s0 as u32)], nslots: f.nslots, nparams: f.nparams, leaf: !f.code.iter().any(|x| x.op == Op::Closure), args_slot: f.args_slot, sloppy: f.sloppy, rest: f.rest, name: f.name,
             labels: f.labels.iter().map(|&l| pos_of[&((s0 + l as usize) as u32)]).collect() });
         // команды уже лежат в сжатом куске; исходный список больше не нужен
     }
@@ -1405,7 +1577,7 @@ fn new_vm() -> VM {
     let errs0 = mk(Kind::Plain);
     let pr = Protos { object: objp.clone(), function: mk(Kind::Fn(Nat::Noop)), array: mk(Kind::Plain), string: mk(Kind::Prim(V::S("".into()))), number: mk(Kind::Prim(V::F(0.0))),
         boolean: mk(Kind::Prim(V::B(false))), regexp: mk(Kind::Plain), symbol: mk(Kind::Plain), map: mk(Kind::Plain), set: mk(Kind::Plain), iter: mk(Kind::Plain), date: mk(Kind::Plain), promise: mk(Kind::Plain),
-        errs: { let mut v = vec![errs0.clone()]; for _ in 1..7 { v.push(new_o(&errs0, Kind::Plain)); } v } };
+        errs: { let mut v = vec![errs0.clone()]; for _ in 1..7 { v.push(new_o(&errs0, Kind::Plain)); } v }, typed: Vec::new() };
     let global = mk(Kind::Plain);
     let mut vm = VM { segs: Vec::new(), fns: Vec::new(), consts: Vec::new(), gcache: Vec::new(), scripts: Vec::new(), keys: Vec::new(), key_id: FxHashMap::default(), k_length: 0,
         st: Vec::with_capacity(1 << 21), out: String::new(), steps: 0, exc: None, pool: Vec::new(), re_lit: Vec::new(),
