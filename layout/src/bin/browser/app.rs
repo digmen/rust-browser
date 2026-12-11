@@ -16,7 +16,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
-use winit::window::{Window, WindowId};
+use winit::window::{CursorIcon, Window, WindowId};
 
 /// События, которые приходят в цикл окна из других потоков.
 pub enum Ev {
@@ -27,6 +27,17 @@ pub enum Ev {
 
 /// Шаг колеса мыши (строка) в пикселях.
 const WHEEL_LINE: f32 = 60.0;
+
+/// Сколько мышь должна постоять на элементе, прежде чем странице сообщат о наведении
+/// (иначе каждое движение мыши заставляло бы пересобирать страницу).
+const HOVER_REST: Duration = Duration::from_millis(120);
+
+/// Наведение, которое ещё не отправлено странице.
+struct HoverTarget {
+    jid: Option<u32>,
+    at: (f32, f32),
+    since: Instant,
+}
 
 pub struct App {
     proxy: EventLoopProxy<Ev>,
@@ -46,6 +57,11 @@ pub struct App {
     scene_width: f32,
     scroll: f32,
     mouse: (f32, f32),
+    /// элемент под мышью, о котором страница ещё не знает
+    hover: Option<HoverTarget>,
+    /// последний элемент, о наведении на который сообщили странице
+    hover_sent: Option<u32>,
+    cursor: input::CursorKind,
     opened_at: Instant,
     /// после щелчка по полю ввода клавиши идут странице
     typing: bool,
@@ -72,6 +88,9 @@ impl App {
             scene_width: 0.0,
             scroll: 0.0,
             mouse: (0.0, 0.0),
+            hover: None,
+            hover_sent: None,
+            cursor: input::CursorKind::Default,
             opened_at: Instant::now(),
             typing: false,
             images: Images::new(),
@@ -101,6 +120,8 @@ impl App {
         self.scene = None;
         self.opened_at = Instant::now();
         self.typing = false;
+        self.hover = None;
+        self.hover_sent = None;
         self.status = format!("Загрузка {url} …");
         self.load = Load::for_url(url);
         let (proxy, gen) = (self.proxy.clone(), self.gen);
@@ -196,6 +217,54 @@ impl App {
         if let Some(s) = self.source.as_mut() {
             s.pump(scroll);
         }
+    }
+
+    /// Курсор над элементом (рука над ссылкой, палочка над полем) и отложенное наведение.
+    fn on_mouse_move(&mut self, window: &Window) {
+        let (x, y) = self.mouse;
+        let hit = self.scene.as_ref().and_then(|s| s.hit(x, y, self.scroll));
+        let dom = self.page.as_ref().map(|p| &p.dom);
+        let kind = match (hit, dom) {
+            (Some(n), Some(dom)) => input::cursor_of(dom, n),
+            _ => input::CursorKind::Default,
+        };
+        if kind != self.cursor {
+            self.cursor = kind;
+            window.set_cursor(match kind {
+                input::CursorKind::Default => CursorIcon::Default,
+                input::CursorKind::Pointer => CursorIcon::Pointer,
+                input::CursorKind::Text => CursorIcon::Text,
+            });
+        }
+        let jid = hit.zip(dom).and_then(|(n, dom)| input::jid_of(dom, n));
+        match &mut self.hover {
+            Some(t) if t.jid == jid => t.at = (x, y),
+            _ if self.hover_sent == jid => self.hover = None,
+            _ => {
+                self.hover = Some(HoverTarget {
+                    jid,
+                    at: (x, y),
+                    since: Instant::now(),
+                })
+            }
+        }
+    }
+
+    /// Сообщает странице о наведении, когда мышь постояла на месте.
+    fn send_hover(&mut self) {
+        let Some(t) = &self.hover else { return };
+        if t.since.elapsed() < HOVER_REST {
+            return;
+        }
+        let (jid, (x, y)) = (t.jid, t.at);
+        self.hover = None;
+        self.hover_sent = jid;
+        // «ушла с элементов» передаём как номер 0
+        self.send(Command::Hover {
+            jid: jid.unwrap_or(0),
+            x,
+            y,
+        });
     }
 
     fn on_click(&mut self) {
@@ -361,6 +430,7 @@ impl ApplicationHandler<Ev> for App {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        self.send_hover();
         self.pump();
         el.set_control_flow(ControlFlow::WaitUntil(
             Instant::now() + Duration::from_millis(100),
@@ -380,7 +450,8 @@ impl ApplicationHandler<Ev> for App {
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => w.request_redraw(),
             WindowEvent::CursorMoved { position, .. } => {
-                self.mouse = (position.x as f32 / sc, position.y as f32 / sc)
+                self.mouse = (position.x as f32 / sc, position.y as f32 / sc);
+                self.on_mouse_move(&w);
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 self.scroll -= match delta {

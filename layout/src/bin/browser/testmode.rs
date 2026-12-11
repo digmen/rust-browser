@@ -12,7 +12,7 @@ use crate::VIEWPORT;
 use layout::paint::{build, load_img, Canvas, Images, Item, Scene};
 use layout::Page;
 use std::collections::HashMap;
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 fn dbg(name: &str) -> bool {
@@ -38,6 +38,9 @@ pub fn run(url: &str, actions: Vec<String>) {
         None => return,
     };
     src.set_idle();
+    // пробная команда hover: заодно выясняем, понимает ли её движок
+    src.pump(0.0);
+    wait_done(&rx, &mut *src, &mut page, t0);
     let mut scroll = 0.0f32;
     let mut scene = show(&page, &mut faces, scroll);
     for action in actions {
@@ -137,9 +140,14 @@ fn check_bar(load: &mut Load, p: &Progress, faces: &mut Typefaces) {
 }
 
 /// Ждёт DONE, печатая кадры. `false` — движок пропал или не ответил.
+/// Если источник перестал быть занятым без `DONE` (команду он не знает), тоже возвращается.
 fn wait_done(rx: &Receiver<Event>, src: &mut dyn PageSource, page: &mut Page, t0: Instant) -> bool {
+    let started = Instant::now();
     loop {
-        match rx.recv_timeout(Duration::from_secs(120)) {
+        if !src.is_busy() {
+            return true;
+        }
+        match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(Event::Frame(f)) => {
                 println!(
                     "кадр {:.1} с: «{}» {} узлов {} переходы {:?}",
@@ -164,10 +172,14 @@ fn wait_done(rx: &Receiver<Event>, src: &mut dyn PageSource, page: &mut Page, t0
                     println!("  ход {} мс: {} {} {}", p.ms, p.stage, p.a, p.b);
                 }
             }
-            Err(_) => {
-                println!("нет ответа");
-                return false;
+            Err(RecvTimeoutError::Timeout) => {
+                src.pump(0.0);
+                if started.elapsed() > Duration::from_secs(120) {
+                    println!("нет ответа");
+                    return false;
+                }
             }
+            Err(RecvTimeoutError::Disconnected) => return false,
         }
     }
 }
@@ -242,7 +254,10 @@ fn perform(
         src.submit(Command::Type(t.into()));
     } else if let Some(k) = action.strip_prefix("key:") {
         src.submit(Command::Key(k.into()));
-    } else if let Some(js) = action.strip_prefix("eval:") {
+    } else if let Some(js) = action
+        .strip_prefix("eval:")
+        .or_else(|| action.strip_prefix("js:"))
+    {
         src.submit(Command::Eval(js.into()));
     } else {
         println!("неизвестное действие {action}");

@@ -18,6 +18,20 @@ use std::time::{Duration, Instant};
 /// Как часто страница получает «ход времени» (таймеры, анимации), когда окно ничего не делает.
 const TICK_EVERY: Duration = Duration::from_millis(500);
 
+/// Сколько ждать ответа на пробное `hover`. Движок, который команду не знает, молчит
+/// (и не присылает `DONE`) — тогда наведение отключается до конца работы источника.
+const HOVER_PROBE_WAIT: Duration = Duration::from_millis(1500);
+
+/// Понимает ли движок команду `hover`; узнаём один раз пробной командой.
+#[derive(Clone, Copy, PartialEq)]
+enum HoverSupport {
+    Unknown,
+    /// пробная команда отправлена в такой момент
+    Probing(Instant),
+    Yes,
+    No,
+}
+
 pub struct PipeSource {
     child: Child,
     stdin: ChildStdin,
@@ -25,6 +39,7 @@ pub struct PipeSource {
     queue: Vec<Command>,
     sent_scroll: f32,
     last_tick: Instant,
+    hover: HoverSupport,
 }
 
 /// Файл с сообщениями движка (stderr) для разбора ошибок.
@@ -84,6 +99,7 @@ impl PipeSource {
             queue: vec![],
             sent_scroll: 0.0,
             last_tick: Instant::now(),
+            hover: HoverSupport::Unknown,
         })
     }
 
@@ -98,6 +114,9 @@ impl PageSource for PipeSource {
     /// Отправляет команду сразу, если движок свободен, иначе ставит в очередь.
     /// Прокрутка и наведение в очереди заменяют друг друга: нужна только последняя.
     fn submit(&mut self, cmd: Command) {
+        if matches!(cmd, Command::Hover { .. }) && self.hover != HoverSupport::Yes {
+            return;
+        }
         if self.busy {
             self.queue.retain(|q| !cmd.replaces(q));
             self.queue.push(cmd);
@@ -110,6 +129,19 @@ impl PageSource for PipeSource {
     /// (раз в полсекунды) ход времени.
     fn pump(&mut self, scroll: f32) {
         if self.busy {
+            if matches!(self.hover, HoverSupport::Probing(t) if t.elapsed() > HOVER_PROBE_WAIT) {
+                self.hover = HoverSupport::No;
+                self.busy = false;
+            }
+            return;
+        }
+        if self.hover == HoverSupport::Unknown {
+            self.hover = HoverSupport::Probing(Instant::now());
+            self.write(&Command::Hover {
+                jid: 0,
+                x: 0.0,
+                y: 0.0,
+            });
             return;
         }
         if !self.queue.is_empty() {
@@ -125,7 +157,14 @@ impl PageSource for PipeSource {
     }
 
     fn set_idle(&mut self) {
+        if matches!(self.hover, HoverSupport::Probing(_)) {
+            self.hover = HoverSupport::Yes;
+        }
         self.busy = false;
+    }
+
+    fn is_busy(&self) -> bool {
+        self.busy
     }
 
     fn exit_code(&mut self) -> Option<i32> {
@@ -139,6 +178,20 @@ impl Drop for PipeSource {
         let _ = writeln!(self.stdin, "quit");
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// Тот же перевод `:hover` для стилей, записанных прямо в странице (`<style>`).
+fn shim_inline_styles(dom: &mut [layout::html::Node]) {
+    // текст стиля лежит в дочерних текстовых узлах, а иногда в самом узле
+    let holders: Vec<usize> = (0..dom.len()).filter(|&i| dom[i].tag == "style").collect();
+    for i in holders {
+        let targets: Vec<usize> = dom[i].kids.iter().copied().chain([i]).collect();
+        for k in targets {
+            if dom[k].text.contains(":hover") {
+                dom[k].text = css_fetch::hover_shim(&dom[k].text);
+            }
+        }
     }
 }
 
@@ -164,7 +217,8 @@ fn read_loop(out: ChildStdout, sink: impl Fn(Event)) {
                     continue;
                 }
                 last = Some(d);
-                let dom = layout::html::parse(&f.html);
+                let mut dom = layout::html::parse(&f.html);
+                shim_inline_styles(&mut dom);
                 let list = css_fetch::stylesheets(&dom, &f.url, &mut css);
                 sink(Event::Frame(Frame {
                     page: Page { dom, list },
