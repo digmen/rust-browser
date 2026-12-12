@@ -107,7 +107,7 @@ impl VM {
                     a.borrow_mut().resize(n as usize, V::H); return;
                 }
                 let t = &self.keys[k as usize];
-                if is_index(t) { let i: usize = t.parse().unwrap(); let cur = a.borrow().len(); if i >= cur && !arr_grow_ok(cur, i.saturating_add(1)) { self.throw_err(2, "Invalid array length"); return; } let mut ab = a.borrow_mut(); if i >= ab.len() { ab.resize(i + 1, V::H); } ab[i] = v; return; }
+                if is_index(t) { let i: usize = t.parse().unwrap(); let cur = a.borrow().len(); if i >= cur && !arr_grow_ok(cur, i.saturating_add(1)) { return; } let mut ab = a.borrow_mut(); if i >= ab.len() { ab.resize(i + 1, V::H); } ab[i] = v; return; }
                 let a = a.clone(); self.arr_set_extra(&a, k, v);
             }
             V::C(c) => { if k == self.kk.prototype { self.define_own(o, k, v, true); return; } let m = self.fobj(c); let mo = V::O(m); self.set_prop(&mo, k, v) }
@@ -151,7 +151,7 @@ impl VM {
         match (o, k) {
             (V::A(arr), V::F(x)) if *x >= 0.0 && *x == x.trunc() && *x < 4.0e9 => {
                 let i = *x as usize; let cur = arr.borrow().len();
-                if i >= cur && !arr_grow_ok(cur, i + 1) { self.throw_err(2, "Invalid array length"); return; }
+                if i >= cur && !arr_grow_ok(cur, i + 1) { return; }
                 let mut arr = arr.borrow_mut();
                 if i < arr.len() { set_v(&mut arr[i], v) } else { arr.resize(i + 1, V::H); arr[i] = v; }
             }
@@ -160,7 +160,7 @@ impl VM {
     }
     pub(super) fn set_elem(&mut self, o: &V, k: &V, v: V) {
         match (o, self.elem_key(k)) {
-            (V::A(a), Ok(i)) => { let cur = a.borrow().len(); if i >= cur && !arr_grow_ok(cur, i.saturating_add(1)) { self.throw_err(2, "Invalid array length"); return; } let mut a = a.borrow_mut(); if i >= a.len() { a.resize(i + 1, V::H); } a[i] = v; }
+            (V::A(a), Ok(i)) => { let cur = a.borrow().len(); if i >= cur && !arr_grow_ok(cur, i.saturating_add(1)) { return; } let mut a = a.borrow_mut(); if i >= a.len() { a.resize(i + 1, V::H); } a[i] = v; }
             (V::O(m), Ok(i)) if matches!(m.borrow().kind, Kind::Typed(_)) => { let t = if let Kind::Typed(t) = &m.borrow().kind { t.clone() } else { unreachable!() }; let x = self.num(&v); t.set(i, x); }
             (_, Ok(i)) => { let k = self.key(i.to_string().into()); self.set_prop(o, k, v) }
             (_, Err(k)) => self.set_prop(o, k, v),
@@ -306,6 +306,10 @@ impl VM {
         let (kg, kset, kv, ke) = (self.kk.get, self.kk.set, self.kk.value, self.kk.enumerable);
         let hg = self.has_prop(d, kg); let hs = self.has_prop(d, kset);
         let existed = self.own_has(o, k);
+        if let V::O(m) = o { let mb = m.borrow(); if !mb.hidden.is_empty() {
+            let (ne, fz) = (mb.hidden.contains(&NOEXT), mb.hidden.contains(&FROZEN)); drop(mb);
+            if (ne && !existed) || (fz && existed) { let nm = self.keys[k as usize].to_string(); self.throw_err(1, &if existed { format!("Cannot redefine property: {}", nm) } else { format!("Cannot define property {}, object is not extensible", nm) }); return; }
+        } }
         let en = if self.has_prop(d, ke) { let e = self.get_prop(d, ke); truthy(&e) } else if existed { match o { V::O(m) => !m.borrow().hidden.contains(&k), _ => true } } else { false };
         if hg || hs {
             let old = match o { V::O(m) => m.borrow().props.at(k).and_then(|(_, v)| if let V::Acc(a) = v { Some((a.0.clone(), a.1.clone())) } else { None }), _ => None };
@@ -318,6 +322,15 @@ impl VM {
             self.define_own(o, k, v, !en);
         }
     }
+    // ошибка при смене прототипа: нерасширяемый объект или цикл в цепочке
+    pub(super) fn proto_set_error(&self, o: &V, p: &V) -> Option<&'static str> {
+        if let V::O(m) = o { if !m.borrow().hidden.is_empty() && m.borrow().hidden.contains(&NOEXT) && !same_ref(&m.borrow().proto, p) { return Some("#<Object> is not extensible"); } }
+        let mut cur = p.clone();
+        for _ in 0..100000 { if matches!(cur, V::N | V::U) { return None; } if same_ref(&cur, o) { return Some("Cyclic __proto__ value"); } cur = self.proto_of(&cur); }
+        None
+    }
     pub(super) fn prop_key(&mut self, v: &V) -> u32 { match v { V::Sym(k) => *k, v => { let s = self.to_str(v); self.ks(&s) } } }
 
 }
+
+pub(super) fn same_ref(a: &V, b: &V) -> bool { match (a, b) { (V::O(x), V::O(y)) => Rc::ptr_eq(x, y), (V::C(x), V::C(y)) => Rc::ptr_eq(x, y), _ => false } }

@@ -236,6 +236,7 @@ impl VM {
                     sync!();
                     let mut tg = fv.clone();
                     for _ in 0..64 { let nx = match &tg { V::O(o) => match &o.borrow().kind { Kind::Bound(bd) => Some(bd.0.clone()), _ => None }, _ => None }; match nx { Some(x) => tg = x, None => break } }
+                    if let V::C(cl) = &tg { if unsafe { (**self.fns.as_ptr().add(cl.fid as usize)).lazy } { self.compile_lazy(cl.fid); } if self.fns[cl.fid as usize].kind != 0 { self.throw_err(1, "not a constructor"); check!(); } }
                     let proto = match &tg { V::C(cl) => self.fn_prototype(cl), V::O(_) => { let k = self.kk.prototype; self.get_prop(&tg, k) } _ => V::U };
                     check!();
                     let proto = if matches!(proto, V::O(_) | V::C(_)) { proto } else { self.pr.object.clone() };
@@ -254,6 +255,7 @@ impl VM {
                 }
                 Op::ClsExt => {
                     let sv = pop!(); let cv = pop!(); sync!();
+                    if !matches!(sv, V::N | V::C(_) | V::Nat(_)) && !(matches!(&sv, V::O(o) if matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)))) { let d = self.to_str(&sv); self.throw_err(1, &format!("Class extends value {} is not a constructor or null", d)); check!(); }
                     let pp = if matches!(sv, V::N) { V::N } else { let kp = self.kk.prototype; self.get_prop(&sv, kp) }; check!();
                     if let V::C(cl) = &cv { let p = self.fn_prototype(cl); if let V::O(pm) = &p { pm.borrow_mut().proto = pp; } if !matches!(sv, V::N) { self.fobj(cl).borrow_mut().proto = sv; } }
                 }

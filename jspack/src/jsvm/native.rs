@@ -120,6 +120,9 @@ impl VM {
             OGetProto => { let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } self.proto_of(&o) }
             OSetProto => {
                 let (o, p) = (a(0), a(1));
+                if matches!(o, V::U | V::N) { return self.throw_err(1, "Object.setPrototypeOf called on null or undefined"); }
+                if !matches!(p, V::O(_) | V::N | V::C(_)) { return self.throw_err(1, "Object prototype may only be an Object or null"); }
+                if let Some(m) = self.proto_set_error(&o, &p) { return self.throw_err(1, m); }
                 match &o { V::O(m) => m.borrow_mut().proto = p, V::C(c) => self.fobj(c).borrow_mut().proto = p, V::Re(r) => self.reobj(r).borrow_mut().proto = p, _ => {} }
                 o
             }
@@ -145,7 +148,7 @@ impl VM {
                 o
             }
             ProtoGet => { if matches!(this, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } self.proto_of(&this) }
-            ProtoSet => { let p = a(0); if matches!(p, V::O(_) | V::N | V::C(_)) { match &this { V::O(m) => m.borrow_mut().proto = p, V::C(c) => self.fobj(c).borrow_mut().proto = p, V::Re(r) => self.reobj(r).borrow_mut().proto = p, _ => {} } } V::U }
+            ProtoSet => { let p = a(0); if matches!(p, V::O(_) | V::N | V::C(_)) { if let Some(m) = self.proto_set_error(&this, &p) { return self.throw_err(1, m); } match &this { V::O(m) => m.borrow_mut().proto = p, V::C(c) => self.fobj(c).borrow_mut().proto = p, V::Re(r) => self.reobj(r).borrow_mut().proto = p, _ => {} } } V::U }
             RApply => { let xs = match a(2) { V::U | V::N => vec![], v => match self.arr_like(&v) { Some(x) => x, None => return V::U } }; let f = a(0); if !callable(&f) { return self.throw_err(1, "Function.prototype.apply was called on a non-function"); } self.call_fn(&f, a(1), xs).unwrap_or(V::U) }
             RConstruct => {
                 let f = a(0); if !callable(&f) { return self.throw_err(1, "Reflect.construct target is not a constructor"); }
@@ -213,6 +216,24 @@ impl VM {
             }
             FToString => V::S("function () { [native code] }".into()),
             RetGlobal => self.global.clone(), Noop => V::U, RetThis => this,
+            NPrec | NExp => {
+                let x = match &this { V::F(f) => *f, V::O(o) => match &o.borrow().kind { Kind::Prim(V::F(f)) => *f, _ => f64::NAN }, _ => return self.throw_err(1, "Number.prototype.toPrecision requires that 'this' be a Number") };
+                let und = matches!(a(0), V::U);
+                let d = to_n(&a(0)); let d = if d.is_nan() { 0.0 } else { d.trunc() };
+                if !x.is_finite() { return V::S(num_str(x).into()); }
+                let fix_exp = |s: String| -> String { match s.split_once('e') { Some((m, e)) => { let e: i32 = e.parse().unwrap(); format!("{}e{}{}", m, if e < 0 { "-" } else { "+" }, e.abs()) } None => s } };
+                if n == NExp {
+                    if !und && !(0.0..=100.0).contains(&d) { return self.throw_err(2, "toExponential() argument must be between 0 and 100"); }
+                    V::S(fix_exp(if und { format!("{:e}", x) } else { format!("{:.*e}", d as usize, x) }).into())
+                } else {
+                    if und { return V::S(num_str(x).into()); }
+                    if !(1.0..=100.0).contains(&d) { return self.throw_err(2, "toPrecision() argument must be between 1 and 100"); }
+                    let p = d as usize;
+                    let es = format!("{:.*e}", p - 1, x);
+                    let e: i32 = es.split_once('e').unwrap().1.parse().unwrap();
+                    if x != 0.0 && (e < -6 || e >= p as i32) { V::S(fix_exp(es).into()) } else { V::S(format!("{:.*}", (p as i32 - 1 - if x == 0.0 { 0 } else { e }).max(0) as usize, x).into()) }
+                }
+            }
             NToString | ToFixed => {
                 let x = match &this { V::F(f) => *f, V::O(o) => match &o.borrow().kind { Kind::Prim(V::F(f)) => *f, _ => f64::NAN }, _ => return self.throw_err(1, "Number.prototype.toString requires that 'this' be a Number") };
                 if n == NToString {
@@ -308,7 +329,7 @@ impl VM {
                     let V::O(m) = &o else { unreachable!() };
                     for it in items {
                         if set { if let Kind::Set(d) = &mut m.borrow_mut().kind { d.set(it, V::U) } }
-                        else { let k = self.get_elem(&it, &V::F(0.0)); let v = self.get_elem(&it, &V::F(1.0)); if let Kind::Map(d) = &mut m.borrow_mut().kind { d.set(k, v) } }
+                        else { if !matches!(it, V::O(_) | V::A(_)) { let sv = self.to_str(&it); return self.throw_err(1, &format!("Iterator value {} is not an entry object", sv)); } let k = self.get_elem(&it, &V::F(0.0)); let v = self.get_elem(&it, &V::F(1.0)); if let Kind::Map(d) = &mut m.borrow_mut().kind { d.set(k, v) } }
                     }
                 }
                 o

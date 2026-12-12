@@ -89,7 +89,12 @@ pub(super) fn str_native<T: Unit>(n: Nat, s: &[T], st: &str, args: &[V]) -> V {
         Repeat => { let k = to_n(&a(0)); if k < 0.0 || k.is_infinite() { return V::U; } V::S(st.repeat(if k.is_nan() { 0 } else { k as usize }).into()) }
         LocaleCompare => { let o = T::pat(&a(0)); V::F(match s.cmp(&o[..]) { std::cmp::Ordering::Less => -1.0, std::cmp::Ordering::Equal => 0.0, _ => 1.0 }) }
         Concat => { let mut out = st.to_string(); for x in args { push_s(&mut out, x); } V::S(out.into()) }
-        Normalize | StrValue => V::S(st.into()),
+        Normalize => {
+            use icu_normalizer::{ComposingNormalizerBorrowed as C, DecomposingNormalizerBorrowed as D};
+            let f = match a(0) { V::U => "NFC".to_string(), v => { let mut t = String::new(); push_s(&mut t, &v); t } };
+            V::S(match f.as_str() { "NFC" => C::new_nfc().normalize(st), "NFD" => D::new_nfd().normalize(st), "NFKC" => C::new_nfkc().normalize(st), "NFKD" => D::new_nfkd().normalize(st), _ => return V::U }.into_owned().into())
+        }
+        StrValue => V::S(st.into()),
         _ => V::U,
     }
 }

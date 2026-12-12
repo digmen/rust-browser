@@ -30,7 +30,7 @@ impl VM {
             ("repeat", Repeat), ("codePointAt", CodePointAt), ("at", At), ("localeCompare", LocaleCompare), ("concat", Concat), ("normalize", Normalize), ("toString", StrValue), ("valueOf", StrValue),
             ("match", Match), ("matchAll", MatchAll), ("replace", Replace), ("replaceAll", ReplaceAll), ("split", Split), ("search", Search)]);
         self.define_own(&pr.string, it, V::Nat(StrIter), true);
-        meths(self, &pr.number, &[("toString", NToString), ("toFixed", ToFixed), ("valueOf", ValueOf), ("toLocaleString", NToString)]);
+        meths(self, &pr.number, &[("toString", NToString), ("toFixed", ToFixed), ("toPrecision", NPrec), ("toExponential", NExp), ("valueOf", ValueOf), ("toLocaleString", NToString)]);
         meths(self, &pr.boolean, &[("toString", BoolToString), ("valueOf", ValueOf)]);
         meths(self, &pr.bigint, &[("toString", BigToString), ("toLocaleString", BigToString), ("valueOf", ValueOf)]);
         { let tt = self.ks("\u{1}Symbol.toStringTag"); let pb = pr.bigint.clone(); self.define_own(&pb, tt, V::S("BigInt".into()), true); }

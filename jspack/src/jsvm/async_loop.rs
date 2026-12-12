@@ -191,7 +191,7 @@ impl VM {
                 }
                 d
             }
-            PResolveS => self.to_promise(a(0)),
+            PResolveS => { if !matches!(this, V::O(_) | V::C(_) | V::Nat(_) | V::U) { return self.throw_err(1, "PromiseResolve called on non-object"); } self.to_promise(a(0)) }
             PRejectS => { let p = self.new_promise(); self.settle(&p, false, a(0)); p }
             PWithResolvers => {
                 let p = self.new_promise(); let (res, rej) = self.resolvers(&p);
