@@ -1,7 +1,7 @@
 //! Сцена: из раскладки и стилей собирает список коробок и текстов по слоям (что и в каком порядке рисовать).
 
 use super::image::Img;
-use crate::layout::{Fonts, Rect, L, SELECT_ARROW};
+use crate::layout::{Fonts, Rect, L};
 use crate::style::xform::{mul, Mat};
 use crate::style::{Pos, Style};
 use crate::{css, style, Page};
@@ -74,7 +74,7 @@ pub struct Scene {
 }
 
 /// `<input type=submit|button|reset>`: рисуется как кнопка, надпись по центру.
-fn is_button_input(d: &crate::html::Node) -> bool {
+pub(super) fn is_button_input(d: &crate::html::Node) -> bool {
     d.tag == "input" && matches!(d.attr("type"), Some("submit" | "button" | "reset"))
 }
 
@@ -264,85 +264,11 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
             },
         ));
     }
-    // строка ввода: набранный текст или серая подсказка (placeholder)
-    for i in 0..n {
-        let d = &dom[i];
-        if !(d.tag == "input" || d.tag == "textarea") || !st[i].visible {
-            continue;
-        }
-        if matches!(
-            d.attr("type").unwrap_or("text"),
-            "checkbox" | "radio" | "range" | "hidden" | "image" | "file" | "color"
-        ) && !is_button_input(d)
-        {
-            continue;
-        }
-        let Some(r) = l.rects[i] else { continue };
-        let s = &st[i];
-        let (t, c) = match d.attr("value").filter(|v| !v.is_empty()) {
-            Some(v) => (v.to_string(), s.color),
-            None if is_button_input(d) => (
-                if d.attr("type") == Some("reset") { "Reset" } else if d.attr("type") == Some("submit") { "Submit" } else { "" }
-                    .to_string(),
-                s.color,
-            ),
-            None => (d.attr("placeholder").unwrap_or("").to_string(), [117, 117, 117, 255]),
-        };
-        let t = if d.attr("data-focus").is_some() { t + "|" } else { t };
-        if t.is_empty() || r.w < 8.0 {
-            continue;
-        }
-        let lh = s.lh();
-        let mut pl = if s.border[3] > 0.0 { s.border[3] } else { 0.0 } + 4.0;
-        if is_button_input(d) {
-            // надпись кнопки стоит по центру
-            pl = ((r.w - fonts.width(&t, s.font_size, false)) / 2.0).max(0.0);
-        }
-        texts.push((
-            layer[i],
-            l.texts.len() + i,
-            Txt {
-                r: Rect { x: r.x + pl, y: r.y + ((r.h - lh) / 2.0).max(0.0), w: (r.w - pl * 2.0).max(0.0), h: lh },
-                t,
-                fs: s.font_size,
-                bold: false,
-                c,
-                a: alpha[i],
-                clip: inter(clip[i], r),
-                fixed: fixed[i],
-            },
-        ));
-    }
-    // надпись закрытого списка: выбранный пункт слева от стрелки
-    for i in 0..n {
-        if dom[i].tag != "select" || !st[i].visible {
-            continue;
-        }
-        let (Some(r), t) = (l.rects[i], crate::html::select_label(dom, i)) else { continue };
-        if t.is_empty() {
-            continue;
-        }
-        let s = &st[i];
-        let lh = s.lh();
-        let pl = s.border[3] + 4.0;
-        texts.push((
-            layer[i],
-            l.texts.len() + n + i,
-            Txt {
-                r: Rect { x: r.x + pl, y: r.y + ((r.h - lh) / 2.0).max(0.0), w: (r.w - pl - SELECT_ARROW).max(0.0), h: lh },
-                t,
-                fs: s.font_size,
-                bold: false,
-                c: s.color,
-                a: alpha[i],
-                clip: inter(clip[i], r),
-                fixed: fixed[i],
-            },
-        ));
-    }
+    let env = super::decor::Env { layer: &layer, alpha: &alpha, clip: &clip, fixed: &fixed };
+    super::formtext::inputs(dom, &st, &l, fonts, &env, &mut texts);
+    super::formtext::selects(dom, &st, &l, &env, &mut texts);
     // линии text-decoration и маркеры списков
     {
-        let env = super::decor::Env { layer: &layer, alpha: &alpha, clip: &clip, fixed: &fixed };
         let mut d = super::decor::Decor::default();
         super::decor::lines(dom, &st, &l, &env, &mut d);
         super::decor::markers(dom, &st, &l, fonts, &env, l.texts.len() + 2 * n, &mut d);

@@ -6,6 +6,7 @@
 mod controls;
 mod cover;
 mod decor;
+mod formtext;
 mod gradient;
 mod image;
 mod raster;
