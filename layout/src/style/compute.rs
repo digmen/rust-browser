@@ -84,6 +84,24 @@ pub(super) fn compute(
 ) -> Style {
     let mut s = Style::initial();
     s.custom = custom;
+    let c = text_props(map, parent, &mut s, env, nd);
+    layout_props(map, parent, &mut s, &c);
+    paint_props(map, &mut s, &c);
+    // линии text-decoration не переходят в inline-block, обтекаемые и вынутые из потока блоки
+    let detached = matches!(s.display, Disp::InlineBlock | Disp::InlineFlex)
+        || s.float != 0
+        || matches!(s.position, Pos::Absolute | Pos::Fixed);
+    if detached && !map.contains_key("text-decoration-line") {
+        s.deco = 0;
+    }
+    s
+}
+
+thread_local! { static ROOT_FS: std::cell::RefCell<f32> = std::cell::RefCell::new(16.0); }
+
+
+/// Свойства текста: шрифт, цвет, перенос, выравнивание, линии и маркеры. Возвращает контекст единиц для остальных групп.
+fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env: &Env, nd: &Node) -> Ctx {
     // наследуемые
     s.font_size = parent.font_size;
     s.line_height = parent.line_height;
@@ -193,6 +211,11 @@ pub(super) fn compute(
     if let Some(t) = kw(map, "list-style-type").as_deref().and_then(list_type) {
         s.list = t;
     }
+    c
+}
+
+/// Свойства коробки: display, position, размеры, поля, рамки, flex, переполнение.
+fn layout_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c: &Ctx) {
     // ненаследуемые
     if let Some(v) = kw(map, "display") {
         let first = v.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
@@ -308,8 +331,12 @@ pub(super) fn compute(
         Some("normal") | None => Val::Px(0.0),
         Some(v) => parse_len(v, &c).unwrap_or(Val::Px(0.0)),
     };
-    grid_props(map, &mut s, &c);
+    grid_props(map, s, c);
     s.order = map.get("order").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+}
+
+/// Свойства рисования: фон, градиент, скругление, преобразования, пропорции, тени, слои, обтекание.
+fn paint_props(map: &HashMap<String, String>, s: &mut Style, c: &Ctx) {
     s.overflow_hidden = ["overflow-x", "overflow-y"].iter().any(|k| {
         matches!(kw(map, k).as_deref(), Some("hidden") | Some("auto") | Some("scroll") | Some("clip") | Some("overlay"))
     });
@@ -421,14 +448,4 @@ pub(super) fn compute(
             _ => 0,
         };
     }
-    // линии text-decoration не переходят в inline-block, обтекаемые и вынутые из потока блоки
-    let detached = matches!(s.display, Disp::InlineBlock | Disp::InlineFlex)
-        || s.float != 0
-        || matches!(s.position, Pos::Absolute | Pos::Fixed);
-    if detached && !map.contains_key("text-decoration-line") {
-        s.deco = 0;
-    }
-    s
 }
-
-thread_local! { static ROOT_FS: std::cell::RefCell<f32> = std::cell::RefCell::new(16.0); }
