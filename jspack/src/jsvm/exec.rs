@@ -80,7 +80,7 @@ impl VM {
                 if self.st.len() > base { self.st.truncate(base) }
                 match Rc::try_unwrap(frame) {
                     Ok(x) => { let mut v = x.s.into_inner(); v.clear(); if self.pool.len() < 256 { self.pool.push(v) } }
-                    Err(fr) => break_frame_cycle(fr),
+                    Err(fr) => { if let Some(v) = break_frame_cycle(fr) { if self.pool.len() < 256 { self.pool.push(v) } } }
                 }
                 r
             }
@@ -401,10 +401,17 @@ impl VM {
 // кадр пережил выход из функции только потому, что в его ячейках лежат замыкания на него самого (вложенные функции),
 // и больше на эти замыкания никто не ссылается: цикл Rc недостижим, его нужно разорвать, иначе память течёт на каждом вызове
 #[inline(never)]
-fn break_frame_cycle(fr: Rc<Frame>) {
+fn break_frame_cycle(fr: Rc<Frame>) -> Option<Vec<V>> {
     let sc = Rc::strong_count(&fr);
     let slots = unsafe { &mut *fr.s.get() };
     let mut k = 0usize;
     for v in slots.iter() { if let V::C(c) = v { if Rc::strong_count(c) == 1 && Rc::ptr_eq(&c.env, &fr) { k += 1; } } }
-    if k > 0 && sc == 1 + k { let old = std::mem::take(slots); drop(old); }
+    if k > 0 && sc == 1 + k { let mut old = std::mem::take(slots); old.clear(); return Some(old); }
+    // кадр пережил вызов (его держат замыкания): ячейки в блок точного размера, большой блок возвращается в пул
+    // (вызов уже закончился, указателей на ячейки этого кадра у работающего кода нет)
+    if slots.capacity() > slots.len() + 1 {
+        let mut nv: Vec<V> = Vec::with_capacity(slots.len()); nv.extend(slots.drain(..));
+        return Some(std::mem::replace(slots, nv));
+    }
+    None
 }

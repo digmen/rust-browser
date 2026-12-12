@@ -24,7 +24,7 @@ struct Census {
     arr_kinds: [Cat; 5], arr_elems: [usize; 5],
     obj_props_hist: [usize; 8],
     obj_kinds: [Cat; 16],
-    frame_empty: usize, caps: [usize; 32], arr_slack: usize, fr_slack: usize, map_slack: usize, mk_size: usize, props_slots: usize, props_used: usize,
+    frame_empty: usize, caps: [usize; 32], arr_slack: usize, fr_slack: usize, map_slack: usize, map_h: [usize; 6], map_weak: usize, map_ents: usize, mk_size: usize, props_slots: usize, props_used: usize,
 }
 impl Census {
     fn cat(&mut self, name: &'static str) -> &mut Cat {
@@ -90,7 +90,7 @@ impl VM {
                             Kind::NatD(_, d) => { c.cat("Obj: Bound/NatD").addp(&[16 + 24, d.capacity() * 24]); for x in d.iter() { work.push(Item::V(x.clone())); } }
                             Kind::Promise(p) => { if c.new_ptr(Rc::as_ptr(p) as *const u8 as usize) { let p = p.borrow(); c.cat("Obj: Promise").addp(&[16 + size_of::<RefCell<Prom>>(), p.reacts.capacity() * size_of::<(V, V, V)>()]); work.push(Item::V(p.val.clone())); for r in p.reacts.iter() { work.push(Item::V(r.0.clone())); work.push(Item::V(r.1.clone())); work.push(Item::V(r.2.clone())); } } }
                             Kind::Map(m) | Kind::Set(m) => {
-                                c.map_slack += (m.ents.capacity() - m.ents.len()) * 48; c.mk_size = size_of::<MK>(); c.cat("Obj: Map/Set").addp(&[size_of::<MapData>(), m.ents.capacity() * size_of::<Option<(V, V)>>(), hm::<MK, usize>(m.idx.capacity())]);
+                                c.map_slack += (m.ents.capacity() - m.ents.len()) * 48; c.map_h[match m.ents.len() { 0 => 0, 1..=2 => 1, 3..=8 => 2, 9..=32 => 3, 33..=200 => 4, _ => 5 }] += 1; if m.weak.is_some() { c.map_weak += 1; } c.map_ents += m.ents.len(); c.mk_size = size_of::<MK>(); c.cat("Obj: Map/Set").addp(&[size_of::<MapData>(), m.ents.capacity() * size_of::<Option<(V, V)>>(), hm::<MK, usize>(m.idx.capacity())]);
                                 for e in m.ents.iter().flatten() { work.push(Item::V(e.0.clone())); work.push(Item::V(e.1.clone())); }
                             }
                             Kind::Iter(vs, _) => { c.cat("Obj: Iter").add(vs.capacity() * 24); for x in vs.iter() { work.push(Item::V(x.clone())); } }
@@ -220,6 +220,7 @@ impl VM {
         for (i, nm) in KIND_NAMES.iter().enumerate() { let k = c.obj_kinds[i]; if k.n > 0 { eprintln!("CENSUS объекты вида {:<8} штук {:>9} объём (заголовок+свойства) {:>7.1} МБ", nm, k.n, mb(k.req)); } }
         eprintln!("CENSUS объекты по числу свойств [0,1,2,3-4,5-8,9-16,17-64,65+]: {:?}", c.obj_props_hist);
         eprintln!("CENSUS cap props {:?}", c.caps);
+        eprintln!("CENSUS Map/Set по числу записей [0,1-2,3-8,9-32,33-200,201+]: {:?}, из них слабых {}, записей всего {}", c.map_h, c.map_weak, c.map_ents);
         let (mut sl1, mut sl2, mut sl3) = (0usize, 0usize, 0usize); for sg in &self.segs { sl1 += (sg.seq.capacity() - sg.seq.len()) * 4; sl2 += (sg.rules.capacity() - sg.rules.len()) * 8; sl3 += (sg.ins.capacity() - sg.ins.len()) * 12; }
         eprintln!("CENSUS запас (capacity-len), МБ: свойства {:.1} массивы {:.1} кадры {:.1} Map/Set-ents {:.1}; код: seq {:.1} rules {:.1} ins {:.1}; size_of MK {}", mb((c.props_slots - c.props_used) * 32), mb(c.arr_slack), mb(c.fr_slack), mb(c.map_slack), mb(sl1), mb(sl2), mb(sl3), c.mk_size);
         eprintln!("CENSUS свойства: ячеек выделено {} занято {} (запас {:.1} МБ); кадров без ячеек: {}", c.props_slots, c.props_used, mb((c.props_slots - c.props_used) * 32), c.frame_empty);
