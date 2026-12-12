@@ -3,7 +3,13 @@ use super::*;
 
 // выражение: исходник хранится всегда, разобранный вид строится при первом использовании и общий у всех копий одного литерала
 pub(super) type ReCell = Rc<std::cell::OnceCell<Result<jsre::Regex, String>>>;
-pub(super) struct ReObj { pub(super) pat: Rc<str>, pub(super) flags: Rc<str>, pub(super) comp: ReCell, pub(super) last: std::cell::Cell<usize>, pub(super) obj: std::cell::OnceCell<Rc<RefCell<Obj>>> }
+pub(super) struct ReObj {
+    pub(super) pat: Rc<str>,
+    pub(super) flags: Rc<str>,
+    pub(super) comp: ReCell,
+    pub(super) last: std::cell::Cell<usize>,
+    pub(super) obj: std::cell::OnceCell<Rc<RefCell<Obj>>>,
+}
 pub(super) enum Txt { A(Rc<str>), W(Vec<u16>) }
 pub(super) type Caps = Vec<Option<(usize, usize)>>;
 impl Txt {

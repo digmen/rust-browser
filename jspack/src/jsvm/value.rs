@@ -25,7 +25,25 @@ impl Props {
 pub(super) struct Obj { pub(super) props: Props, pub(super) proto: V, pub(super) kind: Kind, pub(super) hidden: Vec<u32> }
 pub(super) enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), NatD(Nat, Rc<Vec<V>>), Promise(Rc<RefCell<Prom>>), Map(MapData), Set(MapData), Iter(Vec<V>, usize), Date(f64), Err, Prim(V), Buf(Bytes), Typed(TA), DView(TA), Gen(Rc<RefCell<GenSt>>) }
 #[derive(Clone)]
-pub(super) struct Protos { pub(super) object: V, pub(super) function: V, pub(super) array: V, pub(super) string: V, pub(super) number: V, pub(super) boolean: V, pub(super) bigint: V, pub(super) regexp: V, pub(super) symbol: V, pub(super) map: V, pub(super) set: V, pub(super) iter: V, pub(super) date: V, pub(super) promise: V, pub(super) genp: V, pub(super) errs: Vec<V>, pub(super) typed: Vec<V> }
+pub(super) struct Protos {
+    pub(super) object: V,
+    pub(super) function: V,
+    pub(super) array: V,
+    pub(super) string: V,
+    pub(super) number: V,
+    pub(super) boolean: V,
+    pub(super) bigint: V,
+    pub(super) regexp: V,
+    pub(super) symbol: V,
+    pub(super) map: V,
+    pub(super) set: V,
+    pub(super) iter: V,
+    pub(super) date: V,
+    pub(super) promise: V,
+    pub(super) genp: V,
+    pub(super) errs: Vec<V>,
+    pub(super) typed: Vec<V>,
+}
 #[derive(Default, Clone, Copy)]
 pub(super) struct KK { pub(super) message: u32, pub(super) name: u32, pub(super) prototype: u32, pub(super) constructor: u32, pub(super) tostring: u32, pub(super) valueof: u32, pub(super) iter: u32, pub(super) next: u32, pub(super) value: u32, pub(super) done: u32,
     pub(super) get: u32, pub(super) set: u32, pub(super) enumerable: u32, pub(super) configurable: u32, pub(super) writable: u32, pub(super) tojson: u32, pub(super) tostringtag: u32, pub(super) proto: u32 }

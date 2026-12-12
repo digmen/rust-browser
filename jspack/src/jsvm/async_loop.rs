@@ -3,9 +3,27 @@ use super::*;
 
 pub(super) struct Prom { pub(super) state: u8, pub(super) val: V, pub(super) reacts: Vec<(V, V, V)>, pub(super) handled: bool }
 pub(super) enum Job { React { h: V, arg: V, ok: bool, derived: V }, Thenable { p: V, x: V, then: V }, Call { f: V, args: Vec<V> } }
-pub(super) struct Timer { pub(super) id: u32, pub(super) at: f64, pub(super) seq: u64, pub(super) f: V, pub(super) args: Vec<V>, pub(super) every: Option<f64>, pub(super) kind: u8 }
+pub(super) struct Timer {
+    pub(super) id: u32,
+    pub(super) at: f64,
+    pub(super) seq: u64,
+    pub(super) f: V,
+    pub(super) args: Vec<V>,
+    pub(super) every: Option<f64>,
+    pub(super) kind: u8,
+}
 #[derive(Default)]
-pub(super) struct Loop { pub(super) micro: std::collections::VecDeque<Job>, pub(super) timers: Vec<Timer>, pub(super) seq: u64, pub(super) next_id: u32, pub(super) clock: f64, pub(super) unhandled: Vec<V>, pub(super) errors: Vec<String>, pub(super) limit: f64, pub(super) net_wait: f64 }
+pub(super) struct Loop {
+    pub(super) micro: std::collections::VecDeque<Job>,
+    pub(super) timers: Vec<Timer>,
+    pub(super) seq: u64,
+    pub(super) next_id: u32,
+    pub(super) clock: f64,
+    pub(super) unhandled: Vec<V>,
+    pub(super) errors: Vec<String>,
+    pub(super) limit: f64,
+    pub(super) net_wait: f64,
+}
 
 pub(super) fn prom_of(v: &V) -> Option<Rc<RefCell<Prom>>> {
     if let V::O(o) = v { if let Kind::Promise(p) = &o.borrow().kind { return Some(p.clone()); } }

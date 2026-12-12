@@ -1,10 +1,28 @@
-// Хозяин страницы: обращения jsvm_dom.js к движку, загрузка скриптов, сеть, eval.
+// Хозяин страницы: обращения dom.js к движку, загрузка скриптов, сеть, eval.
 use super::*;
 
 // ---------- обращения страницы к движку ----------
 #[derive(Default)]
-pub(super) struct Host { pub(super) comp: Option<Box<Comp>>, pub(super) lazy: FxHashMap<u32, LazyInfo>, pub(super) lazy_thr: u32, pub(super) stat: Stat, pub(super) files: FxHashMap<String, std::path::PathBuf>, pub(super) live: bool, pub(super) ok: usize, pub(super) failed: Vec<String>, pub(super) src_bytes: usize, pub(super) t_compile: f64, pub(super) t_exec: f64, pub(super) t_fetch: f64, pub(super) n_fetch: usize,
-    pub(super) net_tx: Option<std::sync::mpsc::Sender<(u32, Option<net::Resp>)>>, pub(super) net_rx: Option<std::sync::mpsc::Receiver<(u32, Option<net::Resp>)>>, pub(super) net_cbs: FxHashMap<u32, V>, pub(super) net_id: u32, pub(super) net_ready: Vec<(V, Option<net::Resp>)> }
+pub(super) struct Host {
+    pub(super) comp: Option<Box<Comp>>,
+    pub(super) lazy: FxHashMap<u32, LazyInfo>,
+    pub(super) lazy_thr: u32,
+    pub(super) stat: Stat,
+    pub(super) files: FxHashMap<String, std::path::PathBuf>,
+    pub(super) live: bool,
+    pub(super) ok: usize,
+    pub(super) failed: Vec<String>,
+    pub(super) src_bytes: usize,
+    pub(super) t_compile: f64,
+    pub(super) t_exec: f64,
+    pub(super) t_fetch: f64,
+    pub(super) n_fetch: usize,
+    pub(super) net_tx: Option<std::sync::mpsc::Sender<(u32, Option<net::Resp>)>>,
+    pub(super) net_rx: Option<std::sync::mpsc::Receiver<(u32, Option<net::Resp>)>>,
+    pub(super) net_cbs: FxHashMap<u32, V>,
+    pub(super) net_id: u32,
+    pub(super) net_ready: Vec<(V, Option<net::Resp>)>,
+}
 
 impl VM {
     // ответ сети → [код, тело, [имя, значение…], адрес] или null

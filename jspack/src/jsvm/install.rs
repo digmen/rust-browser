@@ -44,7 +44,16 @@ impl Code {
 }
 pub(super) fn varint(x: u32) -> usize { match x { 0..=127 => 1, 128..=16383 => 2, 16384..=2097151 => 3, _ => 4 } }
 #[derive(Default)]
-pub(super) struct Stat { pub(super) prog_ins: usize, pub(super) all_ins: usize, pub(super) kinds: usize, pub(super) rules: usize, pub(super) depth: usize, pub(super) plain_bytes: usize, pub(super) comp_bytes: usize, pub(super) ins_bytes: usize }
+pub(super) struct Stat {
+    pub(super) prog_ins: usize,
+    pub(super) all_ins: usize,
+    pub(super) kinds: usize,
+    pub(super) rules: usize,
+    pub(super) depth: usize,
+    pub(super) plain_bytes: usize,
+    pub(super) comp_bytes: usize,
+    pub(super) ins_bytes: usize,
+}
 
 // перевести разобранный скрипт в команды, сжать отдельным куском и подключить к исполнителю
 pub(super) fn load_script(vm: &mut VM, cp: &mut Comp, tree: &Value, plain: bool, nofuse: bool, st: &mut Stat) -> (u32, Vec<(String, u32)>) {

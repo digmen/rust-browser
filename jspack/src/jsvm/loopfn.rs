@@ -15,7 +15,13 @@ pub(super) fn has_block_decl(v: &Value) -> bool {
 }
 // break/continue/return тела меняются на возврат кода: [код, значение, переменные...]
 // 1 break, 2 continue, 3 return, 4 break к внешней метке, 5 continue к внешней метке
-pub(super) struct Rw<'a> { pub(super) vars: &'a [String], pub(super) own: Option<String>, pub(super) inner: Vec<String>, pub(super) outer: Vec<(bool, String)>, pub(super) ok: bool }
+pub(super) struct Rw<'a> {
+    pub(super) vars: &'a [String],
+    pub(super) own: Option<String>,
+    pub(super) inner: Vec<String>,
+    pub(super) outer: Vec<(bool, String)>,
+    pub(super) ok: bool,
+}
 pub(super) fn rw_body(v: &mut Value, in_loop: bool, in_switch: bool, c: &mut Rw) {
     let vars = c.vars;
     let mk = |code: u32, val: Value| { let mut el = vec![lit_n(code), val]; for x in vars { el.push(ident(x)); } json!({"type":"ReturnStatement","argument":{"type":"ArrayExpression","elements":el}}) };

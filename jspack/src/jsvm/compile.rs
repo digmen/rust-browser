@@ -4,10 +4,28 @@ use super::*;
 // область имён функции: общая, чтобы лениво переводимые вложенные функции видели её имена и после выхода из объемлющей
 pub(super) struct Scope { pub(super) names: RefCell<FxHashMap<u32, u32>>, pub(super) strict: bool, pub(super) arrow: bool, pub(super) parent: Option<Rc<Scope>> }
 // отложенная функция: где её текст и в каких областях имён он переводится
-pub(super) struct LazyInfo { pub(super) src: Rc<str>, pub(super) start: u32, pub(super) end: u32, pub(super) async_: bool, pub(super) gen_: bool, pub(super) arrow: bool, pub(super) scope: Rc<Scope> }
+pub(super) struct LazyInfo {
+    pub(super) src: Rc<str>,
+    pub(super) start: u32,
+    pub(super) end: u32,
+    pub(super) async_: bool,
+    pub(super) gen_: bool,
+    pub(super) arrow: bool,
+    pub(super) scope: Rc<Scope>,
+}
 pub(super) struct FnC { pub(super) sc: Rc<Scope>, pub(super) nslots: u32, pub(super) nparams: u32, pub(super) code: Vec<Ins>, pub(super) labels: Vec<Option<u32>>,
     pub(super) loops: Vec<(Option<String>, u32, u32)>, pub(super) tries: Vec<(bool, Value, usize)>, pub(super) pending: Vec<String>, pub(super) args_slot: u32, pub(super) strict: bool, pub(super) arrow: bool, pub(super) rest: bool, pub(super) kind: u8 }
-pub(super) struct FnOut { pub(super) nslots: u32, pub(super) nparams: u32, pub(super) code: Vec<Ins>, pub(super) labels: Vec<u32>, pub(super) args_slot: u32, pub(super) sloppy: bool, pub(super) rest: bool, pub(super) name: u32, pub(super) kind: u8 }
+pub(super) struct FnOut {
+    pub(super) nslots: u32,
+    pub(super) nparams: u32,
+    pub(super) code: Vec<Ins>,
+    pub(super) labels: Vec<u32>,
+    pub(super) args_slot: u32,
+    pub(super) sloppy: bool,
+    pub(super) rest: bool,
+    pub(super) name: u32,
+    pub(super) kind: u8,
+}
 // тело функции обращается к arguments (вложенные обычные функции не считаются, стрелочные — считаются)
 // есть ли в теле стрелочная функция, обращающаяся к this (this у стрелки берётся из внешней функции)
 // один проход вместо трёх: 1 = arguments, 2 = new.target, 4 = this внутри стрелки (или тела цикла)
