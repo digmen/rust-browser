@@ -1,0 +1,16 @@
+# ожидания по transform.html; box = getBoundingClientRect из Chrome (окно 800x600)
+# translate
+fill 40 30 50 50 ff0000
+px 12 12 ffffff
+# scale(2) вокруг центра: 175..275 x 75..175
+fill 176 76 98 98 00ff00
+px 170 100 ffffff
+px 200 70 ffffff
+# rotate(45deg): ромб с центром (425,125), площадь 2500
+px 425 125 0000ff
+px 425 92 0000ff
+px 402 102 ffffff
+count 380 80 90 90 0000ff 2300 2700
+# scale(.5) от левого верхнего угла
+fill 101 301 23 23 ff00ff
+px 140 310 ffffff

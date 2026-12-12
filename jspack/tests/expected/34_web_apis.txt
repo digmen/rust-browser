@@ -1,0 +1,19 @@
+https: example.com:8080 example.com 8080 /a/c ?x=1&y=two #frag https://example.com:8080 user https://user:pw@example.com:8080/a/c?x=1&y=two#frag
+https://e.com/a/z?q https://cdn.x/y http://h/p
+TypeError
+1 ["1", "3"] true  x y null a=1&b=2&a=3&c=+x+y
+a=only&c=+x+y&d=%C3%A9%26%3D ["a", "c", "d"] 3 k=v&n=1 a=b
+http://h/?q=1&r=2
+14 [104, 195, 169, 108] héllo €😀 € utf-8
+SGVsbG8sIFdvcmxkIQ== Hello, World!  
+InvalidCharacterError
+InvalidCharacterError
+number true number function
+function function function function function undefined undefined function function function function object
+["ping:D"]
+false
+true ["aborted"]
+a%20b!'()*~ a%20b#c?d=%C3%A9 A € %E9%u20AC é
+8 36
+3 text/plain function function function function
+text/x 1, 2 true ["content-type", "x-a"]

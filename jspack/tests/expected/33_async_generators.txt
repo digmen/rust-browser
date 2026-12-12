@@ -1,0 +1,19 @@
+v1
+v2
+v3
+ag-finally
+{"value":1,"done":false}
+{"value":"early","done":true}
+{"done":true}
+delayed 0,1,2
+a
+caught agboom
+delegate o1,i1,i2,p,q
+[object AsyncGenerator]
+function
+function
+[{"value":1,"done":false},{"value":1,"done":false}]
+[{"value":1,"done":false},{"value":2,"done":false},{"value":3,"done":false}]
+seq 1,2
+order b0,a1,b1,a2,b2
+before,then-called,after T

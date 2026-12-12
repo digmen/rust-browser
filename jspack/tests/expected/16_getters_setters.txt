@@ -1,0 +1,21 @@
+50 ["_v", "v"] {"_v":5,"v":50}
+base:D ["n"] undefined
+8 [] false true
+{value: 1, writable: true, enumerable: true, configurable: true} undefined function
+{value: 1, writable: false, enumerable: false, configurable: false}
+1
+TypeError
+1
+TypeError
+0 3 s [] ["constructor", "c"]
+computing
+computed computed
+true {tag: 1}
+["a1", "b2"]
+{a: 1, n: {m: 2}} true true false
+{q: 2} true false
+{w: 1}
+["1", "2", "b", "a"] ["1", "2", "b", "a"]
+hidden ["comp1"] 1
+[1, 2] 2
+[1, 2, <hole>, <hole>, <hole>, "x"] 6

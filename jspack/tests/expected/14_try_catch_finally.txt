@@ -1,0 +1,20 @@
+["try", "catch e1", "finally"]
+f-finally
+h-finally
+try finally catch swallowed
+1 2
+["inner-finally", "outer-catch inner", "outer-finally"]
+RangeError r:t
+[1, "str", null, undefined, {a: 1}, [1]]
+no binding
+Error msg why string true Error: msg [object Error]
+[] true true
+["Error:true:Error: m", "TypeError:true:TypeError: m", "RangeError:true:RangeError: m", "SyntaxError:true:SyntaxError: m", "ReferenceError:true:ReferenceError: m", "EvalError:true:EvalError: m", "URIError:true:URIError: m"]
+AggregateError multi 2
+["TypeError", "TypeError", "ReferenceError", "TypeError", "TypeError", "TypeError", "RangeError", "RangeError", "RangeError", "URIError", "SyntaxError", "TypeError", "TypeError", "TypeError", "TypeError", "TypeError", "TypeError", "TypeError", "ReferenceError"]
+["c", "f", "outer2"]
+["ok0", "fin0", "err1", "fin1", "ok2", "fin2", "ok3", "fin3"]
+stop2
+RangeError true
+Custom: m Custom: m
+Error x

@@ -1,0 +1,19 @@
+# ожидания по radius.html; box = getBoundingClientRect из Chrome (окно 800x600)
+box #a 10 10 100 100
+box #b 150 10 60 60
+box #c 250 10 88 48
+px 10 10 ffffff
+px 12 12 ffffff
+px 108 108 ffffff
+px 60 60 ff0000
+px 40 12 ff0000
+px 12 40 ff0000
+px 180 40 00ff00
+px 152 12 ffffff
+px 180 13 00ff00
+px 208 40 00ff00
+# скруглённая рамка: угол снаружи, верхняя рамка, середина
+px 251 11 ffffff
+px 294 12 0000ff
+px 294 30 ffffff
+px 252 30 0000ff

@@ -1,0 +1,28 @@
+RangeError
+RangeError
+RangeError
+RangeError
+RangeError
+RangeError
+RangeError
+fine
+RangeError RangeError RangeError RangeError
+RangeError RangeError RangeError
+RangeError RangeError RangeError RangeError
+TypeError TypeError TypeError TypeError TypeError
+TypeError TypeError TypeError TypeError
+TypeError
+URIError URIError
+SyntaxError SyntaxError SyntaxError
+TypeError TypeError TypeError TypeError RangeError
+TypeError TypeError TypeError
+TypeError ReferenceError TypeError TypeError
+TypeError RangeError
+TypeError TypeError TypeError
+RangeError RangeError RangeError RangeError
+TypeError SyntaxError RangeError
+TypeError TypeError TypeError TypeError
+no-throw
+SyntaxError SyntaxError SyntaxError SyntaxError
+TypeError TypeError false
+survived

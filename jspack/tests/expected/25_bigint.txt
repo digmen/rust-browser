@@ -1,0 +1,10 @@
+18446744073709551616n 3n -3n 1n -1n -3n 12n -5n 1180591620717411303424n 15n 2n 7n 5n -6n
+265252859812191058636308480000000n d13f6370f96865df5dd54000000 33 12193263113702179522496570642237463801111263526900n
+true true true false true true true bigint true [1n, 2n, 3n] false
+10n 123456789012345678901234567890n 1n 1152921504606847000 12 1n -1n 9007199254740993n 10 1010 -ff 31n 0n 5 5
+["TypeError", "RangeError", "SyntaxError", "RangeError", "TypeError", "TypeError", "RangeError", "TypeError", "TypeError", "TypeError"]
+false true n and or 0n 0n object 2n
+1024n
+big num 2
+bigint
+false 123,456,789 3n false

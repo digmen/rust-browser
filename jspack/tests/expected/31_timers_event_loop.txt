@@ -1,0 +1,2 @@
+setImmediate: true
+a1 executor sync-end p1 qm a2 p2 t0-a t1 t0-b t0-from-micro t20 iv1 t5 iv2 a3-after-70ms iv3 argsxy

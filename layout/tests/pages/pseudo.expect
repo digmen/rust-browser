@@ -1,0 +1,15 @@
+# ожидания по pseudo.html; box = getBoundingClientRect из Chrome (окно 800x600)
+box #p 10 10 200 50
+box #q 10 100 83.6 20
+box #l 10 150 61.4 20
+box #x 10 200 100 20
+fill 10 10 50 20 ff0000
+fill 10 50 80 10 0000ff
+px 100 20 ffffff
+text #p mid
+text #q [7]
+text #q body
+text #q end
+text #l (/go)
+fill 100 200 10 10 000000
+px 50 215 00ff00

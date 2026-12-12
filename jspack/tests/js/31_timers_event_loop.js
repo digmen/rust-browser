@@ -1,0 +1,20 @@
+var log = [];
+function L(x) { log.push(x); }
+setTimeout(function () { L('t20'); }, 20);
+setTimeout(function () { L('t0-a'); }, 0);
+setTimeout(function () { L('t1'); }, 1);
+setTimeout(function () { L('t0-b'); }, 0);
+setTimeout(function () { L('t5'); }, 40);
+var n = 0;
+var iv = setInterval(function () { n++; L('iv' + n); if (n === 3) clearInterval(iv); }, 25);
+var cancelled = setTimeout(function () { L('SHOULD-NOT-RUN'); }, 3);
+clearTimeout(cancelled);
+Promise.resolve().then(function () { L('p1'); setTimeout(function () { L('t0-from-micro'); }, 0); });
+queueMicrotask(function () { L('qm'); });
+(async function () { L('a1'); await 0; L('a2'); await new Promise(function (r) { setTimeout(r, 70); }); L('a3-after-70ms'); })();
+new Promise(function (res) { L('executor'); res(); }).then(function () { L('p2'); });
+L('sync-end');
+setTimeout(function () { console.log(log.join(' ')); }, 200);
+setTimeout(function (a, b) { L('args' + a + b); }, 100, 'x', 'y');
+var imm = typeof setImmediate === 'function';
+console.log('setImmediate: ' + imm);

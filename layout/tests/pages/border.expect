@@ -1,0 +1,24 @@
+# ожидания по border.html; box = getBoundingClientRect из Chrome (окно 800x600)
+box #a 10 10 110 60
+box #b 200 10 112 58
+box #c 10 100 300 3
+box #d 10 150 302 2
+box #e 400 10 60 44
+# 5px синяя рамка вокруг жёлтой заливки
+fill 10 10 110 5 0000ff
+fill 10 65 110 5 0000ff
+fill 10 10 5 60 0000ff
+fill 115 10 5 60 0000ff
+fill 15 15 100 50 ffff00
+# разные ширины сторон: сверху 2, справа 4, снизу 6, слева 8
+fill 200 10 112 2 0000ff
+fill 308 10 4 58 0000ff
+fill 200 62 112 6 0000ff
+fill 200 10 8 58 0000ff
+fill 208 12 100 50 ffff00
+# hr с border-top 3px
+fill 10 100 300 3 333333
+px 150 104 ffffff
+# только нижняя красная рамка 4px
+fill 400 50 60 4 ff0000
+fill 400 10 60 40 ffffff

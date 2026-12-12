@@ -1,0 +1,18 @@
+["undefined", "function", "undefined"]
+string function
+["undefined", "function"]
+[1, 2, 4, 7, 1] [1, 5, 10, 16, 2] [1, 2, 0, 3, 2] [1, null, 0, 1, 3] 3
+outer ["body", "param"]
+ReferenceError
+[5, 1]
+2 1 0 1
+function undefined
+120
+1 2 3 4 false undefined 7
+1 mine function
+["e1", "e2"]
+undefined number number true
+number undefined
+3 V
+{a: 1} {a: 1, b: {c: []}}
+1 3.14 dollar under esc zh

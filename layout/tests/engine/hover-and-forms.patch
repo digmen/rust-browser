@@ -1,0 +1,108 @@
+--- a/jspack/src/bin/jsvm.rs	2026-12-12 00:50:12
++++ b/jspack/src/bin/jsvm.rs	2026-12-12 01:21:39
+@@ -2096,6 +2096,7 @@
+         let num = |i: usize| p.get(i).and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0);
+         let (call, argv, run_ms): (&str, Vec<V>, f64) = match p.first().copied() {
+             Some("click") => ("click", vec![V::F(num(1)), V::F(num(2)), V::F(num(3))], 1500.0),
++            Some("hover") => ("hover", vec![V::F(num(1)), V::F(num(2)), V::F(num(3))], 100.0),
+             Some("scroll") => ("scrollTo", vec![V::F(num(1))], 300.0),
+             Some("tick") => ("", vec![], num(1).max(16.0)),
+             Some("type") => ("type", vec![V::S(line.splitn(2, ' ').nth(1).unwrap_or("").into())], 300.0),
+--- a/jspack/src/jsvm_dom.js	2026-12-12 00:50:12
++++ b/jspack/src/jsvm_dom.js	2026-12-12 02:27:33
+@@ -1032,6 +1032,7 @@
+   for (const a of n[S.attrs]) if (!(live && a.n === 'value')) s += ' ' + a.n + '="' + escAttr(a.v) + '"';
+   if (live && n.value) s += ' value="' + escAttr(String(n.value)) + '"';
+   if (n === focused()) s += ' data-focus=""';
++  if (hoverSet.has(n)) s += ' data-hover=""';
+   s += '>';
+   if (n[S.ns] === HTML_NS && voidEls.has(n[S.name])) return s;
+   s += serializeKids(n[S.name] === 'template' ? n.content : n);
+@@ -2064,6 +2065,7 @@
+ };
+ // окно браузера: кадр страницы с номерами элементов и щелчки, пришедшие из окна
+ const jidEls = [];
++let hoverSet = new Set();
+ function serializeJ(n) {
+   const t = n[S.type];
+   if (t !== 1) return serialize(n);
+@@ -2073,6 +2075,7 @@
+   for (const a of n[S.attrs]) if (!(live && a.n === 'value')) s += ' ' + a.n + '="' + escAttr(a.v) + '"';
+   if (live && n.value) s += ' value="' + escAttr(String(n.value)) + '"';
+   if (n === focused()) s += ' data-focus=""';
++  if (hoverSet.has(n)) s += ' data-hover=""';
+   s += '>';
+   if (n[S.ns] === HTML_NS && voidEls.has(n[S.name])) return s;
+   if (n[S.name] === 'template') s += serializeKids(n.content); else for (const c of kidsOf(n)) s += serializeJ(c);
+@@ -2081,6 +2084,40 @@
+ host.frame = function () { jidEls.length = 0; return JSON.stringify({ url: PAGE.url, title: document.title, nav: navLog.splice(0), html: serializeJ(document.documentElement) }); };
+ // отладка: выполнить выражение на живой странице (команда eval)
+ host.eval = function (src) { try { return String(Function(src)()); } catch (e) { return 'ошибка: ' + e; } };
++// действия по умолчанию после щелчка: ссылка, подпись, флажок, переключатель, кнопка отправки
++function submitForm(form, submitter) {
++  if (!form) return;
++  if (!fire(form, 'submit', { bubbles: true, cancelable: true, submitter }, G.SubmitEvent || Event)) return;
++  const q = new URLSearchParams();
++  for (const f of form.querySelectorAll('input[name],textarea[name],select[name]')) if (!/^(submit|button|image|reset|file)$/i.test(attrGet(f, 'type') || '') && (!/^(checkbox|radio)$/i.test(attrGet(f, 'type') || '') || f.checked)) q.append(attrGet(f, 'name'), f.value);
++  if (submitter && attrGet(submitter, 'name')) q.append(attrGet(submitter, 'name'), submitter.value);
++  const u = new URLp(attrGet(form, 'action') || PAGE.url, PAGE.url); u.search = q.toString(); navigate(u.href, false);
++}
++function activate(el, x, y) {
++  for (let a = el; a; a = a[S.parent]) {
++    if (a[S.type] !== 1) continue;
++    const name = a[S.name], type = (attrGet(a, 'type') || '').toLowerCase();
++    if (attrGet(a, 'disabled') != null) return;
++    if (name === 'a' && attrGet(a, 'href') != null) { navigate(new URLp(attrGet(a, 'href'), PAGE.url).href, false); return; }
++    if (name === 'label') {
++      const id = attrGet(a, 'for');
++      const c = id ? document.getElementById(id) : a.querySelector('input,select,textarea,button');
++      if (c && c !== el && fire(c, 'click', { bubbles: true, cancelable: true, composed: true, view: G, clientX: x, clientY: y, button: 0, detail: 1 }, MouseEvent)) activate(c, x, y);
++      return;
++    }
++    if (name === 'input' && type === 'checkbox') { a.checked = !a.checked; fire(a, 'input', { bubbles: true, composed: true }); fire(a, 'change', { bubbles: true }); return; }
++    if (name === 'input' && type === 'radio') {
++      if (!a.checked) {
++        const nm = attrGet(a, 'name');
++        if (nm) for (const r of (a.closest('form') || document).querySelectorAll('input')) if (r !== a && (attrGet(r, 'type') || '').toLowerCase() === 'radio' && attrGet(r, 'name') === nm) r.checked = false;
++        a.checked = true; fire(a, 'input', { bubbles: true, composed: true }); fire(a, 'change', { bubbles: true });
++      }
++      return;
++    }
++    if ((name === 'input' && (type === 'submit' || type === 'image')) || (name === 'button' && type !== 'button' && type !== 'reset')) { submitForm(a.closest('form'), a); return; }
++    if (name === 'input' || name === 'button' || name === 'select' || name === 'textarea') return;
++  }
++}
+ host.click = function (jid, x, y) {
+   const el = jidEls[jid]; if (!el || !el[S.parent] && el !== document.documentElement) return 'нет элемента';
+   const base = { bubbles: true, cancelable: true, composed: true, view: G, clientX: x, clientY: y, screenX: x, screenY: y, pageX: x, pageY: y, button: 0, detail: 1 };
+@@ -2091,7 +2128,7 @@
+   fire(el, 'pointerup', Object.assign({ pointerId: 1, pointerType: 'mouse', isPrimary: true }, base), P);
+   fire(el, 'mouseup', base, MouseEvent);
+   const ok = fire(el, 'click', base, MouseEvent);
+-  if (ok) { for (let a = el; a; a = a[S.parent]) if (a[S.type] === 1 && a[S.name] === 'a' && attrGet(a, 'href') != null) { navigate(new URLp(attrGet(a, 'href'), PAGE.url).href, false); break; } }
++  if (ok) activate(el, x, y);
+   return ok ? 'ok' : 'отменён';
+ };
+ // ввод с клавиатуры в элемент с фокусом: как в Chrome, на каждый знак keydown → keypress → beforeinput → (значение) → input → keyup
+@@ -2136,6 +2173,21 @@
+   keyEv(el, 'keyup', key);
+   return ok ? 'ok' : 'отменён';
+ };
++// наведение мыши: окно сообщает элемент под курсором; элемент и его предки получают data-hover (для :hover в css)
++host.hover = function (jid, x, y) {
++  const el = jidEls[jid]; if (!el) return 'нет элемента';
++  const chain = []; for (let a = el; a; a = a[S.parent]) if (a[S.type] === 1) chain.push(a);
++  const prev = hoverSet, now = new Set(chain); hoverSet = now;
++  const base = { bubbles: true, cancelable: true, composed: true, view: G, clientX: x, clientY: y, screenX: x, screenY: y, pageX: x, pageY: y, buttons: 0 };
++  const P = G.PointerEvent || MouseEvent;
++  const oldTop = [...prev][0], newTop = chain[0];
++  if (oldTop && oldTop !== newTop) { fire(oldTop, 'pointerout', base, P); fire(oldTop, 'mouseout', base, MouseEvent); }
++  for (const a of prev) if (!now.has(a)) fire(a, 'mouseleave', Object.assign({}, base, { bubbles: false }), MouseEvent);
++  if (newTop !== oldTop) { fire(newTop, 'pointerover', base, P); fire(newTop, 'mouseover', base, MouseEvent); }
++  for (const a of chain.slice().reverse()) if (!prev.has(a)) fire(a, 'mouseenter', Object.assign({}, base, { bubbles: false }), MouseEvent);
++  fire(newTop, 'mousemove', base, MouseEvent);
++  return 'ok';
++};
+ host.scrollTo = function (y) { G.scrollY = G.pageYOffset = y; fire(G, 'scroll'); fire(document, 'scroll', { bubbles: true }); };
+ })(__host);
+ delete globalThis.__host;

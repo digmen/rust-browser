@@ -109,7 +109,7 @@ fn html_tokens(s: &str) -> Vec<Tok> {
 
 // ---------- обращения страницы к движку ----------
 #[derive(Default)]
-struct Host { comp: Option<Box<Comp>>, stat: Stat, files: FxHashMap<String, std::path::PathBuf>, live: bool, ok: usize, failed: Vec<String>, src_bytes: usize, t_compile: f64, t_exec: f64, t_fetch: f64, n_fetch: usize,
+struct Host { comp: Option<Box<Comp>>, lazy: FxHashMap<u32, LazyInfo>, lazy_thr: u32, stat: Stat, files: FxHashMap<String, std::path::PathBuf>, live: bool, ok: usize, failed: Vec<String>, src_bytes: usize, t_compile: f64, t_exec: f64, t_fetch: f64, n_fetch: usize,
     net_tx: Option<std::sync::mpsc::Sender<(u32, Option<net::Resp>)>>, net_rx: Option<std::sync::mpsc::Receiver<(u32, Option<net::Resp>)>>, net_cbs: FxHashMap<u32, V>, net_id: u32, net_ready: Vec<(V, Option<net::Resp>)> }
 
 impl VM {
@@ -225,11 +225,16 @@ impl VM {
     fn run_source(&mut self, src: &str, _name: &str, with_value: bool) -> Result<V, String> {
         let Some(mut cp) = self.host.comp.take() else { self.throw_err(3, "eval is not available"); return Err("нет переводчика".into()) };
         let t0 = Instant::now();
-        let Some(mut tree) = parse_tree(src) else {
+        // большие скрипты переводятся лениво: тела функций разбираются при первом вызове (память и время загрузки)
+        let thr = lazy_thr(src.len());
+        if thr > 0 { self.host.lazy_thr = thr; cp.cur_src = Some(Rc::from(src)); cp.cur_shift = 0; }
+        let Some(mut tree) = parse_tree_opt(src, thr, false) else {
             self.host.comp = Some(cp);
             if with_value { self.throw_err(3, "Invalid or unexpected token"); }
             return Err("SyntaxError: не разобрался".into());
         };
+        let dbg_big = src.len() > 100_000 && *PROG_DBG.get_or_init(|| std::env::var("PROG_DBG").is_ok());
+        if dbg_big { eprintln!("MEM script {} байт: после разбора в дерево: {}", src.len(), mem_line()); }
         let rk = " ev";
         if with_value {
             if let Some(body) = tree.get_mut("body").and_then(|b| b.as_array_mut()) {
@@ -245,8 +250,10 @@ impl VM {
         let mut stat = std::mem::take(&mut self.host.stat);
         let (pfid, top) = load_script(self, &mut cp, &tree, false, false, &mut stat);
         self.host.stat = stat; self.host.comp = Some(cp);
+        if dbg_big { eprintln!("MEM script {} байт: после перевода (дерево ещё живо): {}", src.len(), mem_line()); }
         // большое дерево освобождаем в другом потоке, чтобы не ждать
         if src.len() > 50_000 { std::thread::spawn(move || drop(tree)); } else { drop(tree); }
+        if dbg_big { eprintln!("MEM script {} байт: после освобождения дерева: {}", src.len(), mem_line()); }
         self.host.src_bytes += src.len(); self.host.t_compile += t0.elapsed().as_secs_f64() * 1000.0;
         let t1 = Instant::now();
         let k = self.ks(rk);
