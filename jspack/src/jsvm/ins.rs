@@ -7,7 +7,7 @@ pub(super) enum Op {
     Undef, Null, True, False, Int, Const, Load, Store, Tee, LoadUp, StoreUp, TeeUp, Bin, Un, ToNum, Inc, Dec,
     Jmp, JF, JT, JFK, JTK, JNK, GetProp, SetProp, GetElem, SetElem, UpdProp, UpdElem, Dup, Dup2, Pop,
     MethodGet, MethodGetE, Regex, Call, CallM, New, Ret, RetU, Closure, MkArr, NewObj, InitProp, InitElem, InitAcc, InitAccE, This, Unsup, ArrPush, ArrSpread, ObjSpread, InitMeth, InitMethE, ClsExt, SuperCall, Yield, YieldStar, TplObj, ObjRest, ArrRest, NewTarget,
-    OptJ, DefJ, GGet, GSet, IterKeys, IterVals, IterNext, TryPush, TryPop, Throw, DelProp, DelElem, Nip,
+    OptJ, DefJ, GGet, GSet, IterKeys, IterVals, IterNext, IterEnd, TryPush, TryPop, Throw, DelProp, DelElem, Nip,
     // склеенные пары
     LL, LBin, IBin, BinJF, IncL, DecL, LBinJF, IBinJF, SetElemP, SetPropP, LLGetElem, LGetProp, LLSetElemP,
 }

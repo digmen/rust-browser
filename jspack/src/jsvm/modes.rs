@@ -74,13 +74,7 @@ fn open_page(vm: &mut VM, mut cp: Comp, args: &Args, dir: &str, live: bool) {
     prog("page", html.len(), 0);
     vm.host.comp = Some(Box::new(std::mem::take(&mut cp)));
     let g = vm.global.clone();
-    let h = new_o(&vm.pr.object, Kind::Plain);
-    for (k, n) in [("parse", Nat::HostParse), ("exec", Nat::HostExec), ("fetch", Nat::HostFetch), ("fetchAsync", Nat::HostFetchAsync), ("construct", Nat::HostConstruct), ("setProto", Nat::HostSetProto)] { let kk = vm.ks(k); vm.set_prop(&h, kk, V::Nat(n)); }
-    let (vw, vh) = args.opt("--viewport").and_then(|v| { let (a, b) = v.split_once('x')?; Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?)) }).unwrap_or((1100.0, 713.0));
-    for (k, x) in [("vw", vw), ("vh", vh), ("dpr", 1.0)] { let kk = vm.ks(k); vm.set_prop(&h, kk, V::F(x)); }
-    let kh = vm.ks("__host"); vm.set_prop(&g, kh, h.clone());
-    let ke = vm.ks("eval"); vm.set_prop(&g, ke, V::Nat(Nat::Eval));
-    if let Err(m) = vm.run_source(include_str!("dom.js"), "prelude", false) { eprintln!("объекты браузера не поднялись: {}", m); print!("{}", vm.out); std::process::exit(1); }
+    let h = boot_dom(vm, args);
     let tp = t0.elapsed().as_secs_f64() * 1000.0;
     prog("prelude", 0, 0);
     let kl = vm.ks("load"); let f = vm.get_prop(&h, kl);
@@ -108,6 +102,19 @@ fn open_page(vm: &mut VM, mut cp: Comp, args: &Args, dir: &str, live: bool) {
     for f in &vm.host.failed { eprintln!("  ошибка: {}", f.chars().take(200).collect::<String>()); }
 }
 
+// Объекты браузера (dom.js) и мост __host: общий кусок для загрузки страницы и режима программы с --dom
+fn boot_dom(vm: &mut VM, args: &Args) -> V {
+    let g = vm.global.clone();
+    let h = new_o(&vm.pr.object, Kind::Plain);
+    for (k, n) in [("parse", Nat::HostParse), ("exec", Nat::HostExec), ("fetch", Nat::HostFetch), ("fetchAsync", Nat::HostFetchAsync), ("construct", Nat::HostConstruct), ("setProto", Nat::HostSetProto)] { let kk = vm.ks(k); vm.set_prop(&h, kk, V::Nat(n)); }
+    let (vw, vh) = args.opt("--viewport").and_then(|v| { let (a, b) = v.split_once('x')?; Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?)) }).unwrap_or((1100.0, 713.0));
+    for (k, x) in [("vw", vw), ("vh", vh), ("dpr", 1.0)] { let kk = vm.ks(k); vm.set_prop(&h, kk, V::F(x)); }
+    let kh = vm.ks("__host"); vm.set_prop(&g, kh, h.clone());
+    let ke = vm.ks("eval"); vm.set_prop(&g, ke, V::Nat(Nat::Eval));
+    if let Err(m) = vm.run_source(include_str!("dom.js"), "prelude", false) { eprintln!("объекты браузера не поднялись: {}", m); print!("{}", vm.out); std::process::exit(1); }
+    h
+}
+
 // Одиночная программа: перевод, замеры сжатия и (повторные) прогоны; `--with` подгружает ещё и скрипты страницы для статистики
 fn program(vm: &mut VM, cp: &mut Comp, st: &mut Stat, args: &Args, plain: bool, nofuse: bool, reps: usize) {
 let prog = args.positional();
@@ -117,7 +124,7 @@ if lz { vm.host.lazy_thr = 1; cp.cur_src = Some(Rc::from(psrc.as_str())); cp.cur
 let v = parse_tree_opt(&psrc, if lz { 1 } else { 0 }, false).expect("программа не разобралась");
 let (pfid, top) = load_script(vm, cp, &v, plain, nofuse, st);
 drop(v); cp.cur_src = None; cp.slice = false; mem_dbg("loaded");
-assert!(cp.bad.is_empty() && cp.unsup.is_empty(), "в программе есть неподдержанное: {:?} {:?}", cp.bad, cp.unsup);
+if !cp.bad.is_empty() || !cp.unsup.is_empty() { eprintln!("предупреждение: не поддержано: {:?} {:?}", cp.bad, cp.unsup); }
 let (mut src_bytes, mut yt_nodes, mut yt_files) = (0usize, 0usize, 0usize);
 if let Some(dir) = args.opt("--with") {
     for f in js_files(&dir) {
@@ -126,7 +133,8 @@ if let Some(dir) = args.opt("--with") {
     }
 }
 if let Some(p) = args.opt("--regex-dump") { std::fs::write(p, cp.regexes.join("\n")).unwrap(); }
-if lz { vm.host.comp = Some(Box::new(std::mem::take(cp))); }
+if lz || args.flag("--dom") { vm.host.comp = Some(Box::new(std::mem::take(cp))); }
+if args.flag("--dom") { boot_dom(vm, args); }
 let mut best = f64::MAX;
 for _ in 0..reps {
     vm.out.clear();

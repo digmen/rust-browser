@@ -51,7 +51,7 @@ for src in tests/js/*.js; do
     continue
   fi
   out="$work/$name.out"; err="$work/$name.err"
-  run_limited "$JSVM" "$combined" > "$out" 2> "$err"
+  run_limited "$JSVM" "$combined" --dom > "$out" 2> "$err"
   code=$?
   n_exp=$(wc -l < "$exp")
   n_bad=$(diff "$exp" "$out" | grep -c '^[<>]')

@@ -162,7 +162,9 @@ impl Comp {
                 self.e(Op::Pop, 0);
             }
             "ArrayPattern" => {
-                self.e(Op::ArrRest, u32::MAX);
+                // без остатка достаточно взять len значений (и закрыть итератор): кодируем число в a
+                let take = { let els = p["elements"].as_array().unwrap(); if els.iter().any(|x| ty(x) == "RestElement") || els.len() >= 0xffff { u32::MAX } else { 0xFFFF_0000 | els.len() as u32 } };
+                self.e(Op::ArrRest, take);
                 for (i, x) in p["elements"].as_array().unwrap().iter().enumerate() {
                     if x.is_null() { continue; }
                     self.e(Op::Dup, 0);

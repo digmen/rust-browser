@@ -151,7 +151,7 @@ impl VM {
                 if n == Nat::MatchAll {
                     if !g { return self.throw_err(1, "String.prototype.matchAll called with a non-global RegExp argument"); }
                     let Some(ms) = self.all_matches(&r, &s) else { return V::U };
-                    let nm = self.re_names(&r); let xs: Vec<V> = ms.iter().map(|m| self.match_val(&s, m, &nm)).collect(); return self.mk_iter(xs);
+                    let nm = self.re_names(&r); let xs: Vec<V> = ms.iter().map(|m| self.match_val(&s, m, &nm)).collect(); return self.mk_iter_t(xs, 4);
                 }
                 if !g { r.last.set(0); let nm = self.re_names(&r); return match self.re_exec(&r, &s) { Some(m) => self.match_val(&s, &m, &nm), None => V::N }; }
                 let Some(ms) = self.all_matches(&r, &s) else { return V::U };

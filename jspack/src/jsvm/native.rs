@@ -29,6 +29,8 @@ impl VM {
                 if matches!(this, V::U | V::N) { return self.throw_err(1, "String.prototype method called on null or undefined"); }
                 let st = self.to_str(&this);
                 if n == CharCodeAt && st.is_ascii() { let i = args.first().map_or(0.0, to_n); return if i >= 0.0 && (i as usize) < st.len() { V::F(st.as_bytes()[i as usize] as f64) } else if i.is_nan() && !st.is_empty() { V::F(st.as_bytes()[0] as f64) } else { V::F(f64::NAN) }; }
+                // предел длины строки, как в V8: RangeError вместо гигабайтной аллокации
+                if let Some(m) = str_len_error(n, &st, args) { return self.throw_err(2, &m); }
                 // не нужен текст по единицам: работаем с самой строкой
                 if matches!(n, ToLower | ToUpper | Trim | TrimStart | TrimEnd | Repeat | Concat | Normalize | StrValue) { return str_native::<u16>(n, &[], &st, args); }
                 // латиница: индекс байта = индекс единицы UTF-16, перекодировать не надо
@@ -39,7 +41,7 @@ impl VM {
                     Some(w) => str_native::<u16>(n, &w, &st, args),
                 }
             }
-            StrIter => { let s = self.to_str(&this); let xs = s.chars().map(|c| V::S(c.to_string().into())).collect(); self.mk_iter(xs) }
+            StrIter => { let s = self.to_str(&this); let xs = s.chars().map(|c| V::S(c.to_string().into())).collect(); self.mk_iter_t(xs, 1) }
             LogErr => { let mut s = String::new(); for (i, x) in args.iter().enumerate() { if i > 0 { s.push(' ') } let t = self.to_str(x); s.push_str(&t); } eprintln!("{}", s); V::U }
             Log => { let mut s = String::new(); for (i, x) in args.iter().enumerate() { if i > 0 { s.push(' ') } let t = self.to_str(x); s.push_str(&t); } self.out.push_str(&s); self.out.push('\n'); V::U }
             M1(c) => {
@@ -249,7 +251,7 @@ impl VM {
                 if i < b.len() && (b[i] | 0x20) == b'e' { let mut j = i + 1; if matches!(b.get(j), Some(b'+' | b'-')) { j += 1; } let d = j; while j < b.len() && b[j].is_ascii_digit() { j += 1; } if j > d { i = j; } }
                 V::F(t[..i].parse().unwrap_or(f64::NAN))
             }
-            ArrayCtor => { if args.len() == 1 { if let V::F(f) = args[0] { if f < 0.0 || f != f.trunc() || f > 4.0e9 { return self.throw_err(2, "Invalid array length"); } return arr(vec![V::H; f as usize]); } } arr(args.to_vec()) }
+            ArrayCtor => { if args.len() == 1 { if let V::F(f) = args[0] { if f < 0.0 || f != f.trunc() || f > 4.0e9 || f as usize > super::object::MAX_DENSE { return self.throw_err(2, "Invalid array length"); } return arr(vec![V::H; f as usize]); } } arr(args.to_vec()) }
             IsArray => V::B(matches!(a(0), V::A(_))),
             ArrFrom => {
                 let src = a(0); if matches!(src, V::U | V::N) { return self.throw_err(1, "undefined is not iterable"); }
@@ -325,7 +327,7 @@ impl VM {
                     MKeys | MValues | MEntries => {
                         let items = d.items(); drop(mb);
                         let xs = items.into_iter().map(|(k, v)| match (n, set) { (MKeys, _) | (MValues, true) => k, (MValues, false) => v, (_, true) => arr(vec![k.clone(), k]), _ => arr(vec![k, v]) }).collect();
-                        self.mk_iter(xs)
+                        self.mk_iter_t(xs, if set { 3 } else { 2 })
                     }
                     MForEach => {
                         let items = d.items(); drop(mb); let f = a(0);

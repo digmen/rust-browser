@@ -77,6 +77,7 @@ pub(super) fn big_as_n(bits: f64, x: i128, signed: bool) -> i128 {
 }
 impl VM {
     pub(super) fn bin_slow(&mut self, op: u32, a: &V, b: &V) -> V {
+        if op == 0 && cat_over(a, b) { return self.throw_err(2, "Invalid string length"); }
         if op == 39 { return self.op_in(a, b); }
         if op == 40 { return self.op_instanceof(a, b); }
         // Symbol нельзя неявно привести ни к строке, ни к числу (кроме сравнений на равенство)
@@ -96,6 +97,7 @@ impl VM {
             let (ha, hb) = (dh(&a), dh(&b));
             let pa = self.to_prim(&a, ha); if self.exc.is_some() { return V::U; }
             let pb = self.to_prim(&b, hb); if self.exc.is_some() { return V::U; }
+            if op == 0 && cat_over(&pa, &pb) { return self.throw_err(2, "Invalid string length"); }
             return binop_slow(op, &pa, &pb);
         }
         if op == 0 && (matches!(a, V::A(_)) || matches!(b, V::A(_))) {

@@ -112,6 +112,12 @@ impl VM {
 
     pub(super) fn run(&mut self, fid: u32, slots: *mut V, env: Option<&Rc<Frame>>, this: &V, me: Option<&Rc<Frame>>) -> V {
         // глубокая рекурсия: как в Chrome — RangeError вместо падения всего процесса
+        // предел по числу вложенных вызовов (как в Chrome, около 10 тысяч): без него до границы Rust-стека рекурсия съедала ~1 ГБ
+        if self.depth >= MAX_DEPTH { return self.throw_err(2, "Maximum call stack size exceeded"); }
+        self.depth += 1; let r = self.run_chk(fid, slots, env, this, me); self.depth -= 1; r
+    }
+    #[inline(always)]
+    pub(super) fn run_chk(&mut self, fid: u32, slots: *mut V, env: Option<&Rc<Frame>>, this: &V, me: Option<&Rc<Frame>>) -> V {
         let probe = 0u8; if (&probe as *const u8 as usize) < self.stk_lo {
             if self.dbg_on { let names: Vec<String> = self.dbg_fn.iter().rev().take(40).map(|&i| { let n = self.fns[i as usize].name; format!("{}#{}", if (n as usize) < self.keys.len() { &*self.keys[n as usize] } else { "?" }, i) }).collect(); eprintln!("переполнение стека, глубина {}: {}", self.dbg_fn.len(), names.join(" < ")); }
             return self.throw_err(2, "Maximum call stack size exceeded"); }
@@ -121,10 +127,11 @@ impl VM {
     pub(super) fn run_in(&mut self, fid: u32, slots: *mut V, env: Option<&Rc<Frame>>, this: &V, me: Option<&Rc<Frame>>) -> V {
         let f: &FnRt = unsafe { &**self.fns.as_ptr().add(fid as usize) }; let code: &Code = unsafe { &*(&*self.segs[f.seg as usize] as *const Code) }; let ins = &code.ins[..];
         let mut c = Cur { pos: f.start, sp: 0, st: [0; 64] };
+        let tok = self.tok; self.tok += 1;
         let mut handlers: Vec<(u32, usize)> = Vec::new();
         // родительский конструктор вернул свой объект: дальше this — он (так делает Polymer для <template>)
         let mut this_r: Option<V> = None;
-        if self.st.len() + 65536 > self.st.capacity() { panic!("переполнение стека вызовов"); }
+        if self.st.len() + 65536 > self.st.capacity() { return self.throw_err(2, "Maximum call stack size exceeded"); }
         // вершина стека держится в регистре; длина в self.st сверяется перед вызовами
         let mut top: *mut V = unsafe { self.st.as_mut_ptr().add(self.st.len()) };
         macro_rules! sync { () => { unsafe { self.st.set_len(top.offset_from(self.st.as_ptr()) as usize) } } }
@@ -132,14 +139,16 @@ impl VM {
         macro_rules! push { ($v:expr) => {{ let v = $v; unsafe { top.write(v); top = top.add(1); } }} }
         macro_rules! pop { () => { unsafe { top = top.sub(1); top.read() } } }
         macro_rules! last { () => { unsafe { &mut *top.sub(1) } } }
-        macro_rules! throw { ($v:expr) => {{ let v = $v; match handlers.pop() {
+        macro_rules! throw { ($v:expr) => {{ let v = $v;
+            if !self.open_iters.is_empty() { let hl = handlers.len(); sync!(); self.close_frame(tok, if hl > 0 { Some(hl - 1) } else { None }); reload!(); }
+            match handlers.pop() {
             Some((l, sl)) => { sync!(); self.st.truncate(sl); reload!(); push!(v); c.pos = f.labels[l as usize]; c.sp = 0; continue; }
             None => { sync!(); self.exc = Some(v); return V::U; } } }} }
         macro_rules! check { () => { if self.exc.is_some() { let v = self.exc.take().unwrap(); throw!(v) } } }
         macro_rules! jump { ($l:expr) => {{ c.pos = unsafe { *f.labels.get_unchecked($l as usize) }; c.sp = 0; }} }
         macro_rules! bin { ($op:expr, $x:expr, $y:expr) => {{ let (op, x, y): (u32, &V, &V) = ($op, $x, $y);
             if let (V::F(_), V::F(_)) = (x, y) { binop(op, x, y) }
-            else if op != 39 && op != 40 && !matches!(x, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_)) && !matches!(y, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_)) { binop_slow(op, x, y) }
+            else if op != 39 && op != 40 && !matches!(x, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_)) && !matches!(y, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_)) && !(op == 0 && cat_over(x, y)) { binop_slow(op, x, y) }
             else { sync!(); let r = self.bin_slow(op, x, y); check!(); r } }} }
         loop {
             let t = code.next(&mut c);
@@ -238,8 +247,8 @@ impl VM {
                     let r = self.invoke(fv, this.clone(), n); top = fp; check!();
                     push!(if matches!(r, V::O(_) | V::A(_) | V::C(_) | V::Re(_)) { r } else { this })
                 }
-                Op::Ret => { let v = pop!(); sync!(); if let Some(t) = this_r { if !matches!(v, V::O(_) | V::A(_) | V::C(_) | V::Re(_)) { drop_v(v); return t } } return v }
-                Op::RetU => { sync!(); return this_r.unwrap_or(V::U) }
+                Op::Ret => { let v = pop!(); sync!(); if !self.open_iters.is_empty() { self.close_frame(tok, None); reload!(); } if let Some(t) = this_r { if !matches!(v, V::O(_) | V::A(_) | V::C(_) | V::Re(_)) { drop_v(v); return t } } return v }
+                Op::RetU => { sync!(); if !self.open_iters.is_empty() { self.close_frame(tok, None); reload!(); } return this_r.unwrap_or(V::U) }
                 Op::Closure => push!(V::C(Rc::new(Clo { fid: a, env: unsafe { me.unwrap_unchecked() }.clone(), obj: std::cell::OnceCell::new() }))),
                 Op::InitMeth | Op::InitMethE => {
                     let fv = pop!(); let k = if op == Op::InitMethE { let kv = pop!(); sync!(); let k = self.prop_key(&kv); check!(); k } else { a };
@@ -293,19 +302,48 @@ impl VM {
                 Op::IterKeys | Op::IterVals => {
                     let o = pop!();
                     sync!();
-                    if op == Op::IterVals && gen_of(&o).map_or(false, |g| g.borrow().kind == 1) { push!(o); continue; }
+                    if op == Op::IterVals && gen_of(&o).map_or(false, |g| g.borrow().kind == 1) { self.open_add(&o, tok, handlers.len()); push!(o); continue; }
+                    if op == Op::IterVals {
+                        // массив перебирается «вживую» (дописанное в цикле видно), прочие объекты — лениво, чтобы break вызывал return()
+                        if let V::A(_) = &o { push!(arr(vec![o, V::F(0.0)])); continue; }
+                        if Self::iter_lazy_kind(&o) {
+                            match self.iter_open(&o) {
+                                None => { reload!(); check!(); }
+                                Some(Some(r)) => { self.open_add(&r, tok, handlers.len()); reload!(); push!(r); continue; }
+                                Some(None) => {}
+                            }
+                        }
+                    }
                     let xs: Vec<V> = if op == Op::IterKeys { self.for_in_keys(&o) } else { let r = self.iterate(&o); check!(); r.unwrap_or_default() };
                     push!(V::It(Rc::new(RefCell::new((xs, 0)))))
                 }
                 Op::IterNext => {
                     let it = pop!();
-                    let it = match it { V::It(it) => it, g => {
+                    let it = match it { V::It(it) => it,
+                    V::A(ref rec) => {
+                        if self.open_iters.last().map_or(false, |e| e.tok == tok && !matches!(&e.v, V::A(x) if Rc::ptr_eq(x, rec))) { sync!(); let e = self.iter_close_above(&V::A(rec.clone()), tok); reload!(); if let Some(e) = e { throw!(e) } }
+                        let live = rec.borrow().len() == 2;
+                        if live {
+                            let mut rb = rec.borrow_mut(); let i = match rb[1] { V::F(f) => f as usize, _ => 0 };
+                            let v = if let V::A(src) = &rb[0] { src.borrow().get(i).map(unh) } else { None };
+                            match v { Some(v) => { rb[1] = V::F((i + 1) as f64); drop(rb); push!(v) } None => { drop(rb); jump!(a) } }
+                        } else {
+                            sync!(); let r = self.iter_step(rec); reload!();
+                            match r { Ok(Some(v)) => push!(v), Ok(None) => jump!(a), Err(e) => throw!(e) }
+                        }
+                        continue;
+                    }
+                    g => {
                         sync!(); let r = self.gen_resume(&g, GIn::Next(V::U)); reload!();
-                        match r { Ok(GStep::Yielded(v)) => push!(v), Ok(GStep::Done(_)) => jump!(a), Err(e) => throw!(e) }
+                        match r { Ok(GStep::Yielded(v)) => push!(v), Ok(GStep::Done(_)) => { self.open_remove(&g); jump!(a) } Err(e) => { self.open_remove(&g); throw!(e) } }
                         continue;
                     } };
                     let mut itb = it.borrow_mut();
                     if itb.1 < itb.0.len() { let v = itb.0[itb.1].clone(); itb.1 += 1; push!(v) } else { drop(itb); jump!(a) }
+                }
+                Op::IterEnd => {
+                    let rec = pop!();
+                    if !self.open_iters.is_empty() { sync!(); let e = self.iter_end(&rec, tok); reload!(); if let Some(e) = e { throw!(e) } }
                 }
                 Op::NewTarget => { let v = std::mem::replace(&mut self.cur_nt, V::U); push!(v) }
                 Op::ObjRest => {
@@ -317,10 +355,12 @@ impl VM {
                 }
                 Op::ArrRest => {
                     let src = pop!();
-                    if a == u32::MAX && matches!(src, V::A(_)) { push!(src); continue; }
+                    let take = a >= 0xFFFF_0000 && a != u32::MAX;
+                    if (a == u32::MAX || take) && matches!(src, V::A(_)) { push!(src); continue; }
                     sync!();
+                    if take { match self.destructure_take(&src, (a & 0xffff) as usize) { Some(Ok(xs)) => { reload!(); push!(arr(xs)); continue; } Some(Err(e)) => { reload!(); throw!(e) } None => {} } }
                     let xs = self.iterate(&src); check!(); reload!();
-                    let xs = xs.unwrap_or_default(); push!(arr(xs.into_iter().skip(if a == u32::MAX { 0 } else { a as usize }).collect()))
+                    let xs = xs.unwrap_or_default(); push!(arr(xs.into_iter().skip(if a == u32::MAX || take { 0 } else { a as usize }).collect()))
                 }
                 Op::TplObj => {
                     let raw = pop!(); let cooked = pop!();
