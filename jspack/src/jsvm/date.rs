@@ -1,17 +1,24 @@
-// Даты для jsvm: части даты, установка, строки, Date.UTC и Date.parse.
-// Подключается в jsvm.rs через include!. Местный часовой пояс считаем равным UTC.
+// Даты: части даты, установка, строки, Date.UTC и Date.parse. Местный часовой пояс считаем равным UTC.
+use super::*;
 
-const WD: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+pub(super) fn days_to_civil(z: i64) -> (i64, u32, u32) {
+    let z = z + 719468; let era = if z >= 0 { z } else { z - 146096 } / 146097; let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365; let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32; let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+pub(super) const WD: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+pub(super) const MN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+pub(super) fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y }; let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = (y - era * 400) as i64; let mp = if m > 2 { m - 3 } else { m + 9 } as i64;
     let doy = (153 * mp + 2) / 5 + d as i64 - 1; let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146097 + doe - 719468
 }
 // год, месяц с нуля, день, часы, минуты, секунды, мс → время; как MakeDate + TimeClip
-fn date_make(f: [f64; 7]) -> f64 {
+pub(super) fn date_make(f: [f64; 7]) -> f64 {
     if f.iter().any(|x| !x.is_finite()) { return f64::NAN; }
     let f: Vec<f64> = f.iter().map(|x| x.trunc()).collect();
     let y = f[0] + (f[1] / 12.0).floor(); let m = f[1].rem_euclid(12.0);
@@ -21,13 +28,13 @@ fn date_make(f: [f64; 7]) -> f64 {
     if !t.is_finite() || t.abs() > 8.64e15 { f64::NAN } else { t + 0.0 }
 }
 // год, месяц с нуля, день, часы, минуты, секунды, мс, день недели
-fn date_parts(t: f64) -> [i64; 8] {
+pub(super) fn date_parts(t: f64) -> [i64; 8] {
     let ms = t as i64; let days = ms.div_euclid(86_400_000); let rem = ms.rem_euclid(86_400_000);
     let (y, m, d) = days_to_civil(days);
     [y, m as i64 - 1, d as i64, rem / 3_600_000, rem / 60_000 % 60, rem / 1000 % 60, rem % 1000, (days + 4).rem_euclid(7)]
 }
-fn year_str(y: i64) -> String { if y < 0 { format!("-{:06}", -y) } else { format!("{:04}", y) } }
-fn date_parse(s: &str) -> f64 {
+pub(super) fn year_str(y: i64) -> String { if y < 0 { format!("-{:06}", -y) } else { format!("{:04}", y) } }
+pub(super) fn date_parse(s: &str) -> f64 {
     let s = s.trim();
     // ISO: 2026-12-11, 2026-12-11T10:00, 2026-12-11T10:00:00.000Z, +002026-...
     let b = s.as_bytes();
@@ -80,14 +87,14 @@ fn date_parse(s: &str) -> f64 {
 }
 
 impl VM {
-    fn date_of(&self, this: &V) -> Option<f64> { match this { V::O(o) => match o.borrow().kind { Kind::Date(t) => Some(t), _ => None }, _ => None } }
-    fn date_args(&mut self, args: &[V]) -> f64 {
+    pub(super) fn date_of(&self, this: &V) -> Option<f64> { match this { V::O(o) => match o.borrow().kind { Kind::Date(t) => Some(t), _ => None }, _ => None } }
+    pub(super) fn date_args(&mut self, args: &[V]) -> f64 {
         let mut f = [f64::NAN, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
         for (i, v) in args.iter().take(7).enumerate() { f[i] = to_n(v); }
         if f[0].is_finite() { let y = f[0].trunc(); if (0.0..=99.0).contains(&y) { f[0] = 1900.0 + y; } }
         date_make(f)
     }
-    fn date_ctor_t(&mut self, args: &[V]) -> f64 {
+    pub(super) fn date_ctor_t(&mut self, args: &[V]) -> f64 {
         if args.len() >= 2 { return self.date_args(args); }
         match &args[0] {
             V::F(f) => { if f.is_finite() && f.abs() <= 8.64e15 { f.trunc() + 0.0 } else { f64::NAN } }
@@ -98,7 +105,7 @@ impl VM {
             v => { let v = v.clone(); let s = self.to_str(&v); let n: f64 = s.trim().parse().unwrap_or(f64::NAN); if n.is_finite() { n } else { date_parse(&s) } }
         }
     }
-    fn date_native(&mut self, code: u8, this: V, args: &[V]) -> V {
+    pub(super) fn date_native(&mut self, code: u8, this: V, args: &[V]) -> V {
         if code == 30 { return V::F(self.date_args(args)); }
         if code == 31 { let s = self.to_str(&args.get(0).cloned().unwrap_or(V::U)); return V::F(date_parse(&s)); }
         let t = match self.date_of(&this) { Some(t) => t, None => return self.throw_err(1, "this is not a Date object.") };

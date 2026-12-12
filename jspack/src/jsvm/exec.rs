@@ -1,0 +1,355 @@
+// Исполнение: вызов функций, ленивый перевод тел и главный цикл интерпретатора.
+use super::*;
+
+impl VM {
+    // перевести тело отложенной функции (первый вызов): текст разбирается заново, переводится в своих областях имён
+    #[cold]
+    pub(super) fn compile_lazy(&mut self, fid: u32) {
+        let Some(info) = self.host.lazy.remove(&fid) else { return };
+        let Some(mut cp) = self.host.comp.take() else { return };
+        let text = &info.src[info.start as usize..info.end as usize];
+        let head = if info.arrow { "(" } else if text.starts_with('(') {
+            match (info.async_, info.gen_) { (false, false) => "(function", (false, true) => "(function*", (true, false) => "(async function", (true, true) => "(async function*" }
+        } else { "(" };
+        let w = format!("{}{})", head, text);
+        let thr = self.host.lazy_thr;
+        let tree = parse_tree_opt(&w, thr, true);
+        let mut node: Option<&Value> = tree.as_ref().and_then(|t| t["body"].get(0)).map(|s| &s["expression"]);
+        while let Some(n) = node { if ty(n) == "ParenthesizedExpression" { node = Some(&n["expression"]) } else { break } }
+        let Some(node) = node.filter(|n| is_fn(ty(n))) else { self.host.comp = Some(cp); return };
+        cp.cur_src = Some(info.src.clone());
+        cp.cur_shift = info.start as i64 - head.len() as i64;
+        // стек областей имён: от самой внешней к ближайшей
+        let mut chain = Vec::new(); let mut sc = Some(info.scope.clone());
+        while let Some(x) = sc { sc = x.parent.clone(); chain.push(x); }
+        let saved = std::mem::take(&mut cp.fs);
+        for x in chain.into_iter().rev() {
+            cp.fs.push(FnC { strict: x.strict, arrow: x.arrow, sc: x, nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, rest: false, kind: 0 });
+        }
+        for i in cp.strs.len()..self.keys.len() { let s = self.keys[i].to_string(); cp.str_id.insert(s.clone(), i as u32); cp.strs.push(s); }
+        let f0 = cp.fns.len();
+        let nfid = cp.func(node, false);
+        cp.fs = saved;
+        let mut stat = std::mem::take(&mut self.host.stat);
+        install(self, &mut cp, f0, false, false, &mut stat);
+        self.host.stat = stat;
+        let nf = &self.fns[nfid as usize];
+        let (seg, start, nslots, nparams, leaf, args_slot, sloppy, rest, kind) = (nf.seg, nf.start, nf.nslots, nf.nparams, nf.leaf, nf.args_slot, nf.sloppy, nf.rest, nf.kind);
+        let labels = nf.labels.clone();
+        let old = &mut self.fns[fid as usize];
+        *old = Box::new(FnRt { seg, start, nslots, nparams, labels, leaf, args_slot, sloppy, rest, name: old.name, kind, lazy: false });
+        self.host.comp = Some(cp);
+    }
+    pub(super) fn invoke(&mut self, f: V, this: V, n: usize) -> V {
+        let base = self.st.len() - n;
+        let nt = std::mem::replace(&mut self.new_target, false);
+        match f {
+            V::C(clo) => {
+                if unsafe { (**self.fns.as_ptr().add(clo.fid as usize)).lazy } { self.compile_lazy(clo.fid); }
+                let fr: &FnRt = unsafe { &**self.fns.as_ptr().add(clo.fid as usize) };
+                let np = fr.nparams as usize; let ns = fr.nslots as usize; let asl = fr.args_slot;
+                let this = if fr.sloppy && matches!(this, V::U | V::N) { self.global.clone() } else { this };
+                if nt { self.cur_nt = V::C(clo.clone()); } else if !matches!(self.cur_nt, V::U) { self.cur_nt = V::U; }
+                if fr.kind != 0 {
+                    if self.gen_bypass { self.gen_bypass = false; }
+                    else { let args: Vec<V> = self.st.drain(base..).collect(); return self.gen_make(clo.clone(), this, args, fr.kind); }
+                }
+                if self.st.len() + ns + 65536 > self.st.capacity() { self.st.truncate(base); return self.throw_err(2, "Maximum call stack size exceeded"); }
+                let argsv = if asl != u32::MAX { Some(arr(self.st[base..].to_vec())) } else { None };
+                let restv = if fr.rest { Some(arr(if n > np { self.st[base + np..].to_vec() } else { Vec::new() })) } else { None };
+                if fr.leaf {
+                    // функция без вложенных функций: её ячейки живут прямо на общем стеке, без выделения памяти
+                    if n > np { self.st.truncate(base + np) }
+                    self.st.resize(base + ns, V::U);
+                    if let Some(av) = argsv { self.st[base + asl as usize] = av; }
+                    if let Some(rv) = restv { self.st[base + np] = rv; }
+                    let slots = unsafe { self.st.as_mut_ptr().add(base) };
+                    let r = self.run(clo.fid, slots, Some(&clo.env), &this, None);
+                    self.st.truncate(base);
+                    return r;
+                }
+                let mut s: Vec<V> = self.pool.pop().unwrap_or_default();
+                if n <= np { s.extend(self.st.drain(base..)); } else { s.extend(self.st.drain(base..).take(np)); self.st.truncate(base); }
+                s.resize(ns, V::U);
+                if let Some(av) = argsv { s[asl as usize] = av; }
+                if let Some(rv) = restv { s[np] = rv; }
+                let frame = Rc::new(Frame { s: UnsafeCell::new(s), up: Some(clo.env.clone()), this });
+                let slots = unsafe { (*frame.s.get()).as_mut_ptr() };
+                let r = self.run(clo.fid, slots, frame.up.as_ref(), &frame.this, Some(&frame));
+                if self.st.len() > base { self.st.truncate(base) }
+                if let Ok(x) = Rc::try_unwrap(frame) { let mut v = x.s.into_inner(); v.clear(); if self.pool.len() < 256 { self.pool.push(v) } }
+                r
+            }
+            V::Nat(nat) => { let args: Vec<V> = self.st.drain(base..).collect(); self.native(nat, this, &args, nt) }
+            V::O(ref o) => {
+                let k = match &o.borrow().kind { Kind::Fn(n) => Some(Ok(*n)), Kind::Bound(b) => Some(Err(b.clone())), Kind::NatD(n, d) => { self.cur_data = Some(d.clone()); Some(Ok(*n)) } _ => None };
+                match k {
+                    Some(Ok(nat)) => { let args: Vec<V> = self.st.drain(base..).collect(); self.native(nat, this, &args, nt) }
+                    Some(Err(b)) => {
+                        let extra: Vec<V> = b.2.clone(); let cnt = extra.len();
+                        self.st.splice(base..base, extra);
+                        let th = if nt { this } else { b.1.clone() };
+                        self.new_target = nt;
+                        self.invoke(b.0.clone(), th, n + cnt)
+                    }
+                    None => { self.st.truncate(base); let mut m = String::from("object is not a function"); if self.dbg_on { let pk = self.dbg_key; m += &self.dbg_ctx(pk); let kd = { let ob = o.borrow(); ob.props.iter().take(6).map(|(k, _)| self.keys[*k as usize].to_string()).collect::<Vec<_>>().join(",") }; m += &format!(" ключи объекта: {}", kd); } self.throw_err(1, &m) }
+                }
+            }
+            _ => { self.st.truncate(base); let mut m = format!("{} is not a function", to_s(&f));
+                if self.dbg_on { let names: Vec<String> = self.dbg_fn.iter().rev().take(8).map(|&i| { let n = self.fns[i as usize].name; format!("{}#{}", if (n as usize) < self.keys.len() { &*self.keys[n as usize] } else { "?" }, i) }).collect();
+                    m = format!("{} [свойство {:?}; стек {}]", m, &*self.keys[self.dbg_key as usize], names.join(" < ")); }
+                self.throw_err(1, &m) }
+        }
+    }
+    #[inline(always)]
+    pub(super) fn up(env: Option<&Rc<Frame>>, a: u32) -> (*mut V, ) {
+        let mut p = unsafe { env.unwrap_unchecked() }; for _ in 1..(a >> 16) { p = p.up.as_ref().unwrap(); }
+        (unsafe { (*p.s.get()).as_mut_ptr().add((a & 0xffff) as usize) },)
+    }
+
+    pub(super) fn run(&mut self, fid: u32, slots: *mut V, env: Option<&Rc<Frame>>, this: &V, me: Option<&Rc<Frame>>) -> V {
+        // глубокая рекурсия: как в Chrome — RangeError вместо падения всего процесса
+        let probe = 0u8; if (&probe as *const u8 as usize) < self.stk_lo {
+            if self.dbg_on { let names: Vec<String> = self.dbg_fn.iter().rev().take(40).map(|&i| { let n = self.fns[i as usize].name; format!("{}#{}", if (n as usize) < self.keys.len() { &*self.keys[n as usize] } else { "?" }, i) }).collect(); eprintln!("переполнение стека, глубина {}: {}", self.dbg_fn.len(), names.join(" < ")); }
+            return self.throw_err(2, "Maximum call stack size exceeded"); }
+        if self.dbg_on { self.dbg_fn.push(fid); let r = self.run_in(fid, slots, env, this, me); self.dbg_fn.pop(); return r; }
+        self.run_in(fid, slots, env, this, me)
+    }
+    pub(super) fn run_in(&mut self, fid: u32, slots: *mut V, env: Option<&Rc<Frame>>, this: &V, me: Option<&Rc<Frame>>) -> V {
+        let f: &FnRt = unsafe { &**self.fns.as_ptr().add(fid as usize) }; let code: &Code = unsafe { &*(&*self.segs[f.seg as usize] as *const Code) }; let ins = &code.ins[..];
+        let mut c = Cur { pos: f.start, sp: 0, st: [0; 64] };
+        let mut handlers: Vec<(u32, usize)> = Vec::new();
+        // родительский конструктор вернул свой объект: дальше this — он (так делает Polymer для <template>)
+        let mut this_r: Option<V> = None;
+        if self.st.len() + 65536 > self.st.capacity() { panic!("переполнение стека вызовов"); }
+        // вершина стека держится в регистре; длина в self.st сверяется перед вызовами
+        let mut top: *mut V = unsafe { self.st.as_mut_ptr().add(self.st.len()) };
+        macro_rules! sync { () => { unsafe { self.st.set_len(top.offset_from(self.st.as_ptr()) as usize) } } }
+        macro_rules! reload { () => { top = unsafe { self.st.as_mut_ptr().add(self.st.len()) } } }
+        macro_rules! push { ($v:expr) => {{ let v = $v; unsafe { top.write(v); top = top.add(1); } }} }
+        macro_rules! pop { () => { unsafe { top = top.sub(1); top.read() } } }
+        macro_rules! last { () => { unsafe { &mut *top.sub(1) } } }
+        macro_rules! throw { ($v:expr) => {{ let v = $v; match handlers.pop() {
+            Some((l, sl)) => { sync!(); self.st.truncate(sl); reload!(); push!(v); c.pos = f.labels[l as usize]; c.sp = 0; continue; }
+            None => { sync!(); self.exc = Some(v); return V::U; } } }} }
+        macro_rules! check { () => { if self.exc.is_some() { let v = self.exc.take().unwrap(); throw!(v) } } }
+        macro_rules! jump { ($l:expr) => {{ c.pos = unsafe { *f.labels.get_unchecked($l as usize) }; c.sp = 0; }} }
+        macro_rules! bin { ($op:expr, $x:expr, $y:expr) => {{ let (op, x, y): (u32, &V, &V) = ($op, $x, $y);
+            if let (V::F(_), V::F(_)) = (x, y) { binop(op, x, y) }
+            else if op != 39 && op != 40 && !matches!(x, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_)) && !matches!(y, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_)) { binop_slow(op, x, y) }
+            else { sync!(); let r = self.bin_slow(op, x, y); check!(); r } }} }
+        loop {
+            let t = code.next(&mut c);
+            let Ins { op, a, b } = unsafe { *ins.get_unchecked(t as usize) };
+            match op {
+                Op::Int => push!(V::F(a as f64)),
+                Op::Load => { let v = unsafe { (*slots.add(a as usize)).clone() }; push!(v) }
+                Op::Store => { let v = pop!(); unsafe { set_v(&mut *slots.add(a as usize), v) } }
+                Op::Tee => { let v = last!().clone(); unsafe { set_v(&mut *slots.add(a as usize), v) } }
+                Op::LoadUp => { let (p,) = Self::up(env, a); let v = unsafe { (*p).clone() }; push!(v) }
+                Op::StoreUp => { let v = pop!(); let (p,) = Self::up(env, a); unsafe { set_v(&mut *p, v) } }
+                Op::TeeUp => { let v = last!().clone(); let (p,) = Self::up(env, a); unsafe { set_v(&mut *p, v) } }
+                Op::LL => { let (x, y) = unsafe { ((*slots.add((a >> 16) as usize)).clone(), (*slots.add((a & 0xffff) as usize)).clone()) }; push!(x); push!(y) }
+                Op::LBin => { let x = last!(); let r = bin!(a & 0xff, &*x, unsafe { &*slots.add((a >> 8) as usize) }); set_v(x, r) }
+                Op::IBin => { let x = last!(); let yv = V::F((a >> 8) as f64); let r = bin!(a & 0xff, &*x, &yv); set_v(x, r) }
+                Op::BinJF => { let b = pop!(); let x = pop!(); let r = bin!(a & 0xff, &x, &b); let t = truthy(&r); drop_v(r); drop_v(x); drop_v(b); if !t { jump!(a >> 8) } }
+                Op::IncL => { let x = unsafe { &mut *slots.add(a as usize) }; let r = if let V::Big(b) = x { V::Big(Rc::new(**b + 1)) } else { V::F(to_n(x) + 1.0) }; set_v(x, r) }
+                Op::DecL => { let x = unsafe { &mut *slots.add(a as usize) }; let r = if let V::Big(b) = x { V::Big(Rc::new(**b - 1)) } else { V::F(to_n(x) - 1.0) }; set_v(x, r) }
+                Op::LBinJF => { let x = pop!(); let r = bin!(b & 0xff, &x, unsafe { &*slots.add((b >> 8) as usize) }); let t = truthy(&r); drop_v(r); drop_v(x); if !t { jump!(a) } }
+                Op::IBinJF => { let x = pop!(); let yv = V::F((b >> 8) as f64); let r = bin!(b & 0xff, &x, &yv); let t = truthy(&r); drop_v(r); drop_v(x); if !t { jump!(a) } }
+                Op::SetElemP => { let v = pop!(); let k = pop!(); let o = pop!(); sync!(); self.set_elem_fast(&o, &k, v); drop_v(k); check!() }
+                Op::LLSetElemP => { let o = pop!(); let (k, v) = unsafe { (&*slots.add(a as usize), &*slots.add(b as usize)) }; let v = v.clone(); sync!(); self.set_elem_fast(&o, k, v); check!() }
+                Op::SetPropP => { let v = pop!(); let o = pop!(); sync!(); self.set_prop(&o, a, v); check!() }
+                Op::LLGetElem => { let (o, k) = unsafe { (&*slots.add(a as usize), &*slots.add(b as usize)) }; sync!(); let v = self.get_elem_fast(o, k); check!(); push!(v) }
+                Op::LGetProp => { let o = unsafe { &*slots.add(a as usize) }; sync!(); let v = self.get_prop(o, b); check!(); push!(v) }
+                Op::Bin => { let b = pop!(); let x = last!(); let r = bin!(a, &*x, &b); set_v(x, r); drop_v(b) }
+                Op::Un => {
+                    let x = pop!();
+                    let xn = if (a == 0 || a == 1 || a == 37) && matches!(x, V::O(_) | V::A(_)) { sync!(); let r = self.num(&x); check!(); V::F(r) } else { x };
+                    let x = xn;
+                    push!(match a {
+                        1 if matches!(x, V::Big(_)) => if let V::Big(b) = &x { V::Big(Rc::new(b.wrapping_neg())) } else { V::U }, 37 if matches!(x, V::Big(_)) => if let V::Big(b) = &x { V::Big(Rc::new(!**b)) } else { V::U },
+                        35 => V::B(!truthy(&x)), 1 => V::F(-to_n(&x)), 0 => V::F(to_n(&x)), 37 => V::F(!i32_(&x) as f64), 38 => V::U,
+                        36 => V::S(match &x { V::U | V::H => "undefined", V::B(_) => "boolean", V::F(_) => "number", V::S(_) => "string", V::Sym(_) => "symbol", V::Big(_) => "bigint", V::C(_) | V::Nat(_) => "function",
+                            V::O(o) if matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)) => "function", _ => "object" }.into()),
+                        _ => panic!("унарный {} не поддержан", OPS[a as usize]),
+                    })
+                }
+                Op::ToNum => { let x = last!(); if !matches!(x, V::F(_) | V::Big(_)) { *x = V::F(to_n(x)); } }
+                Op::Inc => { let x = last!(); let r = if let V::Big(b) = x { V::Big(Rc::new(**b + 1)) } else { V::F(to_n(x) + 1.0) }; set_v(x, r) }
+                Op::Dec => { let x = last!(); let r = if let V::Big(b) = x { V::Big(Rc::new(**b - 1)) } else { V::F(to_n(x) - 1.0) }; set_v(x, r) }
+                Op::Undef => push!(if a == 1 { V::H } else { V::U }), Op::Null => push!(V::N),
+                Op::True => push!(V::B(true)), Op::False => push!(V::B(false)),
+                Op::Const => push!(self.consts[a as usize].clone()),
+                Op::Jmp => jump!(a),
+                Op::JF => { let v = pop!(); let t = truthy(&v); drop_v(v); if !t { jump!(a) } }
+                Op::JT => { let v = pop!(); let t = truthy(&v); drop_v(v); if t { jump!(a) } }
+                Op::JFK => { if !truthy(last!()) { jump!(a) } else { drop_v(pop!()) } }
+                Op::JTK => { if truthy(last!()) { jump!(a) } else { drop_v(pop!()) } }
+                Op::JNK => { if !matches!(last!(), V::U | V::N) { jump!(a) } else { drop_v(pop!()) } }
+                Op::GetProp => { let o = pop!(); sync!(); let v = self.get_prop(&o, a); check!(); push!(v) }
+                Op::SetProp => { let v = pop!(); let o = pop!(); sync!(); self.set_prop(&o, a, v.clone()); check!(); push!(v) }
+                Op::GetElem => {
+                    let k = pop!(); let o = pop!();
+                    sync!(); let v = self.get_elem_fast(&o, &k); check!();
+                    drop_v(k); push!(v)
+                }
+                Op::SetElem => {
+                    let v = pop!(); let k = pop!(); let o = pop!();
+                    sync!(); self.set_elem_fast(&o, &k, v.clone()); check!();
+                    drop_v(k); push!(v)
+                }
+                Op::UpdProp => {
+                    let o = pop!(); sync!(); let ov = self.get_prop(&o, a >> 2); check!(); let old = self.num(&ov); let new = old + if a & 2 != 0 { 1.0 } else { -1.0 };
+                    self.set_prop(&o, a >> 2, V::F(new)); check!(); push!(V::F(if a & 1 != 0 { old } else { new }))
+                }
+                Op::UpdElem => {
+                    let k = pop!(); let o = pop!(); sync!(); let ov = self.get_elem(&o, &k); check!(); let old = self.num(&ov); let new = old + if a & 2 != 0 { 1.0 } else { -1.0 };
+                    self.set_elem(&o, &k, V::F(new)); check!(); push!(V::F(if a & 1 != 0 { old } else { new }))
+                }
+                Op::Dup => { let v = last!().clone(); push!(v) }
+                Op::Dup2 => { let (x, y) = unsafe { ((*top.sub(2)).clone(), (*top.sub(1)).clone()) }; push!(x); push!(y) }
+                Op::Pop => { drop_v(pop!()) }
+                Op::Nip => { let v = pop!(); drop_v(pop!()); push!(v) }
+                Op::MethodGet => { let o = last!().clone(); sync!(); let v = self.get_prop(&o, a); check!(); push!(v) }
+                Op::MethodGetE => { let k = pop!(); let o = last!().clone(); sync!(); let v = self.get_elem(&o, &k); check!(); push!(v) }
+                Op::Call => {
+                    let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { self.throw_err(1, "Spread syntax requires an iterable"); Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
+                    sync!(); let r = self.invoke(fv, V::U, n); top = fp; check!(); push!(r)
+                }
+                Op::CallM => {
+                    let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { self.throw_err(1, "Spread syntax requires an iterable"); Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) };
+                    let fv = unsafe { std::ptr::replace(fp, V::U) }; let this = unsafe { std::ptr::replace(fp.sub(1), V::U) };
+                    sync!(); let r = self.invoke(fv, this, n); top = unsafe { fp.sub(1) }; check!(); push!(r)
+                }
+                Op::New => {
+                    let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { self.throw_err(1, "Spread syntax requires an iterable"); Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
+                    sync!();
+                    let mut tg = fv.clone();
+                    for _ in 0..64 { let nx = match &tg { V::O(o) => match &o.borrow().kind { Kind::Bound(bd) => Some(bd.0.clone()), _ => None }, _ => None }; match nx { Some(x) => tg = x, None => break } }
+                    let proto = match &tg { V::C(cl) => self.fn_prototype(cl), V::O(_) => { let k = self.kk.prototype; self.get_prop(&tg, k) } _ => V::U };
+                    check!();
+                    let proto = if matches!(proto, V::O(_) | V::C(_)) { proto } else { self.pr.object.clone() };
+                    let this = new_o(&proto, Kind::Plain);
+                    self.new_target = true;
+                    let r = self.invoke(fv, this.clone(), n); top = fp; check!();
+                    push!(if matches!(r, V::O(_) | V::A(_) | V::C(_) | V::Re(_)) { r } else { this })
+                }
+                Op::Ret => { let v = pop!(); sync!(); if let Some(t) = this_r { if !matches!(v, V::O(_) | V::A(_) | V::C(_) | V::Re(_)) { drop_v(v); return t } } return v }
+                Op::RetU => { sync!(); return this_r.unwrap_or(V::U) }
+                Op::Closure => push!(V::C(Rc::new(Clo { fid: a, env: unsafe { me.unwrap_unchecked() }.clone(), obj: std::cell::OnceCell::new() }))),
+                Op::InitMeth | Op::InitMethE => {
+                    let fv = pop!(); let k = if op == Op::InitMethE { let kv = pop!(); sync!(); let k = self.prop_key(&kv); check!(); k } else { a };
+                    let o = last!().clone();
+                    if b == 0 { self.define_own(&o, k, fv, true) } else { self.init_acc(&o, k, b - 1, fv); let o = if let V::C(c) = &o { V::O(self.fobj(c)) } else { o }; if let V::O(m) = &o { let mut mb = m.borrow_mut(); if !mb.hidden.contains(&k) { mb.hidden.push(k) } } }
+                }
+                Op::ClsExt => {
+                    let sv = pop!(); let cv = pop!(); sync!();
+                    let pp = if matches!(sv, V::N) { V::N } else { let kp = self.kk.prototype; self.get_prop(&sv, kp) }; check!();
+                    if let V::C(cl) = &cv { let p = self.fn_prototype(cl); if let V::O(pm) = &p { pm.borrow_mut().proto = pp; } if !matches!(sv, V::N) { self.fobj(cl).borrow_mut().proto = sv; } }
+                }
+                Op::SuperCall => {
+                    let n = if b == 1 { let av = pop!(); sync!(); let xs = self.iterate(&av).unwrap_or_default(); let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize };
+                    let fp = unsafe { top.sub(n + 1) };
+                    let fv = unsafe { std::ptr::replace(fp, V::U) }; let this = unsafe { std::ptr::replace(fp.sub(1), V::U) };
+                    let user = matches!(fv, V::C(_));
+                    sync!(); self.new_target = true; let r = self.invoke(fv, this.clone(), n); top = unsafe { fp.sub(1) }; check!();
+                    let repl = user && matches!((&r, &this), (V::O(rm), V::O(tm)) if !Rc::ptr_eq(rm, tm));
+                    if repl { this_r = Some(r.clone()); push!(r) } else {
+                    // родитель встроенный (Error, Map…): он вернул свой объект — переносим его содержимое в this
+                    if let (V::O(rm), V::O(tm)) = (&r, &this) { if !Rc::ptr_eq(rm, tm) {
+                        let mut rb = rm.borrow_mut(); let mut tb = tm.borrow_mut();
+                        tb.kind = std::mem::replace(&mut rb.kind, Kind::Plain);
+                        let props = std::mem::take(&mut rb.props); let hid = std::mem::take(&mut rb.hidden);
+                        for (k, v) in props.v { if let Some(x) = tb.props.at_mut(k) { x.1 = v } else { tb.props.push((k, v)) } }
+                        for h in hid { if !tb.hidden.contains(&h) { tb.hidden.push(h) } }
+                    } }
+                    push!(this) }
+                }
+                Op::ArrPush => { let v = pop!(); if let V::A(xs) = last!() { xs.borrow_mut().push(v) } }
+                Op::ArrSpread => { let v = pop!(); sync!(); let it = self.iterate(&v); if it.is_none() { self.throw_err(1, "Spread syntax requires an iterable"); } check!(); if let V::A(xs) = last!() { xs.borrow_mut().extend(it.unwrap()) } }
+                Op::ObjSpread => { let v = pop!(); let o = last!().clone(); sync!(); if !matches!(v, V::U | V::N) { for k in self.own_keys(&v, true) { let x = self.get_prop(&v, k); check!(); self.define_own(&o, k, x, false); } } check!() }
+                Op::MkArr => { sync!(); let n = self.st.len() - a as usize; let xs: Vec<V> = self.st.drain(n..).collect(); reload!(); push!(V::A(Rc::new(RefCell::new(xs)))) }
+                Op::Regex => {
+                    let cell = self.re_lit[a as usize].get_or_insert_with(|| Rc::new(std::cell::OnceCell::new())).clone();
+                    let V::S(raw) = &self.consts[a as usize] else { unreachable!() };
+                    let li = raw.rfind('/').unwrap();
+                    push!(V::Re(Rc::new(ReObj { pat: raw[1..li].into(), flags: raw[li + 1..].into(), comp: cell, last: std::cell::Cell::new(0), obj: Default::default() })))
+                }
+                Op::NewObj => push!(V::O(Rc::new(RefCell::new(Obj { props: Props::default(), proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Vec::new() })))),
+                Op::InitProp => { let v = pop!(); let o = last!().clone(); if a == self.kk.proto { if let V::O(m) = &o { if matches!(v, V::O(_) | V::N | V::C(_)) { m.borrow_mut().proto = v; } } } else { self.define_own(&o, a, v, false) } }
+                Op::InitElem => { let v = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); self.define_own(&o, kid, v, false) }
+                Op::InitAcc => { let fv = pop!(); let o = last!().clone(); self.init_acc(&o, a, b, fv) }
+                Op::InitAccE => { let fv = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); self.init_acc(&o, kid, a, fv) }
+                Op::This => push!(match &this_r { Some(t) => t.clone(), None => this.clone() }),
+                Op::GGet => { sync!(); let v = self.gget(a, b != 0); check!(); push!(v) }
+                Op::GSet => { let v = if b != 0 { last!().clone() } else { pop!() }; sync!(); self.gset(a, v); check!() }
+                Op::Unsup => { let m = format!("не поддержано: {}", self.keys[a as usize]); sync!(); self.throw_err(3, &m); check!() }
+                Op::OptJ => { if matches!(last!(), V::U | V::N) { if b != 0 { drop_v(pop!()); } *last!() = V::U; jump!(a) } }
+                Op::DefJ => { if !matches!(last!(), V::U) { jump!(a) } else { drop_v(pop!()) } }
+                Op::IterKeys | Op::IterVals => {
+                    let o = pop!();
+                    sync!();
+                    if op == Op::IterVals && gen_of(&o).map_or(false, |g| g.borrow().kind == 1) { push!(o); continue; }
+                    let xs: Vec<V> = if op == Op::IterKeys { self.for_in_keys(&o) } else { let r = self.iterate(&o); check!(); r.unwrap_or_default() };
+                    push!(V::It(Rc::new(RefCell::new((xs, 0)))))
+                }
+                Op::IterNext => {
+                    let it = pop!();
+                    let it = match it { V::It(it) => it, g => {
+                        sync!(); let r = self.gen_resume(&g, GIn::Next(V::U)); reload!();
+                        match r { Ok(GStep::Yielded(v)) => push!(v), Ok(GStep::Done(_)) => jump!(a), Err(e) => throw!(e) }
+                        continue;
+                    } };
+                    let mut itb = it.borrow_mut();
+                    if itb.1 < itb.0.len() { let v = itb.0[itb.1].clone(); itb.1 += 1; push!(v) } else { drop(itb); jump!(a) }
+                }
+                Op::NewTarget => { let v = std::mem::replace(&mut self.cur_nt, V::U); push!(v) }
+                Op::ObjRest => {
+                    let ex = pop!(); let src = pop!(); sync!();
+                    let exk: Vec<u32> = match &ex { V::A(x) => { let xs = x.borrow().clone(); xs.iter().map(|k| match k { V::Sym(s) => *s, k => { let s = to_s(k); self.key(s) } }).collect() } _ => Vec::new() };
+                    let o = new_o(&self.pr.object, Kind::Plain);
+                    if !matches!(src, V::U | V::N) { for k in self.own_keys(&src, true) { if exk.contains(&k) { continue; } let x = self.get_prop(&src, k); check!(); self.define_own(&o, k, x, false); } }
+                    reload!(); push!(o)
+                }
+                Op::ArrRest => {
+                    let src = pop!();
+                    if a == u32::MAX && matches!(src, V::A(_)) { push!(src); continue; }
+                    sync!();
+                    let xs = self.iterate(&src); check!(); reload!();
+                    let xs = xs.unwrap_or_default(); push!(arr(xs.into_iter().skip(if a == u32::MAX { 0 } else { a as usize }).collect()))
+                }
+                Op::TplObj => {
+                    let raw = pop!(); let cooked = pop!();
+                    let v = match self.tpl.get(&a) { Some(v) => v.clone(), None => {
+                        sync!(); let kr = self.ks("raw"); self.set_prop(&cooked, kr, raw); reload!();
+                        self.tpl.insert(a, cooked.clone()); cooked } };
+                    push!(v)
+                }
+                Op::Yield | Op::YieldStar => {
+                    let v = pop!(); sync!();
+                    let r = if op == Op::Yield { self.gen_suspend(v) } else { self.yield_star(v) };
+                    reload!();
+                    match r {
+                        GIn::Next(x) => push!(x),
+                        GIn::Throw(e) => throw!(e),
+                        GIn::Ret(x) => { self.gen_ret = Some(x); throw!(V::Sym(GEN_RET_MARK)) }
+                    }
+                }
+                Op::TryPush => { sync!(); handlers.push((a, self.st.len())) }
+                Op::TryPop => { handlers.pop(); }
+                Op::Throw => { let v = pop!(); throw!(v) }
+                Op::DelProp => { let o = pop!(); match &o { V::O(m) => m.borrow_mut().props.retain(|(k, _)| *k != a), V::C(c) => self.fobj(c).borrow_mut().props.retain(|(k, _)| *k != a), V::Re(r) => { if let Some(m) = r.obj.get() { m.borrow_mut().props.retain(|(k, _)| *k != a) } } _ => {} } push!(V::B(true)) }
+                Op::DelElem => {
+                    let k = pop!(); let o = pop!();
+                    match (&o, self.elem_key(&k)) {
+                        (V::A(x), Ok(i)) => { if let Some(e) = x.borrow_mut().get_mut(i) { *e = V::H; } }
+                        (V::O(m), r) => { let kid = match r { Ok(i) => self.key(i.to_string().into()), Err(k) => k }; m.borrow_mut().props.retain(|(k, _)| *k != kid); }
+                        _ => {}
+                    }
+                    push!(V::B(true))
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,27 @@
+// Номера встроенных функций.
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) enum Nat {
+    Log, M1(u8), Max, Min, Pow, Random, Imul, Atan2, Hypot,
+    CharCodeAt, IndexOf, LastIndexOf, Slice, Substring, Substr, ToLower, ToUpper, Trim, TrimStart, TrimEnd, CharAt, StartsWith, EndsWith, Includes,
+    PadStart, PadEnd, Repeat, CodePointAt, At, LocaleCompare, Concat, Normalize, StrValue, StrIter, FromCharCode, FromCodePoint,
+    Match, MatchAll, Replace, ReplaceAll, Split, Search,
+    ReTest, ReExec, ReToString,
+    Push, Pop, Shift, Unshift, Splice, Join, Reverse, Sort, ForEach, Map, Filter, Reduce, ReduceRight, ASome, Every, Find, FindIndex, FindLast, FindLastIndex,
+    Fill, ToSorted, ToReversed, ToSpliced, ArrWith, Keys, Values, Entries, Flat, FlatMap, ArrToString, IsArray, ArrFrom, ArrOf,
+    OKeys, OValues, OEntries, OAssign, OCreate, ODefProp, ODefProps, OGetDesc, OGetDescs, OGetNames, OGetSyms, OGetProto, OSetProto, ProtoGet, ProtoSet, RApply, RConstruct, RGet, RSet, RHas, RDelete, ROwnKeys, RDefProp, OIs, OFreeze(u8), OIsFrozen(u8), OFromEntries, OGroupBy,
+    HasOwn, OToString, ValueOf, IsProtoOf, PropIsEnum,
+    FCall, FApply, FBind, FToString, RetGlobal, Noop,
+    NToString, ToFixed, NIsFinite, NIsNaN, NIsInt, ParseInt, ParseFloat, GIsNaN, GIsFinite, BoolToString,
+    ObjectCtor, ArrayCtor, StringCtor, NumberCtor, BooleanCtor, FunctionCtor, RegExpCtor, ErrCtor(u8), SymbolCtor, MapCtor(bool), DateCtor,
+    SymFor, SymToString, SymDesc, ErrToString,
+    MGet, MSet, MHas, MDelete, MClear, MForEach, MKeys, MValues, MEntries, MSize, SAdd,
+    ItNext, RetThis, JParse, JStringify, DateNow, DGetTime, DToISO, DateM(u8), EncURI(bool), DecURI, LogErr, Escape, Unescape,
+    GSlot(u32, u32), GSlotSet(u32, u32),
+    PromiseCtor, PThen, PCatch, PFinally, PResolveS, PRejectS, PAll(u8), PWithResolvers, PFn(u8), QueueMicro, SetTimer(u8), ClearTimer, PerfNow, IdleLeft,
+    ABufCtor, ABufLen, ABufSlice, ABufIsView, TACtor(u8), TAFrom(u8), TAOf(u8), TALen, TAByteLen, TAByteOff, TABuf, TASet, TASub, DVCtor, DVGet(u8), DVSet(u8),
+    TEncCtor, TDecCtor, TEncode, TDecode, Btoa, Atob, CopyWithin,
+    HostParse, HostExec, HostFetch, HostFetchAsync, HostConstruct, HostSetProto, Eval,
+    BigCtor, BigToString, BigAsN(bool),
+    GenNext(u8), AsyncStep(bool), StrRaw,
+}

@@ -1,21 +1,39 @@
-// Promise, очередь микрозадач, таймеры и цикл событий для jsvm.
-// Подключается в jsvm.rs через include!, как и jsvm_lib.rs.
+// Promise, очередь микрозадач, таймеры и цикл событий.
+use super::*;
 
-struct Prom { state: u8, val: V, reacts: Vec<(V, V, V)>, handled: bool }
-enum Job { React { h: V, arg: V, ok: bool, derived: V }, Thenable { p: V, x: V, then: V }, Call { f: V, args: Vec<V> } }
-struct Timer { id: u32, at: f64, seq: u64, f: V, args: Vec<V>, every: Option<f64>, kind: u8 }
+pub(super) struct Prom { pub(super) state: u8, pub(super) val: V, pub(super) reacts: Vec<(V, V, V)>, pub(super) handled: bool }
+pub(super) enum Job { React { h: V, arg: V, ok: bool, derived: V }, Thenable { p: V, x: V, then: V }, Call { f: V, args: Vec<V> } }
+pub(super) struct Timer {
+    pub(super) id: u32,
+    pub(super) at: f64,
+    pub(super) seq: u64,
+    pub(super) f: V,
+    pub(super) args: Vec<V>,
+    pub(super) every: Option<f64>,
+    pub(super) kind: u8,
+}
 #[derive(Default)]
-struct Loop { micro: std::collections::VecDeque<Job>, timers: Vec<Timer>, seq: u64, next_id: u32, clock: f64, unhandled: Vec<V>, errors: Vec<String>, limit: f64, net_wait: f64 }
+pub(super) struct Loop {
+    pub(super) micro: std::collections::VecDeque<Job>,
+    pub(super) timers: Vec<Timer>,
+    pub(super) seq: u64,
+    pub(super) next_id: u32,
+    pub(super) clock: f64,
+    pub(super) unhandled: Vec<V>,
+    pub(super) errors: Vec<String>,
+    pub(super) limit: f64,
+    pub(super) net_wait: f64,
+}
 
-fn prom_of(v: &V) -> Option<Rc<RefCell<Prom>>> {
+pub(super) fn prom_of(v: &V) -> Option<Rc<RefCell<Prom>>> {
     if let V::O(o) = v { if let Kind::Promise(p) = &o.borrow().kind { return Some(p.clone()); } }
     None
 }
 
 impl VM {
     // ---------- глобальные имена ----------
-    fn slot_get(&self, s: u32, i: u32) -> V { unsafe { (&mut *self.scripts[s as usize].s.get())[i as usize].clone() } }
-    fn gget(&mut self, k: u32, soft: bool) -> V {
+    pub(super) fn slot_get(&self, s: u32, i: u32) -> V { unsafe { (&mut *self.scripts[s as usize].s.get())[i as usize].clone() } }
+    pub(super) fn gget(&mut self, k: u32, soft: bool) -> V {
         let V::O(g) = &self.global else { return V::U };
         let found = {
             let gb = g.borrow(); let ci = self.gcache.get(k as usize).copied().unwrap_or(u32::MAX) as usize;
@@ -37,7 +55,7 @@ impl VM {
             }
         }
     }
-    fn gset(&mut self, k: u32, v: V) {
+    pub(super) fn gset(&mut self, k: u32, v: V) {
         let g = self.global.clone();
         if let V::O(o) = &g {
             let hit = { let ob = o.borrow(); ob.props.at(k).map(|(_, x)| if let V::Acc(a) = x { Some(a.1.clone()) } else { None }) };
@@ -47,13 +65,13 @@ impl VM {
     }
 
     // ---------- Promise ----------
-    fn new_promise(&self) -> V { new_o(&self.pr.promise, Kind::Promise(Rc::new(RefCell::new(Prom { state: 0, val: V::U, reacts: Vec::new(), handled: false })))) }
-    fn natd(&self, n: Nat, d: Vec<V>) -> V { new_o(&self.pr.function, Kind::NatD(n, Rc::new(d))) }
-    fn resolvers(&self, p: &V) -> (V, V) {
+    pub(super) fn new_promise(&self) -> V { new_o(&self.pr.promise, Kind::Promise(Rc::new(RefCell::new(Prom { state: 0, val: V::U, reacts: Vec::new(), handled: false })))) }
+    pub(super) fn natd(&self, n: Nat, d: Vec<V>) -> V { new_o(&self.pr.function, Kind::NatD(n, Rc::new(d))) }
+    pub(super) fn resolvers(&self, p: &V) -> (V, V) {
         let flag = arr(vec![V::B(false)]);
         (self.natd(Nat::PFn(0), vec![p.clone(), flag.clone()]), self.natd(Nat::PFn(1), vec![p.clone(), flag]))
     }
-    fn settle(&mut self, p: &V, ok: bool, v: V) {
+    pub(super) fn settle(&mut self, p: &V, ok: bool, v: V) {
         let Some(pr) = prom_of(p) else { return };
         let reacts = {
             let mut b = pr.borrow_mut(); if b.state != 0 { return; }
@@ -62,7 +80,7 @@ impl VM {
         if !ok && reacts.is_empty() && !pr.borrow().handled { self.lp.unhandled.push(p.clone()); }
         for (f, r, d) in reacts { self.lp.micro.push_back(Job::React { h: if ok { f } else { r }, arg: v.clone(), ok, derived: d }); }
     }
-    fn resolve_p(&mut self, p: &V, x: V) {
+    pub(super) fn resolve_p(&mut self, p: &V, x: V) {
         if let (V::O(a), V::O(b)) = (p, &x) { if Rc::ptr_eq(a, b) { let e = self.make_err(1, "Chaining cycle detected for promise"); return self.settle(p, false, e); } }
         if matches!(x, V::O(_) | V::C(_) | V::A(_)) {
             let kt = self.ks("then");
@@ -72,7 +90,7 @@ impl VM {
         }
         self.settle(p, true, x)
     }
-    fn then_p(&mut self, p: &V, f: V, r: V, derived: V) {
+    pub(super) fn then_p(&mut self, p: &V, f: V, r: V, derived: V) {
         let Some(pr) = prom_of(p) else { return };
         let mut b = pr.borrow_mut(); b.handled = true;
         match b.state {
@@ -81,11 +99,11 @@ impl VM {
         }
     }
     // значение → обещание (как Promise.resolve)
-    fn to_promise(&mut self, x: V) -> V {
+    pub(super) fn to_promise(&mut self, x: V) -> V {
         if prom_of(&x).is_some() { return x; }
         let p = self.new_promise(); self.resolve_p(&p, x); p
     }
-    fn run_job(&mut self, j: Job) {
+    pub(super) fn run_job(&mut self, j: Job) {
         match j {
             Job::React { h, arg, ok, derived } => {
                 if callable(&h) {
@@ -102,17 +120,17 @@ impl VM {
             Job::Call { f, args } => { if self.call_fn(&f, V::U, args).is_none() { let e = self.exc.take().unwrap(); self.report(&e, "в микрозадаче") } }
         }
     }
-    fn report(&mut self, e: &V, wh: &str) {
+    pub(super) fn report(&mut self, e: &V, wh: &str) {
         let m = self.to_str(e); self.exc = None;
         if self.lp.errors.len() < 50 { self.lp.errors.push(format!("{}: {}", wh, m)); }
     }
-    fn drain_micro(&mut self) -> usize {
+    pub(super) fn drain_micro(&mut self) -> usize {
         let mut n = 0;
         while let Some(j) = self.lp.micro.pop_front() { self.run_job(j); n += 1; if n > 5_000_000 { break; } }
         n
     }
     // цикл событий: микрозадачи, затем таймеры по виртуальному времени (без реального ожидания)
-    fn event_loop(&mut self) -> usize {
+    pub(super) fn event_loop(&mut self) -> usize {
         let limit_ms: f64 = if self.lp.limit > 0.0 { self.lp.limit } else { std::env::var("JSVM_VTIME").ok().and_then(|x| x.parse().ok()).unwrap_or(10000.0) };
         let mut n = self.drain_micro();
         let mut tasks = 0usize;
@@ -144,14 +162,14 @@ impl VM {
         self.lp.errors.clear();
         n
     }
-    fn idle_deadline(&mut self) -> V {
+    pub(super) fn idle_deadline(&mut self) -> V {
         let o = new_o(&self.pr.object, Kind::Plain);
         let k = self.ks("timeRemaining"); self.define_own(&o, k, V::Nat(Nat::IdleLeft), false);
         let k = self.ks("didTimeout"); self.define_own(&o, k, V::B(false), false);
         o
     }
 
-    fn async_native(&mut self, n: Nat, this: V, args: &[V], nt: bool) -> V {
+    pub(super) fn async_native(&mut self, n: Nat, this: V, args: &[V], nt: bool) -> V {
         use Nat::*;
         let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
         match n {
@@ -185,7 +203,7 @@ impl VM {
                 let Some(items) = self.iterate(&a(0)) else { return V::U };
                 let d = self.new_promise();
                 let len = items.len();
-                if len == 0 { if kind == 3 { let e = self.make_err(0, "All promises were rejected"); self.settle(&d, false, e); } else if kind != 2 { self.settle(&d, true, arr(vec![])); } return d; }
+                if len == 0 { if kind == 3 { let e = self.make_err(7, "All promises were rejected"); self.settle(&d, false, e); } else if kind != 2 { self.settle(&d, true, arr(vec![])); } return d; }
                 let results = arr(vec![V::U; len]); let rem = arr(vec![V::F(len as f64)]);
                 let (res, rej) = self.resolvers(&d);
                 for (i, x) in items.into_iter().enumerate() {
@@ -218,7 +236,7 @@ impl VM {
                         let left = to_n(&rem.borrow()[0]) - 1.0; rem.borrow_mut()[0] = V::F(left);
                         if left == 0.0 {
                             let all = V::A(res.clone());
-                            if k == 5 { let e = self.make_err(0, "All promises were rejected"); let ke = self.ks("errors"); self.define_own(&e, ke, all, true); self.settle(&d[2], false, e) }
+                            if k == 5 { let e = self.make_err(7, "All promises were rejected"); let ke = self.ks("errors"); self.define_own(&e, ke, all, true); self.settle(&d[2], false, e) }
                             else { self.settle(&d[2], true, all) }
                         }
                         V::U

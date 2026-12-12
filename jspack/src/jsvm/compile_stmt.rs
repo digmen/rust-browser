@@ -1,0 +1,191 @@
+// Перевод операторов: блоки, циклы, try, switch.
+use super::*;
+
+impl Comp {
+    // выход из try-областей начиная с from (изнутри наружу): снять обработчик, выполнить finally
+    pub(super) fn exit_tries(&mut self, from: usize) {
+        let n = self.f().tries.len();
+        for i in (from..n).rev() {
+            let saved: Vec<(bool, Value, usize)> = self.f().tries.drain(i..).collect();
+            let (h, fin, _) = saved[0].clone();
+            if h { self.e(Op::TryPop, 0); }
+            if !fin.is_null() { self.stmt(&fin); }
+            self.f().tries.extend(saved);
+        }
+    }
+    pub(super) fn loop_push(&mut self, lx: u32, lc: u32) { let f = self.f(); let name = f.pending.pop(); f.loops.push((name, lx, lc)); }
+    pub(super) fn iter_scope(&mut self, s: &Value) -> Option<Value> {
+        let t = ty(s);
+        let head = match t { "ForStatement" => &s["init"], "ForInStatement" | "ForOfStatement" => &s["left"], _ => &Value::Null };
+        let head_let = ty(head) == "VariableDeclaration" && head["kind"] != "var";
+        if !(head_let || has_block_decl(&s["body"])) || !any_closure(&s["body"]) { return None; }
+        let mut vars: Vec<String> = Vec::new();
+        if t == "ForStatement" && head_let {
+            for d in head["declarations"].as_array()? { if ty(&d["id"]) != "Identifier" { return None; } vars.push(d["id"]["name"].as_str()?.to_string()); }
+        }
+        let mut body = s["body"].clone();
+        let own = self.f().pending.last().cloned();
+        let mut c = Rw { vars: &vars, own, inner: Vec::new(), outer: Vec::new(), ok: true };
+        rw_body(&mut body, false, false, &mut c);
+        if !c.ok { return None; }
+        let outer = c.outer;
+        let mut stmts = if ty(&body) == "BlockStatement" { body["body"].as_array()?.clone() } else { vec![body] };
+        let mut done = vec![lit_n(0), Value::Null]; for x in &vars { done.push(ident(x)); }
+        stmts.push(json!({"type":"ReturnStatement","argument":{"type":"ArrayExpression","elements":done}}));
+        self.ncls += 1; let r = format!(" r{}", self.ncls); self.declare(&r);
+        let mut n = s.clone();
+        let (params, args): (Vec<Value>, Vec<Value>) = match t {
+            "ForInStatement" | "ForOfStatement" if head_let => {
+                let k = format!(" k{}", self.ncls); self.declare(&k);
+                n["left"] = ident(&k);
+                (vec![head["declarations"][0]["id"].clone()], vec![ident(&k)])
+            }
+            _ => { if head_let { n["init"]["kind"] = json!("var"); } (vars.iter().map(|x| ident(x)).collect(), vars.iter().map(|x| ident(x)).collect()) }
+        };
+        let arrow = json!({"type":"ArrowFunctionExpression","id":null,"params":params,"body":{"type":"BlockStatement","body":stmts},"expression":false,"async":false,"generator":false});
+        let mut nb = vec![json!({"type":"ExpressionStatement","expression":{"type":"AssignmentExpression","operator":"=","left":ident(&r),"right":{"type":"CallExpression","callee":arrow,"arguments":args,"optional":false}}})];
+        for (i, x) in vars.iter().enumerate() { nb.push(json!({"type":"ExpressionStatement","expression":{"type":"AssignmentExpression","operator":"=","left":ident(x),"right":idx(&r, 2 + i as u32)}})); }
+        let is = |c: u32, then: Value| json!({"type":"IfStatement","test":{"type":"BinaryExpression","operator":"===","left":idx(&r, 0),"right":lit_n(c)},"consequent":then,"alternate":null});
+        nb.push(is(1, json!({"type":"BreakStatement","label":null})));
+        nb.push(is(2, json!({"type":"ContinueStatement","label":null})));
+        nb.push(is(3, json!({"type":"ReturnStatement","argument":idx(&r, 1)})));
+        for (brk, l) in &outer {
+            let test = json!({"type":"LogicalExpression","operator":"&&","left":{"type":"BinaryExpression","operator":"===","left":idx(&r, 0),"right":lit_n(if *brk { 4 } else { 5 })},
+                "right":{"type":"BinaryExpression","operator":"===","left":idx(&r, 1),"right":lit_s(l)}});
+            nb.push(json!({"type":"IfStatement","test":test,"consequent":{"type": if *brk { "BreakStatement" } else { "ContinueStatement" },"label":ident(l)},"alternate":null}));
+        }
+        n["body"] = json!({"type":"BlockStatement","body":nb});
+        Some(n)
+    }
+    pub(super) fn stmt(&mut self, s: &Value) {
+        if matches!(ty(s), "ForStatement" | "WhileStatement" | "DoWhileStatement" | "ForInStatement" | "ForOfStatement") {
+            if let Some(n) = self.iter_scope(s) { self.stmt(&n); return; }
+        }
+        match ty(s) {
+            "ExpressionStatement" => self.expr_drop(&s["expression"]),
+            "VariableDeclaration" => for d in s["declarations"].as_array().unwrap() {
+                if !d["init"].is_null() { if let Some(n) = d["id"]["name"].as_str() { self.name_next(&d["init"], n) } self.expr(&d["init"]); self.bind(&d["id"]); }
+                else if s["kind"] != "var" && ty(&d["id"]) == "Identifier" { self.e(Op::Undef, 0); self.bind(&d["id"]); }
+            },
+            "BlockStatement" => for x in s["body"].as_array().unwrap() { self.stmt(x); },
+            "IfStatement" => {
+                let (le, lx) = (self.label(), self.label());
+                self.expr(&s["test"]); self.e(Op::JF, le); self.stmt(&s["consequent"]);
+                if s["alternate"].is_null() { self.place(le); }
+                else { self.e(Op::Jmp, lx); self.place(le); self.stmt(&s["alternate"]); }
+                self.place(lx);
+            }
+            "ForStatement" | "WhileStatement" => {
+                let (lt, lc, lx) = (self.label(), self.label(), self.label());
+                let init = &s["init"];
+                if !init.is_null() { if ty(init) == "VariableDeclaration" { self.stmt(init) } else { self.expr_drop(init) } }
+                self.place(lt);
+                if !s["test"].is_null() { self.expr(&s["test"]); self.e(Op::JF, lx); }
+                self.loop_push(lx, lc); self.stmt(&s["body"]); self.f().loops.pop();
+                self.place(lc);
+                if !s["update"].is_null() { self.expr_drop(&s["update"]); }
+                self.e(Op::Jmp, lt); self.place(lx);
+            }
+            "DoWhileStatement" => {
+                let (lt, lc, lx) = (self.label(), self.label(), self.label());
+                self.place(lt);
+                self.loop_push(lx, lc); self.stmt(&s["body"]); self.f().loops.pop();
+                self.place(lc); self.expr(&s["test"]); self.e(Op::JT, lt); self.place(lx);
+            }
+            "ForInStatement" | "ForOfStatement" => {
+                let (lt, lx) = (self.label(), self.label());
+                let tmp = self.temp(); self.declare(&tmp);
+                self.expr(&s["right"]);
+                if ty(s) == "ForOfStatement" && tru(&s["await"]) { self.unsup("for-await"); }
+                self.e(if ty(s) == "ForInStatement" { Op::IterKeys } else { Op::IterVals }, 0); self.store(&tmp, false);
+                self.place(lt); self.load(&tmp); self.e(Op::IterNext, lx);
+                let l = &s["left"];
+                if ty(l) == "VariableDeclaration" { self.bind(&l["declarations"][0]["id"]) } else { self.bind(l) }
+                self.loop_push(lx, lt); self.stmt(&s["body"]); self.f().loops.pop();
+                self.e(Op::Jmp, lt); self.place(lx);
+            }
+            "SwitchStatement" => {
+                let tmp = self.temp(); self.declare(&tmp);
+                self.expr(&s["discriminant"]); self.store(&tmp, false);
+                let cases = s["cases"].as_array().unwrap();
+                let ls: Vec<u32> = cases.iter().map(|_| self.label()).collect(); let lx = self.label();
+                let mut def = lx;
+                for (c, &l) in cases.iter().zip(&ls) {
+                    if c["test"].is_null() { def = l; continue; }
+                    self.load(&tmp); self.expr(&c["test"]); self.e(Op::Bin, 11); self.e(Op::JT, l);
+                }
+                self.e(Op::Jmp, def);
+                self.loop_push(lx, NOC);
+                for (c, &l) in cases.iter().zip(&ls) { self.place(l); for x in c["consequent"].as_array().unwrap() { self.stmt(x); } }
+                self.f().loops.pop(); self.place(lx);
+            }
+            "LabeledStatement" => {
+                let name = s["label"]["name"].as_str().unwrap().to_string();
+                let b = &s["body"];
+                if matches!(ty(b), "ForStatement" | "WhileStatement" | "DoWhileStatement" | "ForInStatement" | "ForOfStatement") {
+                    self.f().pending.push(name); self.stmt(b);
+                } else {
+                    let lx = self.label(); self.f().loops.push((Some(name), lx, NOC)); self.stmt(b); self.f().loops.pop(); self.place(lx);
+                }
+            }
+            "TryStatement" => {
+                let (lc, lx) = (self.label(), self.label());
+                let h = &s["handler"]; let fin = &s["finalizer"]; let has_fin = !fin.is_null();
+                let depth = self.f().loops.len();
+                self.e(Op::TryPush, lc);
+                self.f().tries.push((true, fin.clone(), depth));
+                self.stmt(&s["block"]);
+                self.f().tries.pop();
+                self.e(Op::TryPop, 0);
+                if has_fin { self.stmt(fin); }
+                self.e(Op::Jmp, lx); self.place(lc);
+                if !h.is_null() {
+                    let lf = self.label();
+                    if has_fin { self.e(Op::TryPush, lf); self.f().tries.push((true, fin.clone(), depth)); }
+                    if h["param"].is_null() { self.e(Op::Pop, 0) } else { self.bind(&h["param"]) }
+                    self.stmt(&h["body"]);
+                    if has_fin { self.f().tries.pop(); self.e(Op::TryPop, 0); self.stmt(fin); self.e(Op::Jmp, lx); }
+                    self.place(lf);
+                }
+                if has_fin {
+                    let te = self.temp(); self.declare(&te); self.store(&te, false);
+                    self.stmt(fin); self.load(&te); self.e(Op::Throw, 0);
+                }
+                self.place(lx);
+            }
+            "ThrowStatement" => { self.expr(&s["argument"]); self.e(Op::Throw, 0); }
+            "ReturnStatement" => if !self.f().tries.iter().any(|t| !t.1.is_null()) {
+                if s["argument"].is_null() { self.e(Op::RetU, 0) } else { self.expr(&s["argument"]); self.e(Op::Ret, 0) }
+            } else {
+                if s["argument"].is_null() { self.e(Op::Undef, 0) } else { self.expr(&s["argument"]) }
+                let tr = self.temp(); self.declare(&tr); self.store(&tr, false);
+                self.exit_tries(0); self.load(&tr); self.e(Op::Ret, 0)
+            },
+            "BreakStatement" | "ContinueStatement" => {
+                let brk = ty(s) == "BreakStatement"; let lab = s["label"]["name"].as_str().map(|x| x.to_string());
+                let pos = self.f().loops.iter().rposition(|(n, _, lc)| match &lab { Some(l) => n.as_deref() == Some(l.as_str()), None => brk || *lc != NOC });
+                let t = pos.map(|p| { let (_, lx, lc) = self.f().loops[p]; if brk { lx } else { lc } });
+                match t { Some(t) if t != NOC => {
+                    let p = pos.unwrap(); let from = self.f().tries.iter().position(|x| x.2 > p);
+                    if let Some(from) = from { self.exit_tries(from); }
+                    self.e(Op::Jmp, t)
+                } _ => self.bad(s, false) }
+            }
+            "ClassDeclaration" => { self.class(s); let n = s["id"]["name"].as_str().unwrap_or(" ").to_string(); self.store(&n, false); }
+            "FunctionDeclaration" | "EmptyStatement" | "DebuggerStatement" => {}
+            _ => self.bad(s, false),
+        }
+    }
+    pub(super) fn expr_drop(&mut self, e: &Value) {
+        match ty(e) {
+            "AssignmentExpression" if ty(&e["left"]) == "Identifier" && e["operator"] == "=" => {
+                self.name_next(&e["right"], e["left"]["name"].as_str().unwrap()); self.expr(&e["right"]); self.store(e["left"]["name"].as_str().unwrap(), false);
+            }
+            "UpdateExpression" if ty(&e["argument"]) == "Identifier" => {
+                let n = e["argument"]["name"].as_str().unwrap();
+                self.load(n); self.e(if e["operator"] == "++" { Op::Inc } else { Op::Dec }, 0); self.store(n, false);
+            }
+            _ => { self.expr(e); self.e(Op::Pop, 0); }
+        }
+    }
+}

@@ -1,0 +1,251 @@
+// Перевод выражений.
+use super::*;
+
+impl Comp {
+    pub(super) fn member_obj_key(&mut self, m: &Value) -> Option<u32> {
+        if ty(&m["object"]) == "Super" { if !self.super_home() { self.e(Op::Undef, 0); self.unsup("super"); } } else { self.expr(&m["object"]); }
+        if tru(&m["optional"]) { let l = *self.chain.last().unwrap(); self.e(Op::OptJ, l); }
+        if tru(&m["computed"]) { self.expr(&m["property"]); None }
+        else if ty(&m["property"]) == "PrivateIdentifier" { Some(self.name(&format!("\u{1}#{}", m["property"]["name"].as_str().unwrap_or("?")))) }
+        else { Some(self.name(m["property"]["name"].as_str().unwrap_or("?"))) }
+    }
+    pub(super) fn args(&mut self, args: &[Value]) {
+        for a in args { self.expr(a) }
+    }
+    // имя для безымянной функции/класса из места, куда её кладут (const f = () => …, { m: function(){} })
+    pub(super) fn name_next(&mut self, v: &Value, n: &str) { if is_fn(ty(v)) || ty(v) == "ClassExpression" { self.fn_name = Some(n.to_string()) } }
+    pub(super) fn has_spread(xs: &[Value]) -> bool { xs.iter().any(|x| ty(x) == "SpreadElement") }
+    pub(super) fn spread_list(&mut self, xs: &[Value]) {
+        self.e(Op::MkArr, 0);
+        for x in xs {
+            if x.is_null() { self.e(Op::Undef, 1); self.e(Op::ArrPush, 0) }
+            else if ty(x) == "SpreadElement" { self.expr(&x["argument"]); self.e(Op::ArrSpread, 0) }
+            else { self.expr(x); self.e(Op::ArrPush, 0) }
+        }
+    }
+    pub(super) fn expr(&mut self, e: &Value) {
+        match ty(e) {
+            "Identifier" => { let n = e["name"].as_str().unwrap(); if n == "undefined" { self.e(Op::Undef, 0) } else { self.load(n) } }
+            "Literal" => {
+                if e.get("regex").map_or(false, |r| !r.is_null()) { self.regexes.push(e["raw"].as_str().unwrap_or("").to_string()); let k = self.konst(K::S(e["raw"].as_str().unwrap_or("").to_string())); self.e(Op::Regex, k); return; }
+                if let Some(b) = e.get("bigint").and_then(|r| r.as_str()) { let v = big_parse(b).unwrap_or(0); let k = self.konst(K::Big(v)); self.e(Op::Const, k); return; }
+                match &e["value"] {
+                    Value::Null => self.e(Op::Null, 0), Value::Bool(b) => self.e(if *b { Op::True } else { Op::False }, 0),
+                    Value::Number(n) => {
+                        let f = n.as_f64().unwrap();
+                        if f >= 0.0 && f < (1 << 24) as f64 && f == f.trunc() && !(f == 0.0 && f.is_sign_negative()) { self.e(Op::Int, f as u32) }
+                        else { let k = self.konst(K::F(f)); self.e(Op::Const, k) }
+                    }
+                    Value::String(_) => {
+                        let raw = e["raw"].as_str().unwrap();
+                        let k = self.konst(K::S(unescape(&raw[1..raw.len() - 1]).replace('\u{F8FF}', "\\u"))); self.e(Op::Const, k)
+                    }
+                    _ => { let k = self.konst(K::F(f64::NAN)); self.e(Op::Const, k) } // нечисловые значения JSON (NaN/Infinity) — редкость
+                }
+            }
+            "ParenthesizedExpression" => self.expr(&e["expression"]),
+            "ThisExpression" => if self.f().arrow && self.fs.iter().rev().skip_while(|f| f.arrow).next().is_some() { self.load(" this") } else { self.e(Op::This, 0) },
+            "TemplateLiteral" => {
+                let qs = e["quasis"].as_array().unwrap(); let xs = e["expressions"].as_array().unwrap();
+                let cooked = |q: &Value| q["value"]["cooked"].as_str().unwrap_or("").replace('\u{F8FF}', "\\u");
+                let k = self.konst(K::S(cooked(&qs[0]))); self.e(Op::Const, k);
+                for (i, x) in xs.iter().enumerate() {
+                    self.expr(x); self.e(Op::Bin, 0);
+                    let s = cooked(&qs[i + 1]); if !s.is_empty() { let k = self.konst(K::S(s)); self.e(Op::Const, k); self.e(Op::Bin, 0); }
+                }
+            }
+            "TaggedTemplateExpression" => {
+                let mut args = vec![json!({"type": "\u{1}TplStrings", "quasis": e["quasi"]["quasis"].clone()})];
+                args.extend(e["quasi"]["expressions"].as_array().unwrap().iter().cloned());
+                let call = json!({"type": "CallExpression", "callee": e["tag"].clone(), "arguments": args, "optional": false});
+                self.expr(&call);
+            }
+            "\u{1}TplStrings" => {
+                let qs = e["quasis"].as_array().unwrap();
+                for q in qs { match q["value"]["cooked"].as_str() { Some(c) => { let k = self.konst(K::S(c.replace('\u{F8FF}', "\\u"))); self.e(Op::Const, k) } None => self.e(Op::Undef, 0) } }
+                self.e(Op::MkArr, qs.len() as u32);
+                for q in qs { let k = self.konst(K::S(q["value"]["raw"].as_str().unwrap_or("").to_string())); self.e(Op::Const, k) }
+                self.e(Op::MkArr, qs.len() as u32);
+                self.ncls += 1; let k = self.konst(K::S(format!("\u{1}tpl{}", self.ncls))); self.e(Op::TplObj, k);
+            }
+            "BinaryExpression" => match opi(e["operator"].as_str().unwrap()) {
+                Some(op) => {
+                    if ty(&e["left"]) == "PrivateIdentifier" { let k = self.konst(K::S(format!("\u{1}#{}", e["left"]["name"].as_str().unwrap_or("?")))); self.e(Op::Const, k); } else { self.expr(&e["left"]); }
+                    self.expr(&e["right"]); self.e(Op::Bin, op)
+                }
+                None => self.bad(e, true),
+            },
+            "LogicalExpression" => {
+                let l = self.label(); self.expr(&e["left"]);
+                self.e(match e["operator"].as_str().unwrap() { "&&" => Op::JFK, "||" => Op::JTK, _ => Op::JNK }, l);
+                self.expr(&e["right"]); self.place(l);
+            }
+            "ConditionalExpression" => {
+                let (le, lx) = (self.label(), self.label());
+                self.expr(&e["test"]); self.e(Op::JF, le); self.expr(&e["consequent"]); self.e(Op::Jmp, lx);
+                self.place(le); self.expr(&e["alternate"]); self.place(lx);
+            }
+            "SequenceExpression" => {
+                let xs = e["expressions"].as_array().unwrap();
+                for (i, x) in xs.iter().enumerate() { if i + 1 < xs.len() { self.expr_drop(x) } else { self.expr(x) } }
+            }
+            "AssignmentExpression" => {
+                let op = e["operator"].as_str().unwrap();
+                let t = &e["left"];
+                if matches!(op, "&&=" | "||=" | "??=") {
+                    let jop = match op { "&&=" => Op::JFK, "||=" => Op::JTK, _ => Op::JNK };
+                    if ty(t) == "MemberExpression" {
+                        let k = self.member_obj_key(t); let l1 = self.label(); let l2 = self.label();
+                        match k { Some(k) => { self.e(Op::Dup, 0); self.e(Op::GetProp, k); } None => { self.e(Op::Dup2, 0); self.e(Op::GetElem, 0); } }
+                        self.e(jop, l1);
+                        self.expr(&e["right"]);
+                        match k { Some(k) => self.e(Op::SetProp, k), None => self.e(Op::SetElem, 0) }
+                        self.e(Op::Jmp, l2); self.place(l1);
+                        self.e(Op::Nip, 0); if k.is_none() { self.e(Op::Nip, 0); }
+                        self.place(l2); return;
+                    }
+                    if ty(t) != "Identifier" { self.expr(&e["right"]); self.unsup("logical-assign-member"); return; }
+                    let n = t["name"].as_str().unwrap(); let l = self.label();
+                    self.load(n); self.e(jop, l);
+                    self.expr(&e["right"]); self.store(n, true); self.place(l); return;
+                }
+                let bin = if op == "=" { None } else { match opi(&op[..op.len() - 1]) { Some(b) if b < 19 || b == 41 => Some(b), _ => return self.bad(e, true) } };
+                match ty(t) {
+                    "Identifier" => {
+                        let n = t["name"].as_str().unwrap();
+                        if let Some(b) = bin { self.load(n); self.expr(&e["right"]); self.e(Op::Bin, b); } else { self.expr(&e["right"]); }
+                        self.store(n, true);
+                    }
+                    "MemberExpression" => match self.member_obj_key(t) {
+                        Some(k) => {
+                            if let Some(b) = bin { self.e(Op::Dup, 0); self.e(Op::GetProp, k); self.expr(&e["right"]); self.e(Op::Bin, b); } else { self.expr(&e["right"]); }
+                            self.e(Op::SetProp, k);
+                        }
+                        None => {
+                            if let Some(b) = bin { self.e(Op::Dup2, 0); self.e(Op::GetElem, 0); self.expr(&e["right"]); self.e(Op::Bin, b); } else { self.expr(&e["right"]); }
+                            self.e(Op::SetElem, 0);
+                        }
+                    },
+                    "ObjectPattern" | "ArrayPattern" => { self.expr(&e["right"]); self.e(Op::Dup, 0); self.bind(t); }
+                    _ => self.bad(e, true),
+                }
+            }
+            "UpdateExpression" => {
+                let inc = (e["operator"] == "++") as u32; let post = !tru(&e["prefix"]) as u32;
+                let t = &e["argument"];
+                match ty(t) {
+                    "Identifier" => {
+                        let n = t["name"].as_str().unwrap();
+                        self.load(n);
+                        if post == 1 { self.e(Op::ToNum, 0); self.e(Op::Dup, 0); }
+                        self.e(if inc == 1 { Op::Inc } else { Op::Dec }, 0); self.store(n, post == 0);
+                    }
+                    "MemberExpression" => match self.member_obj_key(t) {
+                        Some(k) => self.e(Op::UpdProp, k << 2 | inc << 1 | post),
+                        None => self.e(Op::UpdElem, inc << 1 | post),
+                    },
+                    _ => self.bad(e, true),
+                }
+            }
+            "UnaryExpression" => match e["operator"].as_str().unwrap() {
+                "delete" => {
+                    let a = &e["argument"];
+                    // delete o?.a?.b: если цепочка оборвалась на null/undefined, результат — true (а не undefined)
+                    if ty(a) == "ChainExpression" && ty(&a["expression"]) == "MemberExpression" {
+                        let l = self.label(); self.chain.push(l);
+                        match self.member_obj_key(&a["expression"]) { Some(k) => self.e(Op::DelProp, k), None => self.e(Op::DelElem, 0) }
+                        self.chain.pop(); self.place(l);
+                        self.e(Op::False, 0); self.e(Op::Bin, 12);
+                    }
+                    else if ty(a) == "MemberExpression" { match self.member_obj_key(a) { Some(k) => self.e(Op::DelProp, k), None => self.e(Op::DelElem, 0) } }
+                    else { self.expr(a); self.e(Op::Pop, 0); self.e(Op::True, 0); }
+                }
+                "typeof" if ty(&e["argument"]) == "Identifier" && self.resolve(e["argument"]["name"].as_str().unwrap()).is_none() && e["argument"]["name"] != "undefined" => {
+                    let k = self.name(e["argument"]["name"].as_str().unwrap()); self.f().code.push(Ins { op: Op::GGet, a: k, b: 1 }); self.e(Op::Un, 36)
+                }
+                o => { self.expr(&e["argument"]); self.e(Op::Un, opi(o).unwrap()) }
+            },
+            "ChainExpression" => { let l = self.label(); self.chain.push(l); self.expr(&e["expression"]); self.chain.pop(); self.place(l); }
+            "MemberExpression" => match self.member_obj_key(e) {
+                Some(k) => self.e(Op::GetProp, k), None => self.e(Op::GetElem, 0),
+            },
+            "CallExpression" | "NewExpression" => {
+                let args = e["arguments"].as_array().unwrap();
+                let c = &e["callee"];
+                if ty(c) == "Super" {
+                    let Some((Some(sn), init, _)) = self.cls.last().cloned() else { for a in args { self.expr(a) } self.unsup("super-call"); return; };
+                    self.e(Op::This, 0); self.load(&sn);
+                    if Self::has_spread(args) { self.spread_list(args); self.f().code.push(Ins { op: Op::SuperCall, a: 0, b: 1 }); } else { self.args(args); self.e(Op::SuperCall, args.len() as u32); }
+                    if let Some(i) = init { self.e(Op::Dup, 0); self.load(&i); self.e(Op::CallM, 0); self.e(Op::Pop, 0); }
+                    return;
+                }
+                let method = ty(e) == "CallExpression" && ty(c) == "MemberExpression";
+                if method && ty(&c["object"]) == "Super" {
+                    self.e(Op::This, 0);
+                    match self.member_obj_key(c) { Some(k) => self.e(Op::GetProp, k), None => self.e(Op::GetElem, 0) }
+                } else if method {
+                    match self.member_obj_key(c) { Some(k) => self.e(Op::MethodGet, k), None => self.e(Op::MethodGetE, 0) }
+                } else { self.expr(c); }
+                if tru(&e["optional"]) { let l = *self.chain.last().unwrap(); self.f().code.push(Ins { op: Op::OptJ, a: l, b: method as u32 }); }
+                let op = if ty(e) == "NewExpression" { Op::New } else if method { Op::CallM } else { Op::Call };
+                if Self::has_spread(args) { self.spread_list(args); self.f().code.push(Ins { op, a: 0, b: 1 }); }
+                else { self.args(args); self.e(op, args.len() as u32); }
+            }
+            "FunctionExpression" if e["id"]["name"].is_string() && e.get(" selfb").is_none() && self_ref(e) => {
+                // имя функции-выражения видно внутри неё: (function(){ var f = function f(){..}; return f })()
+                let n = e["id"]["name"].clone(); let mut inner = e.clone(); inner[" selfb"] = json!(true);
+                let w = json!({"type":"CallExpression","arguments":[],"callee":{"type":"FunctionExpression","params":[],"body":{"type":"BlockStatement","body":[
+                    {"type":"VariableDeclaration","kind":"var","declarations":[{"type":"VariableDeclarator","id":{"type":"Identifier","name":n},"init":inner}]},
+                    {"type":"ReturnStatement","argument":{"type":"Identifier","name":n}}]}}});
+                self.expr(&w)
+            }
+            "FunctionExpression" | "ArrowFunctionExpression" => { let fid = self.func(e, false); self.e(Op::Closure, fid) }
+            "ClassExpression" => self.class(e),
+            "AwaitExpression" => { self.expr(&e["argument"]); self.e(Op::Yield, 0); }
+            "YieldExpression" => { if e["argument"].is_null() { self.e(Op::Undef, 0) } else { self.expr(&e["argument"]) } self.e(if tru(&e["delegate"]) { Op::YieldStar } else { Op::Yield }, 0); }
+            "ArrayExpression" => {
+                let xs = e["elements"].as_array().unwrap();
+                if Self::has_spread(xs) { self.spread_list(xs); return; }
+                for x in xs { if x.is_null() { self.e(Op::Undef, 1) } else if ty(x) == "SpreadElement" { self.expr(&x["argument"]); self.unsup("spread") } else { self.expr(x) } }
+                self.e(Op::MkArr, xs.len() as u32);
+            }
+            "ObjectExpression" => {
+                self.e(Op::NewObj, 0);
+                for p in e["properties"].as_array().unwrap() {
+                    if ty(p) == "SpreadElement" { self.expr(&p["argument"]); self.e(Op::ObjSpread, 0); continue; }
+                    let k = &p["key"];
+                    if tru(&p["computed"]) {
+                        self.expr(k); self.expr(&p["value"]);
+                        match p["kind"].as_str() { Some("get") => self.e(Op::InitAccE, 0), Some("set") => self.e(Op::InitAccE, 1), _ => self.e(Op::InitElem, 0) }
+                        continue;
+                    }
+                    let key = match ty(k) {
+                        "Identifier" => k["name"].as_str().unwrap().to_string(),
+                        "Literal" => match &k["value"] { Value::String(s) => s.clone(), Value::Number(n) => n.to_string(), _ => "?".into() },
+                        _ => "?".into(),
+                    };
+                    let kid = self.name(&key); if p["kind"] == "init" { self.name_next(&p["value"], &key) } self.expr(&p["value"]);
+                    match p["kind"].as_str() {
+                        Some("get") => self.f().code.push(Ins { op: Op::InitAcc, a: kid, b: 0 }),
+                        Some("set") => self.f().code.push(Ins { op: Op::InitAcc, a: kid, b: 1 }),
+                        _ => self.e(Op::InitProp, kid),
+                    }
+                }
+            }
+            " Def" => {
+                self.expr(&e["obj"]);
+                match self.class_key(&e["key"], tru(&e["computed"])) {
+                    Some(k) => { self.expr(&e["value"]); self.e(Op::InitProp, k) }
+                    None => { self.expr(&e["value"]); self.e(Op::InitElem, 0) }
+                }
+            }
+            "PrivateInExpression" => {
+                let k = self.konst(K::S(format!("\u{1}#{}", e["left"]["name"].as_str().unwrap_or("?")))); self.e(Op::Const, k);
+                self.expr(&e["right"]); self.e(Op::Bin, opi("in").unwrap());
+            }
+            "MetaProperty" if e["meta"]["name"] == "new" => { let id = self.name(" nt"); if self.fs.iter().any(|f| f.sc.names.borrow().contains_key(&id)) { self.load(" nt") } else { self.e(Op::Undef, 0) } }
+            "MetaProperty" | "Super" | "ImportExpression" => { self.e(Op::Undef, 0); self.unsup(ty(e).to_string().as_str()); }
+            _ => self.bad(e, true),
+        }
+    }
+}

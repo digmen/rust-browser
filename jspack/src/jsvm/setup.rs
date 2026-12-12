@@ -1,0 +1,121 @@
+// Стартовое окружение: глобальные объекты и прототипы.
+use super::*;
+
+impl VM {
+    // ---------- стартовое окружение ----------
+    pub(super) fn setup(&mut self) -> Vec<(String, V)> {
+        use Nat::*;
+        let pr = self.pr.clone();
+        let fp = pr.function.clone();
+        let meths = |vm: &mut VM, o: &V, xs: &[(&str, Nat)]| for (k, n) in xs { let k = vm.ks(k); vm.nat_names.entry(*n).or_insert(k); vm.define_own(o, k, V::Nat(*n), true); };
+        let val = |vm: &mut VM, o: &V, k: &str, v: V| { let k = vm.ks(k); vm.define_own(o, k, v, true); };
+        let getter = |vm: &mut VM, o: &V, k: &str, n: Nat| { let k = vm.ks(k); vm.define_own(o, k, V::Acc(Rc::new((V::Nat(n), V::U))), true); };
+        let ctor = |vm: &mut VM, n: Nat, proto: &V| -> V {
+            let c = new_o(&fp, Kind::Fn(n)); let (kp, kc) = (vm.kk.prototype, vm.kk.constructor);
+            vm.define_own(&c, kp, proto.clone(), true); vm.define_own(proto, kc, c.clone(), true); c
+        };
+        let it = self.kk.iter;
+        { let k = self.ks("__proto__"); let po = pr.object.clone(); self.define_own(&po, k, V::Acc(Rc::new((V::Nat(ProtoGet), V::Nat(ProtoSet)))), true); }
+        meths(self, &pr.object, &[("hasOwnProperty", HasOwn), ("toString", OToString), ("toLocaleString", OToString), ("valueOf", ValueOf), ("isPrototypeOf", IsProtoOf), ("propertyIsEnumerable", PropIsEnum)]);
+        meths(self, &pr.function, &[("call", FCall), ("apply", FApply), ("bind", FBind), ("toString", FToString)]);
+        meths(self, &pr.array, &[("push", Push), ("pop", Pop), ("shift", Shift), ("unshift", Unshift), ("slice", Slice), ("splice", Splice), ("concat", Concat), ("join", Join),
+            ("reverse", Reverse), ("sort", Sort), ("indexOf", IndexOf), ("lastIndexOf", LastIndexOf), ("includes", Includes), ("forEach", ForEach), ("map", Map), ("filter", Filter),
+            ("reduce", Reduce), ("reduceRight", ReduceRight), ("some", ASome), ("every", Every), ("find", Find), ("findIndex", FindIndex), ("findLast", FindLast), ("findLastIndex", FindLastIndex),
+            ("fill", Fill), ("keys", Keys), ("values", Values), ("entries", Entries), ("flat", Flat), ("flatMap", FlatMap), ("at", At), ("toString", ArrToString),
+            ("copyWithin", CopyWithin), ("toSorted", ToSorted), ("toReversed", ToReversed), ("toSpliced", ToSpliced), ("with", ArrWith)]);
+        self.define_own(&pr.array, it, V::Nat(Values), true);
+        meths(self, &pr.string, &[("charCodeAt", CharCodeAt), ("indexOf", IndexOf), ("lastIndexOf", LastIndexOf), ("slice", Slice), ("substring", Substring), ("substr", Substr),
+            ("toLowerCase", ToLower), ("toUpperCase", ToUpper), ("toLocaleLowerCase", ToLower), ("toLocaleUpperCase", ToUpper), ("trim", Trim), ("trimStart", TrimStart), ("trimEnd", TrimEnd),
+            ("trimLeft", TrimStart), ("trimRight", TrimEnd), ("charAt", CharAt), ("startsWith", StartsWith), ("endsWith", EndsWith), ("includes", Includes), ("padStart", PadStart), ("padEnd", PadEnd),
+            ("repeat", Repeat), ("codePointAt", CodePointAt), ("at", At), ("localeCompare", LocaleCompare), ("concat", Concat), ("normalize", Normalize), ("toString", StrValue), ("valueOf", StrValue),
+            ("match", Match), ("matchAll", MatchAll), ("replace", Replace), ("replaceAll", ReplaceAll), ("split", Split), ("search", Search)]);
+        self.define_own(&pr.string, it, V::Nat(StrIter), true);
+        meths(self, &pr.number, &[("toString", NToString), ("toFixed", ToFixed), ("valueOf", ValueOf), ("toLocaleString", NToString)]);
+        meths(self, &pr.boolean, &[("toString", BoolToString), ("valueOf", ValueOf)]);
+        meths(self, &pr.bigint, &[("toString", BigToString), ("toLocaleString", BigToString), ("valueOf", ValueOf)]);
+        { let tt = self.ks("\u{1}Symbol.toStringTag"); let pb = pr.bigint.clone(); self.define_own(&pb, tt, V::S("BigInt".into()), true); }
+        meths(self, &pr.regexp, &[("test", ReTest), ("exec", ReExec), ("toString", ReToString)]);
+        meths(self, &pr.symbol, &[("toString", SymToString)]); getter(self, &pr.symbol, "description", SymDesc);
+        meths(self, &pr.map, &[("get", MGet), ("set", MSet), ("has", MHas), ("delete", MDelete), ("clear", MClear), ("forEach", MForEach), ("keys", MKeys), ("values", MValues), ("entries", MEntries)]);
+        getter(self, &pr.map, "size", MSize); self.define_own(&pr.map, it, V::Nat(MEntries), true);
+        meths(self, &pr.set, &[("add", SAdd), ("has", MHas), ("delete", MDelete), ("clear", MClear), ("forEach", MForEach), ("keys", MValues), ("values", MValues), ("entries", MEntries)]);
+        getter(self, &pr.set, "size", MSize); self.define_own(&pr.set, it, V::Nat(MValues), true);
+        meths(self, &pr.iter, &[("next", ItNext)]); self.define_own(&pr.iter, it, V::Nat(RetThis), true);
+        meths(self, &pr.genp, &[("next", GenNext(0)), ("return", GenNext(1)), ("throw", GenNext(2))]); self.define_own(&pr.genp, it, V::Nat(RetThis), true);
+        { let tt = self.ks("\u{1}Symbol.toStringTag"); let pg = pr.genp.clone(); self.define_own(&pg, tt, V::S("Generator".into()), true); }
+        meths(self, &pr.date, &[("getTime", DGetTime), ("valueOf", DGetTime), ("toISOString", DToISO), ("toJSON", DToISO)]);
+        { let dm: [(&str, u8); 42] = [("getFullYear", 0), ("getMonth", 1), ("getDate", 2), ("getDay", 3), ("getHours", 4), ("getMinutes", 5), ("getSeconds", 6), ("getMilliseconds", 7),
+            ("getUTCFullYear", 0), ("getUTCMonth", 1), ("getUTCDate", 2), ("getUTCDay", 3), ("getUTCHours", 4), ("getUTCMinutes", 5), ("getUTCSeconds", 6), ("getUTCMilliseconds", 7),
+            ("getTimezoneOffset", 8), ("getYear", 9), ("setTime", 10), ("setFullYear", 11), ("setMonth", 12), ("setDate", 13), ("setHours", 14), ("setMinutes", 15), ("setSeconds", 16), ("setMilliseconds", 17),
+            ("setUTCFullYear", 11), ("setUTCMonth", 12), ("setUTCDate", 13), ("setUTCHours", 14), ("setUTCMinutes", 15), ("setUTCSeconds", 16), ("setUTCMilliseconds", 17),
+            ("toString", 20), ("toDateString", 21), ("toTimeString", 22), ("toUTCString", 23), ("toGMTString", 23), ("toLocaleString", 24), ("toLocaleDateString", 25), ("toLocaleTimeString", 26),
+            ("setYear", 11)];
+          let list: Vec<(&str, Nat)> = dm.iter().map(|&(n, c)| (n, DateM(c))).collect(); meths(self, &pr.date, &list); }
+        let ename = ["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "URIError", "EvalError", "AggregateError"];
+        meths(self, &pr.errs[0], &[("toString", ErrToString)]);
+        let mut errs = Vec::new();
+        for (i, nm) in ename.iter().enumerate() {
+            let p = pr.errs[i].clone(); val(self, &p, "name", V::S((*nm).into())); val(self, &p, "message", V::S("".into()));
+            let c = ctor(self, ErrCtor(i as u8), &p); if i == 0 { meths(self, &c, &[("captureStackTrace", Noop)]); val(self, &c, "stackTraceLimit", V::F(10.0)); } errs.push((nm.to_string(), c));
+        }
+        let object = ctor(self, ObjectCtor, &pr.object);
+        meths(self, &object, &[("keys", OKeys), ("values", OValues), ("entries", OEntries), ("assign", OAssign), ("create", OCreate), ("defineProperty", ODefProp), ("defineProperties", ODefProps),
+            ("getOwnPropertyDescriptor", OGetDesc), ("getOwnPropertyDescriptors", OGetDescs), ("getOwnPropertyNames", OGetNames), ("getOwnPropertySymbols", OGetSyms), ("getPrototypeOf", OGetProto), ("setPrototypeOf", OSetProto),
+            ("freeze", OFreeze(3)), ("seal", OFreeze(2)), ("preventExtensions", OFreeze(1)), ("isFrozen", OIsFrozen(3)), ("isSealed", OIsFrozen(2)), ("isExtensible", OIsFrozen(1)), ("is", OIs), ("fromEntries", OFromEntries), ("groupBy", OGroupBy)]);
+        { let rf = new_o(&pr.object, Kind::Plain); let k = self.ks("Reflect"); let g = self.global.clone(); self.define_own(&g, k, rf.clone(), true);
+          meths(self, &rf, &[("apply", RApply), ("construct", RConstruct), ("get", RGet), ("set", RSet), ("has", RHas), ("deleteProperty", RDelete), ("ownKeys", ROwnKeys), ("defineProperty", RDefProp),
+            ("getOwnPropertyDescriptor", OGetDesc), ("getPrototypeOf", OGetProto), ("setPrototypeOf", OSetProto), ("isExtensible", OIsFrozen(1)), ("preventExtensions", OFreeze(1))]); }
+        let array = ctor(self, ArrayCtor, &pr.array); meths(self, &array, &[("isArray", IsArray), ("from", ArrFrom), ("of", ArrOf)]);
+        let string = ctor(self, StringCtor, &pr.string); meths(self, &string, &[("fromCharCode", FromCharCode), ("fromCodePoint", FromCodePoint), ("raw", StrRaw)]);
+        let number = ctor(self, NumberCtor, &pr.number);
+        meths(self, &number, &[("isFinite", NIsFinite), ("isNaN", NIsNaN), ("isInteger", NIsInt), ("isSafeInteger", NIsInt), ("parseInt", ParseInt), ("parseFloat", ParseFloat)]);
+        for (k, v) in [("MAX_SAFE_INTEGER", 9007199254740991.0), ("MIN_SAFE_INTEGER", -9007199254740991.0), ("EPSILON", f64::EPSILON), ("MAX_VALUE", f64::MAX), ("MIN_VALUE", 5e-324),
+            ("POSITIVE_INFINITY", f64::INFINITY), ("NEGATIVE_INFINITY", f64::NEG_INFINITY), ("NaN", f64::NAN)] { val(self, &number, k, V::F(v)); }
+        let boolean = ctor(self, BooleanCtor, &pr.boolean);
+        let bigint = ctor(self, BigCtor, &pr.bigint); meths(self, &bigint, &[("asIntN", BigAsN(true)), ("asUintN", BigAsN(false))]);
+        let function = ctor(self, FunctionCtor, &pr.function);
+        let regexp = ctor(self, RegExpCtor, &pr.regexp);
+        let symbol = ctor(self, SymbolCtor, &pr.symbol); meths(self, &symbol, &[("for", SymFor)]);
+        for s in ["iterator", "asyncIterator", "toStringTag", "hasInstance", "toPrimitive", "species", "dispose", "asyncDispose", "isConcatSpreadable", "unscopables", "match", "replace", "search", "split"] {
+            let k = self.ks(&format!("\u{1}Symbol.{}", s)); val(self, &symbol, s, V::Sym(k));
+        }
+        let map = ctor(self, MapCtor(false), &pr.map); let set = ctor(self, MapCtor(true), &pr.set);
+        let wmap = { let p = new_o(&pr.map, Kind::Plain); ctor(self, MapCtor(false), &p) };
+        let wset = { let p = new_o(&pr.set, Kind::Plain); ctor(self, MapCtor(true), &p) };
+        let date = ctor(self, DateCtor, &pr.date); meths(self, &date, &[("now", DateNow), ("UTC", DateM(30)), ("parse", DateM(31))]);
+        let math = new_o(&pr.object, Kind::Plain);
+        let m1 = ["floor", "ceil", "round", "trunc", "sqrt", "abs", "sin", "cos", "tan", "atan", "exp", "log", "sign", "log2", "log10", "cbrt", "asin", "acos", "fround", "clz32", "sinh", "cosh", "tanh", "log1p", "expm1"];
+        for (i, nm) in m1.iter().enumerate() { meths(self, &math, &[(*nm, M1(i as u8))]); }
+        meths(self, &math, &[("max", Max), ("min", Min), ("pow", Pow), ("random", Random), ("imul", Imul), ("atan2", Atan2), ("hypot", Hypot)]);
+        for (k, v) in [("PI", std::f64::consts::PI), ("E", std::f64::consts::E), ("LN2", std::f64::consts::LN_2), ("LN10", std::f64::consts::LN_10), ("LOG2E", std::f64::consts::LOG2_E),
+            ("LOG10E", std::f64::consts::LOG10_E), ("SQRT2", std::f64::consts::SQRT_2), ("SQRT1_2", std::f64::consts::FRAC_1_SQRT_2)] { val(self, &math, k, V::F(v)); }
+        let json = new_o(&pr.object, Kind::Plain); meths(self, &json, &[("parse", JParse), ("stringify", JStringify)]);
+        let promise = ctor(self, PromiseCtor, &pr.promise);
+        meths(self, &pr.promise, &[("then", PThen), ("catch", PCatch), ("finally", PFinally)]);
+        meths(self, &promise, &[("resolve", PResolveS), ("reject", PRejectS), ("all", PAll(0)), ("allSettled", PAll(1)), ("race", PAll(2)), ("any", PAll(3)), ("withResolvers", PWithResolvers)]);
+        let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&pr.promise, tt, V::S("Promise".into()), true);
+        let perf = new_o(&pr.object, Kind::Plain); meths(self, &perf, &[("now", PerfNow)]);
+        let console = new_o(&pr.object, Kind::Plain); meths(self, &console, &[("log", Log), ("info", Log), ("warn", LogErr), ("error", LogErr), ("debug", Log)]);
+        let mut g: Vec<(String, V)> = vec![
+            ("Object".into(), object), ("Array".into(), array), ("String".into(), string), ("Number".into(), number), ("Boolean".into(), boolean), ("BigInt".into(), bigint), ("Function".into(), function),
+            ("RegExp".into(), regexp), ("Symbol".into(), symbol), ("Map".into(), map), ("Set".into(), set), ("WeakMap".into(), wmap), ("WeakSet".into(), wset), ("Date".into(), date),
+            ("Math".into(), math), ("JSON".into(), json), ("console".into(), console), ("Promise".into(), promise), ("performance".into(), perf),
+            ("queueMicrotask".into(), V::Nat(QueueMicro)), ("setTimeout".into(), V::Nat(SetTimer(0))), ("setInterval".into(), V::Nat(SetTimer(1))),
+            ("requestAnimationFrame".into(), V::Nat(SetTimer(2))), ("requestIdleCallback".into(), V::Nat(SetTimer(3))),
+            ("clearTimeout".into(), V::Nat(ClearTimer)), ("clearInterval".into(), V::Nat(ClearTimer)), ("cancelAnimationFrame".into(), V::Nat(ClearTimer)), ("cancelIdleCallback".into(), V::Nat(ClearTimer)),
+            ("parseInt".into(), V::Nat(ParseInt)), ("parseFloat".into(), V::Nat(ParseFloat)), ("isNaN".into(), V::Nat(GIsNaN)), ("isFinite".into(), V::Nat(GIsFinite)),
+            ("NaN".into(), V::F(f64::NAN)), ("Infinity".into(), V::F(f64::INFINITY)),
+            ("encodeURIComponent".into(), V::Nat(EncURI(true))), ("encodeURI".into(), V::Nat(EncURI(false))), ("decodeURIComponent".into(), V::Nat(DecURI)), ("decodeURI".into(), V::Nat(DecURI)), ("escape".into(), V::Nat(Escape)), ("unescape".into(), V::Nat(Unescape)),
+        ];
+        g.extend(errs);
+        self.setup_typed(&mut g);
+        let kn = self.kk.name;
+        for (k, v) in &g { if let V::O(o) = v { let isf = matches!(o.borrow().kind, Kind::Fn(_)); if isf && !o.borrow().props.pos(kn).is_some() { self.define_own(v, kn, V::S(k.as_str().into()), true); } } }
+        let glob = self.global.clone();
+        for (k, v) in &g { val(self, &glob, k, v.clone()); }
+        for k in ["globalThis", "window", "self", "global"] { val(self, &glob, k, glob.clone()); g.push((k.into(), glob.clone())); }
+        g
+    }
+}
+pub(super) trait IntoV { fn into_v(self) -> V; }
+impl IntoV for Rc<str> { fn into_v(self) -> V { V::S(self) } }

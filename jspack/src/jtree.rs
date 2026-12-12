@@ -125,9 +125,8 @@ impl From<u32> for Value { fn from(n: u32) -> Value { Value::Number(n.into()) } 
 impl From<Vec<Value>> for Value { fn from(a: Vec<Value>) -> Value { Value::Array(a) } }
 
 // json! для внутренних узлов: строим обычным serde_json и переводим в компактный вид
-#[macro_export]
 macro_rules! json {
-    ($($t:tt)*) => { $crate::jtree::Value::from(serde_json::json!($($t)*)) };
+    ($($t:tt)*) => { $crate::jsvm::jtree::Value::from(serde_json::json!($($t)*)) };
 }
 
 impl serde::Serialize for Value {

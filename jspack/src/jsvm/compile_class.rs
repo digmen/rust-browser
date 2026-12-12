@@ -1,0 +1,85 @@
+// Перевод классов в обычные функции и прототипы.
+use super::*;
+
+impl Comp {
+    // класс переводится в обычные функции: конструктор, методы на prototype, поля через скрытую функцию " iN"
+    pub(super) fn class(&mut self, c: &Value) {
+        let pend = self.fn_name.take();
+        self.ncls += 1; let n = self.ncls;
+        let (cn, sn, inm) = (format!(" c{n}"), format!(" s{n}"), format!(" i{n}"));
+        let derived = !c["superClass"].is_null();
+        self.declare(&cn);
+        if derived { self.declare(&sn); self.expr(&c["superClass"]); self.store(&sn, false); }
+        let mut ctor = None; let mut fields = Vec::new(); let mut statics = Vec::new(); let mut meths = Vec::new();
+        for m in c["body"]["body"].as_array().unwrap() {
+            match ty(m) {
+                "MethodDefinition" if m["kind"] == "constructor" => ctor = Some(m["value"].clone()),
+                "MethodDefinition" => meths.push(m),
+                "PropertyDefinition" | "AccessorProperty" => if tru(&m["static"]) { statics.push(m) } else { fields.push(m) },
+                "StaticBlock" => statics.push(m),
+                _ => {}
+            }
+        }
+        let has_init = !fields.is_empty();
+        if has_init { self.declare(&inm); }
+        self.cls.push((if derived { Some(sn.clone()) } else { None }, if has_init { Some(inm.clone()) } else { None }, false));
+        let mut f = ctor.unwrap_or_else(|| if derived {
+            json!({"type":"FunctionExpression","params":[{"type":"RestElement","argument":{"type":"Identifier","name":" args"}}],
+                "body":{"type":"BlockStatement","body":[{"type":"ExpressionStatement","expression":{"type":"CallExpression","callee":{"type":"Super"},
+                "arguments":[{"type":"SpreadElement","argument":{"type":"Identifier","name":" args"}}]}}]}})
+        } else { json!({"type":"FunctionExpression","params":[],"body":{"type":"BlockStatement","body":[]}}) });
+        if !c["id"].is_null() { f["id"] = c["id"].clone(); } else if let Some(p) = pend { self.fn_name = Some(p); }
+        if !derived && has_init {
+            let call = json!({"type":"ExpressionStatement","expression":{"type":"CallExpression","callee":{"type":"MemberExpression","object":{"type":"Identifier","name":inm},
+                "property":{"type":"Identifier","name":"call"},"computed":false},"arguments":[{"type":"ThisExpression"}]}});
+            f["body"]["body"].as_array_mut().unwrap().insert(0, call);
+        }
+        let fid = self.func(&f, false); self.e(Op::Closure, fid); self.store(&cn, false);
+        if ty(c) == "ClassDeclaration" { if let Some(nm) = c["id"]["name"].as_str() { self.load(&cn); self.store(nm, false); } }
+        if derived { self.load(&cn); self.load(&sn); self.e(Op::ClsExt, 0); }
+        for m in meths {
+            let st = tru(&m["static"]); self.cls.last_mut().unwrap().2 = st;
+            self.load(&cn); if !st { let k = self.name("prototype"); self.e(Op::GetProp, k); }
+            let kind = match m["kind"].as_str() { Some("get") => 1, Some("set") => 2, _ => 0 };
+            let key = self.class_key(&m["key"], tru(&m["computed"]));
+            if let Some(k) = key { let kn = self.strs[k as usize].trim_start_matches('\u{1}').to_string(); self.fn_name = Some(match kind { 1 => format!("get {kn}"), 2 => format!("set {kn}"), _ => kn }); }
+            let fid = self.func(&m["value"], false); self.e(Op::Closure, fid);
+            match key { Some(k) => self.f().code.push(Ins { op: Op::InitMeth, a: k, b: kind }), None => self.f().code.push(Ins { op: Op::InitMethE, a: 0, b: kind }) }
+            self.e(Op::Pop, 0);
+        }
+        let def = |m: &Value| json!({"type":"ExpressionStatement","expression":{"type":" Def","obj":{"type":"ThisExpression"},"key":m["key"].clone(),"computed":m["computed"].clone(),
+            "value":if m["value"].is_null() { json!({"type":"Identifier","name":"undefined"}) } else { m["value"].clone() }}});
+        if has_init {
+            self.cls.last_mut().unwrap().2 = false;
+            let body: Vec<Value> = fields.iter().map(|m| def(m)).collect();
+            let fe = json!({"type":"FunctionExpression","params":[],"body":{"type":"BlockStatement","body":body}});
+            let fid = self.func(&fe, false); self.e(Op::Closure, fid); self.store(&inm, false);
+        }
+        self.cls.last_mut().unwrap().2 = true;
+        for m in statics {
+            let body = if ty(m) == "StaticBlock" { m["body"].clone() } else { json!([def(m)]) };
+            let call = json!({"type":"CallExpression","callee":{"type":"MemberExpression","object":{"type":"FunctionExpression","params":[],"body":{"type":"BlockStatement","body":body}},
+                "property":{"type":"Identifier","name":"call"},"computed":false},"arguments":[{"type":"Identifier","name":cn}]});
+            self.expr_drop(&call);
+        }
+        self.cls.pop();
+        self.load(&cn);
+    }
+    // ключ метода/поля: имя (Some) или вычисляемое значение на стеке (None)
+    pub(super) fn class_key(&mut self, k: &Value, computed: bool) -> Option<u32> {
+        if computed { self.expr(k); return None; }
+        let s = match ty(k) {
+            "Identifier" => k["name"].as_str().unwrap_or("?").to_string(),
+            "PrivateIdentifier" => format!("\u{1}#{}", k["name"].as_str().unwrap_or("?")),
+            "Literal" => match &k["value"] { Value::String(s) => s.clone(), Value::Number(n) => n.to_string(), _ => "?".into() },
+            _ => "?".into(),
+        };
+        Some(self.name(&s))
+    }
+    // объект, в котором ищется super.x: родитель (в static) или его prototype
+    pub(super) fn super_home(&mut self) -> bool {
+        let Some((Some(sn), _, st)) = self.cls.last().cloned() else { return false };
+        self.load(&sn); if !st { let k = self.name("prototype"); self.e(Op::GetProp, k); }
+        true
+    }
+}
