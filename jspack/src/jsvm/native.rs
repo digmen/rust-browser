@@ -216,12 +216,19 @@ impl VM {
             }
             FToString => V::S("function () { [native code] }".into()),
             RetGlobal => self.global.clone(), Noop => V::U, RetThis => this,
-            NToString | ToFixed => {
+            NToString | ToFixed | NToPrec | NToExp => {
                 let x = match &this { V::F(f) => *f, V::O(o) => match &o.borrow().kind { Kind::Prim(V::F(f)) => *f, _ => f64::NAN }, _ => return self.throw_err(1, "Number.prototype.toString requires that 'this' be a Number") };
                 if n == NToString {
                     let r = match a(0) { V::U => 10, v => to_n(&v) as u32 };
                     if !(2..=36).contains(&r) { return self.throw_err(2, "toString() radix must be between 2 and 36"); }
                     V::S(radix_str(x, r).into())
+                } else if n == NToPrec || n == NToExp {
+                    if matches!(a(0), V::U) && n == NToPrec { return V::S(num_str(x).into()); }
+                    let d = to_n(&a(0)); let d = if d.is_nan() { 0.0 } else { d.trunc() };
+                    if !x.is_finite() { return V::S(num_str(x).into()); }
+                    if n == NToPrec { if !(1.0..=100.0).contains(&d) { return self.throw_err(2, "toPrecision() argument must be between 1 and 100"); } }
+                    else if !(0.0..=100.0).contains(&d) { return self.throw_err(2, "toExponential() argument must be between 0 and 100"); }
+                    V::S(to_prec_exp(x, if matches!(a(0), V::U) { None } else { Some(d as usize) }, n == NToPrec).into())
                 } else {
                     let d = to_n(&a(0)); let d = if d.is_nan() { 0.0 } else { d.trunc() };
                     if !(0.0..=100.0).contains(&d) { return self.throw_err(2, "toFixed() digits argument must be between 0 and 100"); }
@@ -230,6 +237,7 @@ impl VM {
             }
             BoolToString => V::S(match &this { V::B(b) => if *b { "true" } else { "false" }, V::O(o) => match &o.borrow().kind { Kind::Prim(V::B(true)) => "true", _ => "false" }, _ => "false" }.into()),
             NIsFinite => V::B(matches!(a(0), V::F(f) if f.is_finite())), NIsNaN => V::B(matches!(a(0), V::F(f) if f.is_nan())),
+            NIsSafe => V::B(matches!(a(0), V::F(f) if f.is_finite() && f == f.trunc() && f.abs() <= 9007199254740991.0)),
             NIsInt => V::B(matches!(a(0), V::F(f) if f.is_finite() && f == f.trunc())),
             GIsNaN => V::B(self.num(&a(0)).is_nan()), GIsFinite => V::B(self.num(&a(0)).is_finite()),
             ParseInt => {

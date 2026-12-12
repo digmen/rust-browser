@@ -77,8 +77,23 @@ pub(super) fn radix_str(f: f64, r: u32) -> String {
     if fp > 0.0 { out.push('.'); let mut n = 0; while fp > 0.0 && n < 52 { fp *= r as f64; let d = fp.trunc(); out.push(dig(d as u32)); fp -= d; n += 1; } }
     if neg { format!("-{}", out) } else { out }
 }
+// toPrecision (prec = true, p знаков всего) и toExponential (p знаков после точки; None — сколько нужно)
+pub(super) fn to_prec_exp(x: f64, p: Option<usize>, prec: bool) -> String {
+    if x < 0.0 { return format!("-{}", to_prec_exp(-x, p, prec)); }
+    let frac = if prec { p.unwrap().saturating_sub(1) } else { p.unwrap_or(usize::MAX) };
+    let r = if frac == usize::MAX { format!("{:e}", x) } else { format!("{:.*e}", frac, x) };
+    let (m, e) = r.split_once('e').unwrap(); let e: i32 = e.parse().unwrap_or(0);
+    let digits: String = m.chars().filter(|c| *c != '.').collect();
+    let sci = |digits: &str, e: i32| { let mut s = digits[..1].to_string(); if digits.len() > 1 { s.push('.'); s.push_str(&digits[1..]); } format!("{}e{}{}", s, if e < 0 { '-' } else { '+' }, e.abs()) };
+    if !prec { return sci(&digits, e); }
+    let p = p.unwrap() as i32;
+    if e < -6 || e >= p { return sci(&digits, e); }
+    if e >= 0 { let k = (e + 1) as usize; if k >= digits.len() { digits } else { format!("{}.{}", &digits[..k], &digits[k..]) } }
+    else { format!("0.{}{}", "0".repeat((-e - 1) as usize), digits) }
+}
 pub(super) fn to_fixed(x: f64, d: usize) -> String {
     if !x.is_finite() || x.abs() >= 1e21 { return num_str(x); }
+    if x == 0.0 { return format!("{:.*}", d, 0.0f64); }
     if x < 0.0 { return format!("-{}", to_fixed(-x, d)); }
     let y = x * 10f64.powi(d as i32);
     if y.fract() == 0.5 && y < 4.0e15 { let n = (y.trunc() + 1.0) as u64; let s = format!("{:0w$}", n, w = d + 1); return if d == 0 { s } else { format!("{}.{}", &s[..s.len() - d], &s[s.len() - d..]) }; }

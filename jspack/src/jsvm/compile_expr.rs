@@ -178,6 +178,18 @@ impl Comp {
                 let mut c = &e["callee"];
                 // (o.m)() вызывает метод с this = o
                 while ty(c) == "ParenthesizedExpression" && matches!(ty(&c["expression"]), "MemberExpression" | "ParenthesizedExpression") { c = &c["expression"]; }
+                // (a?.b)(x): если a == null, вызывается undefined; иначе метод с this = a
+                if ty(e) == "CallExpression" && ty(&e["callee"]) == "ParenthesizedExpression" && ty(&e["callee"]["expression"]) == "ChainExpression"
+                    && ty(&e["callee"]["expression"]["expression"]) == "MemberExpression" && tru(&e["callee"]["expression"]["expression"]["optional"]) && ty(&e["callee"]["expression"]["expression"]["object"]) != "Super" {
+                    let m = &e["callee"]["expression"]["expression"]; let t = self.temp(); self.declare(&t);
+                    let id = json!({"type":"Identifier","name":t});
+                    let mem = json!({"type":"MemberExpression","object":id,"property":m["property"].clone(),"computed":m["computed"].clone(),"optional":false});
+                    let w = json!({"type":"ConditionalExpression",
+                        "test":{"type":"BinaryExpression","operator":"==","left":{"type":"AssignmentExpression","operator":"=","left":id,"right":m["object"].clone()},"right":{"type":"Literal","value":null,"raw":"null"}},
+                        "consequent":{"type":"CallExpression","callee":{"type":"Identifier","name":"undefined"},"arguments":e["arguments"].clone(),"optional":false},
+                        "alternate":{"type":"CallExpression","callee":mem,"arguments":e["arguments"].clone(),"optional":false}});
+                    self.expr(&w); return;
+                }
                 if ty(c) == "Super" {
                     let Some((Some(sn), init, _)) = self.cls.last().cloned() else { for a in args { self.expr(a) } self.unsup("super-call"); return; };
                     self.e(Op::This, 0); self.load(&sn);
