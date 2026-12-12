@@ -2,6 +2,117 @@
 
 use super::*;
 
+struct It {
+    k: usize,
+    m: [f32; 4],
+    ma: [bool; 4],
+    basis: f32,
+    min: f32,
+    max: f32,
+    main: f32,
+    cross: f32,
+    frozen: bool,
+    text: bool,
+}
+
+/// Разбивает элементы на строки: без переноса строка одна, с переносом — по доступной ширине.
+fn flex_lines(its: &[It], avail: Option<f32>, gm: f32, row: bool) -> Vec<(usize, usize)> {
+    let mm = |it: &It| if row { it.m[1] + it.m[3] } else { it.m[0] + it.m[2] };
+    let mut lines: Vec<(usize, usize)> = vec![];
+    if let Some(a) = avail {
+        let (mut st0, mut acc) = (0, 0.0);
+        for i in 0..its.len() {
+            let w = its[i].main + mm(&its[i]);
+            if i > st0 && acc + gm + w > a + 0.01 {
+                lines.push((st0, i));
+                st0 = i;
+                acc = w;
+            } else {
+                acc += if i > st0 { gm + w } else { w };
+            }
+        }
+        if st0 < its.len() || its.is_empty() {
+            lines.push((st0, its.len()));
+        }
+    } else {
+        lines.push((0, its.len()));
+    }
+    lines
+}
+
+/// Распределяет свободное место строки между элементами: растягивает или сжимает их с учётом границ min/max.
+fn resolve_flexible(its: &mut [It], lines: &[(usize, usize)], a: f32, gm: f32, row: bool, st: &[Style]) {
+    let mm = |it: &It| if row { it.m[1] + it.m[3] } else { it.m[0] + it.m[2] };
+    for &(l0, l1) in lines {
+        let line = &mut its[l0..l1];
+        let gaps = gm * (line.len().max(1) - 1) as f32;
+        let hyp: f32 = line.iter().map(|it| it.main + mm(it)).sum::<f32>() + gaps;
+        let grow = hyp < a;
+        for it in line.iter_mut() {
+            let f = if grow { st[it.k].grow } else { st[it.k].shrink };
+            let f = if it.text {
+                if grow {
+                    0.0
+                } else {
+                    1.0
+                }
+            } else {
+                f
+            };
+            it.frozen = f == 0.0 || (grow && it.basis > it.main) || (!grow && it.basis < it.main);
+            if !it.frozen {
+                it.main = it.basis;
+            }
+        }
+        for _ in 0..12 {
+            if line.iter().all(|it| it.frozen) {
+                break;
+            }
+            let used: f32 =
+                line.iter().map(|it| (if it.frozen { it.main } else { it.basis }) + mm(it)).sum::<f32>() + gaps;
+            let mut free = a - used;
+            let fac = |it: &It| {
+                if it.text {
+                    if grow {
+                        0.0
+                    } else {
+                        it.basis
+                    }
+                } else if grow {
+                    st[it.k].grow
+                } else {
+                    st[it.k].shrink * it.basis
+                }
+            };
+            let total: f32 = line.iter().filter(|it| !it.frozen).map(|it| fac(it)).sum();
+            if grow {
+                let gsum: f32 = line.iter().filter(|it| !it.frozen).map(|it| fac(it)).sum();
+                if gsum < 1.0 {
+                    free *= gsum.max(0.0);
+                }
+            }
+            let mut viol = 0.0;
+            let mut tgt: Vec<(usize, f32, f32)> = vec![];
+            for (i, it) in line.iter().enumerate() {
+                if it.frozen {
+                    continue;
+                }
+                let t = if total > 0.0 { it.basis + free * fac(it) / total } else { it.basis };
+                let c = t.max(it.min).min(it.max);
+                viol += c - t;
+                tgt.push((i, t, c));
+            }
+            for &(i, t, c) in &tgt {
+                let it = &mut line[i];
+                it.main = c;
+                if viol.abs() < 0.01 || (viol > 0.0 && c > t) || (viol < 0.0 && c < t) {
+                    it.frozen = true;
+                }
+            }
+        }
+    }
+}
+
 impl<'a> L<'a> {
     pub(super) fn flex(&mut self, n: usize, cx: f32, cy: f32, cw: f32, ch: Option<f32>) -> f32 {
         let st = self.st;
@@ -22,18 +133,6 @@ impl<'a> L<'a> {
         let gm = if row { s.gap_col.or0(cw) } else { s.gap_row.resolve(ch).unwrap_or(0.0) };
         let gc = if row { s.gap_row.resolve(ch).unwrap_or(0.0) } else { s.gap_col.or0(cw) };
         let avail = if row { Some(cw) } else { ch };
-        struct It {
-            k: usize,
-            m: [f32; 4],
-            ma: [bool; 4],
-            basis: f32,
-            min: f32,
-            max: f32,
-            main: f32,
-            cross: f32,
-            frozen: bool,
-            text: bool,
-        }
         let mut its: Vec<It> = vec![];
         for &k in &items {
             let text = self.is_text(k);
@@ -144,96 +243,10 @@ impl<'a> L<'a> {
         }
         let mm = |it: &It| if row { it.m[1] + it.m[3] } else { it.m[0] + it.m[2] };
         // строки
-        let mut lines: Vec<(usize, usize)> = vec![];
-        if s.wrap && avail.is_some() {
-            let a = avail.unwrap();
-            let (mut st0, mut acc) = (0, 0.0);
-            for i in 0..its.len() {
-                let w = its[i].main + mm(&its[i]);
-                if i > st0 && acc + gm + w > a + 0.01 {
-                    lines.push((st0, i));
-                    st0 = i;
-                    acc = w;
-                } else {
-                    acc += if i > st0 { gm + w } else { w };
-                }
-            }
-            if st0 < its.len() || its.is_empty() {
-                lines.push((st0, its.len()));
-            }
-        } else {
-            lines.push((0, its.len()));
-        }
+        let lines = flex_lines(&its, if s.wrap { avail } else { None }, gm, row);
         // гибкие размеры
         if let Some(a) = avail {
-            for &(l0, l1) in &lines {
-                let line = &mut its[l0..l1];
-                let gaps = gm * (line.len().max(1) - 1) as f32;
-                let hyp: f32 = line.iter().map(|it| it.main + mm(it)).sum::<f32>() + gaps;
-                let grow = hyp < a;
-                for it in line.iter_mut() {
-                    let f = if grow { st[it.k].grow } else { st[it.k].shrink };
-                    let f = if it.text {
-                        if grow {
-                            0.0
-                        } else {
-                            1.0
-                        }
-                    } else {
-                        f
-                    };
-                    it.frozen = f == 0.0 || (grow && it.basis > it.main) || (!grow && it.basis < it.main);
-                    if !it.frozen {
-                        it.main = it.basis;
-                    }
-                }
-                for _ in 0..12 {
-                    if line.iter().all(|it| it.frozen) {
-                        break;
-                    }
-                    let used: f32 =
-                        line.iter().map(|it| (if it.frozen { it.main } else { it.basis }) + mm(it)).sum::<f32>() + gaps;
-                    let mut free = a - used;
-                    let fac = |it: &It| {
-                        if it.text {
-                            if grow {
-                                0.0
-                            } else {
-                                it.basis
-                            }
-                        } else if grow {
-                            st[it.k].grow
-                        } else {
-                            st[it.k].shrink * it.basis
-                        }
-                    };
-                    let total: f32 = line.iter().filter(|it| !it.frozen).map(|it| fac(it)).sum();
-                    if grow {
-                        let gsum: f32 = line.iter().filter(|it| !it.frozen).map(|it| fac(it)).sum();
-                        if gsum < 1.0 {
-                            free *= gsum.max(0.0);
-                        }
-                    }
-                    let mut viol = 0.0;
-                    let mut tgt: Vec<(usize, f32, f32)> = vec![];
-                    for (i, it) in line.iter().enumerate() {
-                        if it.frozen {
-                            continue;
-                        }
-                        let t = if total > 0.0 { it.basis + free * fac(it) / total } else { it.basis };
-                        let c = t.max(it.min).min(it.max);
-                        viol += c - t;
-                        tgt.push((i, t, c));
-                    }
-                    for &(i, t, c) in &tgt {
-                        let it = &mut line[i];
-                        it.main = c;
-                        if viol.abs() < 0.01 || (viol > 0.0 && c > t) || (viol < 0.0 && c < t) {
-                            it.frozen = true;
-                        }
-                    }
-                }
-            }
+            resolve_flexible(&mut its, &lines, a, gm, row, st);
         }
         // поперечные размеры
         let mut line_cross: Vec<f32> = vec![];
