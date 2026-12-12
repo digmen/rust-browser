@@ -29,10 +29,7 @@ impl ImageLoader {
                 on_loaded(url, img);
             });
         }
-        ImageLoader {
-            queue: tx,
-            asked: HashSet::new(),
-        }
+        ImageLoader { queue: tx, asked: HashSet::new() }
     }
 
     /// Ставит в очередь картинки сцены, которых ещё не просили: сначала те, что ближе к верху страницы.

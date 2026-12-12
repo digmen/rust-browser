@@ -1,6 +1,12 @@
 #!/bin/zsh
-# Бета: двойной щелчок — собрать (если нужно) и открыть YouTube в своём браузере.
+# Двойной щелчок: собрать (если нужно) и открыть YouTube в своём браузере.
 # Другой сайт: перетащить этот файл в Терминал и дописать адрес.
-cd "$(dirname "$0")"
-. ~/.cargo/env
-(cd jspack && cargo build --release -q --bin jsvm) && (cd layout && cargo build --release -q --bin browser) && ./layout/target/release/browser "${1:-https://www.youtube.com/}"
+cd "$(dirname "$0")" || exit 1
+./run.sh "$@"
+code=$?
+if [ $code -ne 0 ]; then
+  echo
+  echo "Браузер завершился с ошибкой (код $code). Нажмите Enter, чтобы закрыть окно."
+  read
+fi
+exit $code

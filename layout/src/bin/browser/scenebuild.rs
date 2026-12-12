@@ -5,8 +5,8 @@
 //! показывать прежнюю сцену, пока не придёт новая.
 use layout::layout::Fonts;
 use layout::paint::{build_cached, Scene};
-use layout::StyleCache;
 use layout::Page;
+use layout::StyleCache;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 use std::time::Instant;
@@ -46,12 +46,7 @@ impl SceneBuilder {
                 }
                 let t = Instant::now();
                 let scene = build_cached(&job.page, &metrics, job.vw, job.vh, job.sc, &mut cache);
-                on_built(Built {
-                    seq: job.seq,
-                    page: job.page,
-                    scene,
-                    ms: t.elapsed().as_secs_f64() * 1000.0,
-                });
+                on_built(Built { seq: job.seq, page: job.page, scene, ms: t.elapsed().as_secs_f64() * 1000.0 });
             }
         });
         SceneBuilder { tx }

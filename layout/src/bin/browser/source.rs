@@ -34,8 +34,7 @@ impl Command {
     pub fn replaces(&self, older: &Command) -> bool {
         matches!(
             (self, older),
-            (Command::Scroll(_), Command::Scroll(_))
-                | (Command::Hover { .. }, Command::Hover { .. })
+            (Command::Scroll(_), Command::Scroll(_)) | (Command::Hover { .. }, Command::Hover { .. })
         )
     }
 }
@@ -78,7 +77,5 @@ pub fn open(
     viewport: (f64, f64),
     sink: impl Fn(Event) + Send + 'static,
 ) -> Result<Box<dyn PageSource>, String> {
-    Ok(Box::new(crate::engine::PipeSource::start(
-        url, viewport, sink,
-    )?))
+    Ok(Box::new(crate::engine::PipeSource::start(url, viewport, sink)?))
 }

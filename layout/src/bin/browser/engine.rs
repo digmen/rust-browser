@@ -82,28 +82,21 @@ fn find_jsvm() -> PathBuf {
 }
 
 impl PipeSource {
-    pub fn start(
-        url: &str,
-        viewport: (f64, f64),
-        sink: impl Fn(Event) + Send + 'static,
-    ) -> Result<PipeSource, String> {
+    pub fn start(url: &str, viewport: (f64, f64), sink: impl Fn(Event) + Send + 'static) -> Result<PipeSource, String> {
         let jsvm = find_jsvm();
         let mut cmd = Process::new(&jsvm);
-        cmd.args([
-            "--open",
-            url,
-            "--viewport",
-            &format!("{}x{}", viewport.0, viewport.1),
-            "--serve",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped());
+        cmd.args(["--open", url, "--viewport", &format!("{}x{}", viewport.0, viewport.1), "--serve"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
         match std::fs::File::create(log_path()) {
             Ok(f) => cmd.stderr(f),
             Err(_) => cmd.stderr(Stdio::null()),
         };
         let mut child = cmd.spawn().map_err(|e| {
-            format!("не удалось запустить движок {} ({e}). Соберите jspack: cargo build --release --bin jsvm", jsvm.display())
+            format!(
+                "не удалось запустить движок {} ({e}). Соберите jspack: cargo build --release --bin jsvm",
+                jsvm.display()
+            )
         })?;
         let stdin = child.stdin.take().ok_or("у движка нет входа")?;
         let out = child.stdout.take().ok_or("у движка нет выхода")?;
@@ -154,11 +147,7 @@ impl PageSource for PipeSource {
         }
         if self.hover == HoverSupport::Unknown {
             self.hover = HoverSupport::Probing(Instant::now());
-            self.write(&Command::Hover {
-                jid: 0,
-                x: 0.0,
-                y: 0.0,
-            });
+            self.write(&Command::Hover { jid: 0, x: 0.0, y: 0.0 });
             return;
         }
         if !self.queue.is_empty() {
