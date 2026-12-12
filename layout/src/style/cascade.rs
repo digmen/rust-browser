@@ -151,7 +151,7 @@ pub fn compute_all(dom: &[Node], sheet: &Sheet, env: &Env) -> Vec<Style> {
                 _ => {}
             }
         }
-        let st = compute(&map, parent, custom, env, nd, dom, e);
+        let st = compute(&map, parent, custom, env, nd);
         out.push(st);
     }
     out

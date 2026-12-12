@@ -69,8 +69,6 @@ pub(super) fn compute(
     custom: Rc<HashMap<String, String>>,
     env: &Env,
     nd: &Node,
-    _dom: &[Node],
-    _e: usize,
 ) -> Style {
     let mut s = Style::initial();
     s.custom = custom;
@@ -83,8 +81,6 @@ pub(super) fn compute(
     s.pre = parent.pre;
     s.visible = parent.visible;
     s.text_align = parent.text_align;
-    let rem = 10.0f32.max(0.0);
-    let _ = rem;
     let pc = Ctx { fs: parent.font_size, rem: ROOT_FS.with(|r| *r.borrow()), vw: env.vw, vh: env.vh };
     if let Some(v) = kw(map, "font-size") {
         let f = match v.as_str() {
