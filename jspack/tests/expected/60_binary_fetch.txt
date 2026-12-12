@@ -1,0 +1,44 @@
+200 true application/octet-stream
+7 [0, 1, 2, 3, 4, 255, 254] true
+text/plain;charset=utf-8 héllo €
+[97, 255, 98] text/plain;charset=US-ASCII
+null false
+true 256 true
+256 true
+344 true
+6 text/plain [object Blob]
+[195, 169, 255] 2 0 x/y
+héllo true 0
+a.txt 3 text/plain 5 true
+text/plain;charset=UTF-8
+application/x-www-form-urlencoded;charset=UTF-8
+image/png
+foo/bar
+null null
+application/json {"a":[1,2]}
+text/plain;charset=UTF-8 8
+abc true
+TypeError
+3 {"k":[1,2,3]}
+TypeError
+RangeError
+TypeError
+0 error false
+301 http://x.test/y
+utf-8 [104, 195, 169, 108, 108, 111, 32, 226, 130, 172] 0
+2 4 [97, 226, 130, 172, 0]
+[239, 191, 189] [240, 159, 152, 128]
+utf-8 false false 2
+3
+�h windows-1252 é€
+hi hi
+TypeError
+RangeError
+0 € 0
+€ hi
+true
+1 z.bin application/x-bin [0, 255, 10] true
+null [1, 2, 3]
+TypeError
+abc abc
+конец
