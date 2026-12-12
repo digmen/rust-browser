@@ -34,8 +34,13 @@ impl VM {
             self.async_step(&gv, GIn::Next(V::U));
             return p;
         }
-        if kind == 3 { let ap = self.agen_proto(); return new_o(&ap, Kind::Gen(g)); }
-        new_o(&self.pr.genp, Kind::Gen(g))
+        let early = g.borrow().start.as_ref().map_or(false, |s| self.fns[s.0.fid as usize].early);
+        let gv = if kind == 3 { let ap = self.agen_proto(); new_o(&ap, Kind::Gen(g)) } else { new_o(&self.pr.genp, Kind::Gen(g)) };
+        if early {
+            // параметры с образцами/умолчаниями привязываются при вызове, до первого next
+            if let Err(e) = self.gen_resume(&gv, GIn::Next(V::U)) { self.exc = Some(e); return V::U; }
+        }
+        gv
     }
 
     pub(super) fn gen_resume(&mut self, gv: &V, inp: GIn) -> Result<GStep, V> {

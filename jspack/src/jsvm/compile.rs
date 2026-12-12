@@ -30,6 +30,7 @@ pub(super) struct FnOut {
     pub(super) rest: bool,
     pub(super) name: u32,
     pub(super) kind: u8,
+    pub(super) early: bool,
 }
 // тело функции обращается к arguments (вложенные обычные функции не считаются, стрелочные — считаются)
 // есть ли в теле стрелочная функция, обращающаяся к this (this у стрелки берётся из внешней функции)
@@ -187,6 +188,7 @@ impl Comp {
         match ty(p) {
             "Identifier" => self.store(p["name"].as_str().unwrap(), false),
             "ObjectPattern" => {
+                if p["properties"].as_array().unwrap().is_empty() { self.e(Op::Dup, 0); self.e(Op::MkArr, 0); self.e(Op::ObjRest, 0); self.e(Op::Pop, 0); }
                 for x in p["properties"].as_array().unwrap() {
                     if ty(x) == "RestElement" {
                         self.e(Op::Dup, 0);
@@ -243,7 +245,7 @@ impl Comp {
         let st = (node["start"].as_i64().unwrap() + self.cur_shift) as u32; let en = (node["end"].as_i64().unwrap() + self.cur_shift) as u32;
         // верхний уровень скрипта: у каждой отложенной функции свой срез текста, целый исходник после перевода освобождается
         let (src, st, en): (Rc<str>, u32, u32) = if self.slice { let t: Rc<str> = Rc::from(&src[st as usize..en as usize]); (t, 0, en - st) } else { (src, st, en) };
-        self.fns.push(FnOut { arrow, nslots: 0, nparams: if rest { np - 1 } else { np }, code: vec![Ins { op: Op::RetU, a: 0, b: 0 }], labels: Vec::new(), args_slot: u32::MAX, sloppy: !strict && !arrow, strict, flen: fn_len(node), rest, name: fname, kind: (gen_ as u8) | ((async_ as u8) << 1) });
+        self.fns.push(FnOut { arrow, nslots: 0, nparams: if rest { np - 1 } else { np }, code: vec![Ins { op: Op::RetU, a: 0, b: 0 }], labels: Vec::new(), args_slot: u32::MAX, sloppy: !strict && !arrow, strict, flen: fn_len(node), rest, name: fname, kind: (gen_ as u8) | ((async_ as u8) << 1), early: false });
         let fid = (self.fn_base + self.fns.len() - 1) as u32;
         let scope = if self.ovl > 0 { self.snap_scope() } else { self.fs.last().unwrap().sc.clone() };
         self.lazies.push((fid, LazyInfo { src, start: st, end: en, async_, gen_, arrow, scope, strict }));
@@ -288,6 +290,7 @@ impl Comp {
             else { self.load(&format!(" p{}", i)); self.bind(p); }
             if !self.tdz.is_empty() { let mut ns = Vec::new(); pat_names(p, &mut ns); self.tdz_done(&ns); }
         }
+        if tru(&node["generator"]) && !program && node["params"].as_array().unwrap().iter().any(|p| ty(p) != "Identifier") { self.e(Op::GenStart, 0); }
         let mut fd = Vec::new();
         if !exprbody { self.hoist(body, &mut fd); }
         if let Some(n) = node.get(" selfn").and_then(|n| n.as_str()) { let id = self.name(n); self.f().sc.consts.borrow_mut().insert(id | SELF_BIT); }
@@ -305,7 +308,8 @@ impl Comp {
         self.tdz.retain(|k| k.0 < lvl); self.tdz_hits.retain(|k| k.0 < lvl);
         let f = self.fs.pop().unwrap();
         if program { self.last_top = f.sc.names.borrow().iter().map(|(&k, &v)| (k, v)).collect(); }
-        self.fns.push(FnOut { arrow: f.arrow, nslots: f.nslots, nparams: f.nparams, code: f.code, labels: f.labels.into_iter().map(|l| l.unwrap()).collect(), args_slot: f.args_slot, sloppy: !f.strict && !f.arrow, strict: f.strict, flen: if program { 0 } else { fn_len(node) }, rest: f.rest, name: fname, kind: f.kind });
+        let early_g = f.code.iter().any(|x| x.op == Op::GenStart);
+        self.fns.push(FnOut { arrow: f.arrow, nslots: f.nslots, nparams: f.nparams, code: f.code, labels: f.labels.into_iter().map(|l| l.unwrap()).collect(), args_slot: f.args_slot, sloppy: !f.strict && !f.arrow, strict: f.strict, flen: if program { 0 } else { fn_len(node) }, rest: f.rest, name: fname, kind: f.kind, early: early_g });
         (self.fn_base + self.fns.len() - 1) as u32
     }
 }

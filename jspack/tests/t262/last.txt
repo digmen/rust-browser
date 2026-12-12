@@ -1,97 +1,61 @@
-built-ins/Array               2265 / 3073    73.7%
-built-ins/Object              2813 / 3407    82.6%
-ИТОГО 5078 / 6480  78.4%
+language/statements/class/dstr  1676 / 1920    87.3%
+ИТОГО 1676 / 1920  87.3%
 
 По подкаталогам (больше всего падающих):
-  built-ins/Array/prototype                     упало  736 из 2804
-  built-ins/Object/defineProperty               упало  159 из 1131
-  built-ins/Object/prototype                    упало  128 из 248 
-  built-ins/Object/defineProperties             упало  100 из 632 
-  built-ins/Object/getOwnPropertyDescriptor     упало   44 из 310 
-  built-ins/Object/assign                       упало   22 из 38  
-  built-ins/Array/fromAsync                     упало   21 из 95  
-  built-ins/Array/from                          упало   17 из 46  
-  built-ins/Object/create                       упало   14 из 320 
-  built-ins/Object/getOwnPropertyNames          упало   13 из 45  
-  built-ins/Object/fromEntries                  упало   12 из 25  
-  built-ins/Array/of                            упало   11 из 15  
-  built-ins/Array/length                        упало   10 из 33  
-  built-ins/Object/freeze                       упало   10 из 53  
-  built-ins/Object/getOwnPropertyDescriptors    упало   10 из 18  
-  built-ins/Object/getOwnPropertySymbols        упало    9 из 12  
-  built-ins/Object/getPrototypeOf               упало    9 из 39  
-  built-ins/Object/keys                         упало    9 из 59  
-  built-ins/Object/entries                      упало    8 из 21  
-  built-ins/Object/seal                         упало    7 из 91  
-  built-ins/Object/values                       упало    7 из 20  
-  built-ins/Object/hasOwn                       упало    6 из 62  
-  built-ins/Object/preventExtensions            упало    6 из 40  
-  built-ins/Array/isArray                       упало    5 из 29  
-  built-ins/Array/Symbol.species                упало    4 из 4   
-  built-ins/Object/setPrototypeOf               упало    4 из 12  
-  built-ins/Object/is                           упало    3 из 21  
-  built-ins/Object/isFrozen                     упало    3 из 59  
-  built-ins/Object/isSealed                     упало    3 из 33  
-  built-ins/Object/groupBy                      упало    2 из 14  
-  built-ins/Object/isExtensible                 упало    2 из 38  
-  built-ins/Array/S15.4.5.1_A1.2_T2.js          упало    1 из 1   
-  built-ins/Array/S15.4.5.2_A1_T1.js            упало    1 из 1   
-  built-ins/Array/S15.4.5.2_A3_T3.js            упало    1 из 1   
-  built-ins/Array/S15.4_A1.1_T10.js             упало    1 из 1   
-  built-ins/Object/S9.9_A3.js                   упало    1 из 1   
-  built-ins/Object/S9.9_A4.js                   упало    1 из 1   
-  built-ins/Object/property-order.js            упало    1 из 1   
-  built-ins/Object/subclass-object-arg.js       упало    1 из 1   
-  built-ins/Array/15.4.5-1.js                   упало    0 из 1   
-  built-ins/Array/15.4.5.1-5-1.js               упало    0 из 1   
-  built-ins/Array/15.4.5.1-5-2.js               упало    0 из 1   
-  built-ins/Array/S15.4.1_A1.1_T1.js            упало    0 из 1   
-  built-ins/Array/S15.4.1_A1.1_T2.js            упало    0 из 1   
-  built-ins/Array/S15.4.1_A1.1_T3.js            упало    0 из 1   
-  built-ins/Array/S15.4.1_A1.2_T1.js            упало    0 из 1   
-  built-ins/Array/S15.4.1_A1.3_T1.js            упало    0 из 1   
-  built-ins/Array/S15.4.1_A2.1_T1.js            упало    0 из 1   
-  built-ins/Array/S15.4.1_A2.2_T1.js            упало    0 из 1   
-  built-ins/Array/S15.4.1_A3.1_T1.js            упало    0 из 1   
+  language/statements/class/dstr/async-gen-meth-ary-init-iter-get-err-array-prototype.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-ary-init-iter-get-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-ary-ptrn-elem-ary-val-null.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-ary-ptrn-elem-id-init-throws.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-ary-ptrn-elem-id-init-unresolvable.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-ary-ptrn-elem-id-iter-step-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-ary-ptrn-elem-id-iter-val-array-prototype.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-ary-ptrn-elem-id-iter-val-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-ary-ptrn-elem-obj-val-null.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-ary-ptrn-elem-obj-val-undef.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-ary-ptrn-elision-step-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-ary-ptrn-rest-id-elision-next-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-ary-ptrn-rest-id-iter-step-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-ary-ptrn-rest-id-iter-val-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-ary-init-iter-get-err-array-prototype.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-ary-init-iter-get-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elem-ary-val-null.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elem-id-init-throws.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elem-id-init-unresolvable.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elem-id-iter-step-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elem-id-iter-val-array-prototype.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elem-id-iter-val-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elem-obj-val-null.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elem-obj-val-undef.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elision-step-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-rest-id-elision-next-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-rest-id-iter-step-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-rest-id-iter-val-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-obj-init-null.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-obj-init-undefined.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-id-get-value-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-id-init-throws.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-id-init-unresolvable.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-list-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-prop-ary-value-null.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-prop-eval-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-prop-id-get-value-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-prop-id-init-throws.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-prop-id-init-unresolvable.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-prop-obj-value-null.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-prop-obj-value-undef.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-obj-init-null.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-obj-init-undefined.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-obj-ptrn-id-get-value-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-obj-ptrn-id-init-throws.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-obj-ptrn-id-init-unresolvable.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-obj-ptrn-list-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-obj-ptrn-prop-ary-value-null.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-obj-ptrn-prop-eval-err.js упало    1 из 1   
+  language/statements/class/dstr/async-gen-meth-obj-ptrn-prop-id-get-value-err.js упало    1 из 1   
 
 Самые массовые причины падения:
-    115  необработанное исключение: Test#Error: Expected a TypeError to be thrown but no exception was thrown at all
-     82  необработанное исключение: TypeError: undefined is not a function
-     75  необработанное исключение: Test#Error: Expected TypedArray index deletion to be ignored
-     68  необработанное исключение: Test#Error: name descriptor should be configurable
-     54  необработанное исключение: Test#Error: length descriptor should be configurable
-     33  необработанное исключение: Test#Error: testResult !== true
-     31  необработанное исключение: Test#Error: desc.writable Expected SameValue(«true», «false») to be true
-     27  необработанное исключение: Test#Error: Expected a Test#Error but got a TypeError
-     24  необработанное исключение: Test#Error: Expected a Test#Error to be thrown but no exception was thrown at all
-     21  необработанное исключение: Test#Error: Expected TypeError, got Test#Error: Expected an exception.
-     17  необработанное исключение: RangeError: Invalid array length
-     17  необработанное исключение: TypeError: Cannot read properties of undefined (reading #)
-     17  необработанное исключение: Test#Error: Expected SameValue(«"undefined"», «"function"») to be true
-     15  необработанное исключение: Test#Error: Expected obj[genericProperty] to be writable, but was not.
-     14  необработанное исключение: TypeError: Splice called on incompatible receiver
-     13  необработанное исключение: Test#Error: Expected SameValue(«#», «#») to be true
-     12  необработанное исключение: Test#Error: result !== true
-     10  необработанное исключение: TypeError: Pop called on incompatible receiver
-     10  необработанное исключение: TypeError: Push called on incompatible receiver
-     10  необработанное исключение: Test#Error: Expected obj[property] to be writable, but was not.
-      9  таймаут
-      9  необработанное исключение: Test#Error: testResult[#] Expected SameValue(«false», «true») to be true
-      7  необработанное исключение: Test#Error: newArr.length Expected SameValue(«#», «#») to be true
-      7  необработанное исключение: TypeError: Reduce called on incompatible receiver
-      7  необработанное исключение: TypeError: ReduceRight called on incompatible receiver
-      7  необработанное исключение: TypeError: Shift called on incompatible receiver
-      7  необработанное исключение: Test#Error: Expected a RangeError but got a TypeError
-      7  необработанное исключение: TypeError: ToSpliced called on incompatible receiver
-      6  необработанное исключение: Test#Error: Expected true but got false
-      6  необработанное исключение: TypeError: Unshift called on incompatible receiver
-      6  необработанное исключение: Test#Error: length descriptor should not be writable
-      6  необработанное исключение: Test#Error: Expected obj[foo] to equal data, actually undefined
-      6  необработанное исключение: Test#Error: Expected obj[#] to equal data, actually undefined
-      6  необработанное исключение: Test#Error: result has # items Expected SameValue(«#», «#») to be true
-      6  необработанное исключение: Test#Error: Returns true if symbol own property found Expected SameValue(«false», «true») to be true
-      5  необработанное исключение: Test#Error: precondition: isConstructor(parseInt) must return false Expected SameValue(«true», «false») to be true
-      5  необработанное исключение: TypeError: Every called on incompatible receiver
-      5  необработанное исключение: Test#Error: newArr[#] Expected SameValue(«undefined», «#») to be true
-      5  необработанное исключение: TypeError: Filter called on incompatible receiver
-      5  необработанное исключение: Test#Error: null value Expected a TypeError to be thrown but no exception was thrown at all
+    112  необработанное исключение: Test#Error: Expected a Test#Error to be thrown but no exception was thrown at all
+     84  необработанное исключение: Test#Error: Expected a TypeError to be thrown but no exception was thrown at all
+     24  необработанное исключение: Test#Error: Expected a ReferenceError to be thrown but no exception was thrown at all
+     16  необработанное исключение: Test#Error: Expected SameValue(«#», «#») to be true
+      8  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Expected SameValue(«#», «#») to be true

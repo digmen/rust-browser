@@ -94,7 +94,7 @@ pub(super) fn install(vm: &mut VM, cp: &mut Comp, f0: usize, plain: bool, nofuse
     for (p, &m) in mark.iter().enumerate() { if m != u32::MAX { pos_of.insert(m, p as u32); } }
     let seg = vm.segs.len() as u32;
     for (f, &s0) in cp.fns[f0..].iter().zip(&starts) {
-        vm.fns.push(Box::new(FnRt { arrow: f.arrow, seg, start: pos_of[&(s0 as u32)], nslots: f.nslots, nparams: f.nparams, leaf: !f.code.iter().any(|x| x.op == Op::Closure), args_slot: f.args_slot, sloppy: f.sloppy, strict: f.strict, flen: f.flen, rest: f.rest, name: f.name, kind: f.kind, lazy: false,
+        vm.fns.push(Box::new(FnRt { arrow: f.arrow, seg, start: pos_of[&(s0 as u32)], nslots: f.nslots, nparams: f.nparams, leaf: !f.code.iter().any(|x| x.op == Op::Closure), args_slot: f.args_slot, sloppy: f.sloppy, strict: f.strict, flen: f.flen, rest: f.rest, name: f.name, kind: f.kind, early: f.code.iter().any(|x| x.op == Op::GenStart), lazy: false,
             labels: f.labels.iter().map(|&l| pos_of[&((s0 + l as usize) as u32)]).collect() }));
         // команды уже лежат в сжатом куске; исходный список больше не нужен
     }

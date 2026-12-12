@@ -17,6 +17,7 @@ pub(super) struct FnRt {
     pub(super) rest: bool,
     pub(super) name: u32,
     pub(super) kind: u8,
+    pub(super) early: bool,
     pub(super) lazy: bool,
 }
 

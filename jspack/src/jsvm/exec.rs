@@ -35,10 +35,10 @@ impl VM {
         install(self, &mut cp, f0, false, false, &mut stat);
         self.host.stat = stat;
         let nf = &self.fns[nfid as usize];
-        let (seg, start, nslots, nparams, leaf, args_slot, sloppy, rest, kind) = (nf.seg, nf.start, nf.nslots, nf.nparams, nf.leaf, nf.args_slot, nf.sloppy, nf.rest, nf.kind); let (strict, flen, arrow) = (nf.strict, nf.flen, nf.arrow);
+        let (seg, start, nslots, nparams, leaf, args_slot, sloppy, rest, kind) = (nf.seg, nf.start, nf.nslots, nf.nparams, nf.leaf, nf.args_slot, nf.sloppy, nf.rest, nf.kind); let (strict, flen, arrow, early) = (nf.strict, nf.flen, nf.arrow, nf.early);
         let labels = nf.labels.clone();
         let old = &mut self.fns[fid as usize];
-        *old = Box::new(FnRt { arrow, seg, start, nslots, nparams, labels, leaf, args_slot, sloppy, strict, flen, rest, name: old.name, kind, lazy: false });
+        *old = Box::new(FnRt { arrow, seg, start, nslots, nparams, labels, leaf, args_slot, sloppy, strict, flen, rest, name: old.name, kind, early, lazy: false });
         self.host.comp = Some(cp);
     }
     pub(super) fn invoke(&mut self, f: V, this: V, n: usize) -> V {
@@ -356,6 +356,7 @@ impl VM {
                 Op::SetNT => { self.nt_next = pop!(); }
                 Op::ObjRest => {
                     let ex = pop!(); let src = pop!(); sync!();
+                    if matches!(src, V::U | V::N) { let m = format!("Cannot destructure '{}' as it is {}.", if matches!(src, V::U) { "undefined" } else { "null" }, if matches!(src, V::U) { "undefined" } else { "null" }); self.throw_err(1, &m); check!(); }
                     let exk: Vec<u32> = match &ex { V::A(x) => { let xs = x.borrow().clone(); xs.iter().map(|k| match k { V::Sym(s) => *s, k => { let s = to_s(k); self.key(s) } }).collect() } _ => Vec::new() };
                     let o = new_o(&self.pr.object, Kind::Plain);
                     if !matches!(src, V::U | V::N) { for k in self.own_keys(&src, true) { if exk.contains(&k) { continue; } let x = self.get_prop(&src, k); check!(); self.define_own(&o, k, x, false); } }
@@ -387,6 +388,7 @@ impl VM {
                         GIn::Ret(x) => { self.gen_ret = Some(x); throw!(V::Sym(GEN_RET_MARK)) }
                     }
                 }
+                Op::GenStart => { sync!(); let r = self.gen_suspend(V::H); reload!(); match r { GIn::Next(_) => {} GIn::Throw(e) => throw!(e), GIn::Ret(x) => { self.gen_ret = Some(x); throw!(V::Sym(GEN_RET_MARK)) } } }
                 Op::TryPush => { sync!(); handlers.push((a, self.st.len())) }
                 Op::TryPop => { handlers.pop(); }
                 Op::Throw => { let v = pop!(); throw!(v) }

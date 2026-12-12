@@ -1,0 +1,7 @@
+thrown boom
+thrown TypeError
+7
+6 31
+thrown TypeError
+TypeError
+ag 5
