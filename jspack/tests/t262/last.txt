@@ -1,96 +1,96 @@
-built-ins/Math                 309 / 327     94.5%
-built-ins/Number               297 / 339     87.6%
-ИТОГО 606 / 666  91.0%
+built-ins/Array               2401 / 3073    78.1%
+ИТОГО 2401 / 3073  78.1%
 
 По подкаталогам (больше всего падающих):
-  built-ins/Number/prototype                    упало   36 из 168 
-  built-ins/Math/sumPrecise                     упало   10 из 10  
-  built-ins/Math/f16round                       упало    5 из 5   
-  built-ins/Math/round                          упало    2 из 11  
-  built-ins/Math/hypot                          упало    1 из 12  
-  built-ins/Number/15.7.4-1.js                  упало    1 из 1   
-  built-ins/Number/S15.7.2.1_A3.js              упало    1 из 1   
-  built-ins/Number/S15.7.2.1_A4.js              упало    1 из 1   
-  built-ins/Number/S9.3.1_A6_T1.js              упало    1 из 1   
-  built-ins/Number/S9.3.1_A6_T2.js              упало    1 из 1   
-  built-ins/Number/return-abrupt-tonumber-value-symbol.js упало    1 из 1   
-  built-ins/Math/Symbol.toStringTag.js          упало    0 из 1   
-  built-ins/Math/prop-desc.js                   упало    0 из 1   
-  built-ins/Math/proto.js                       упало    0 из 1   
-  built-ins/Math/E                              упало    0 из 2   
-  built-ins/Math/LN10                           упало    0 из 2   
-  built-ins/Math/LN2                            упало    0 из 2   
-  built-ins/Math/LOG10E                         упало    0 из 2   
-  built-ins/Math/LOG2E                          упало    0 из 2   
-  built-ins/Math/PI                             упало    0 из 2   
-  built-ins/Math/SQRT1_2                        упало    0 из 2   
-  built-ins/Math/SQRT2                          упало    0 из 2   
-  built-ins/Math/abs                            упало    0 из 8   
-  built-ins/Math/acos                           упало    0 из 8   
-  built-ins/Math/acosh                          упало    0 из 7   
-  built-ins/Math/asin                           упало    0 из 9   
-  built-ins/Math/asinh                          упало    0 из 5   
-  built-ins/Math/atan                           упало    0 из 7   
-  built-ins/Math/atan2                          упало    0 из 11  
-  built-ins/Math/atanh                          упало    0 из 5   
-  built-ins/Math/cbrt                           упало    0 из 5   
-  built-ins/Math/ceil                           упало    0 из 11  
-  built-ins/Math/clz32                          упало    0 из 10  
-  built-ins/Math/cos                            упало    0 из 9   
-  built-ins/Math/cosh                           упало    0 из 5   
-  built-ins/Math/exp                            упало    0 из 9   
-  built-ins/Math/expm1                          упало    0 из 5   
-  built-ins/Math/floor                          упало    0 из 11  
-  built-ins/Math/fround                         упало    0 из 9   
-  built-ins/Math/imul                           упало    0 из 5   
-  built-ins/Math/log                            упало    0 из 9   
-  built-ins/Math/log10                          упало    0 из 5   
-  built-ins/Math/log1p                          упало    0 из 5   
-  built-ins/Math/log2                           упало    0 из 5   
-  built-ins/Math/max                            упало    0 из 10  
-  built-ins/Math/min                            упало    0 из 10  
-  built-ins/Math/pow                            упало    0 из 28  
-  built-ins/Math/random                         упало    0 из 5   
-  built-ins/Math/sign                           упало    0 из 5   
-  built-ins/Math/sin                            упало    0 из 8   
+  built-ins/Array/prototype                     упало  613 из 2804
+  built-ins/Array/fromAsync                     упало   20 из 95  
+  built-ins/Array/from                          упало   12 из 46  
+  built-ins/Array/length                        упало   10 из 33  
+  built-ins/Array/of                            упало    6 из 15  
+  built-ins/Array/Symbol.species                упало    4 из 4   
+  built-ins/Array/isArray                       упало    3 из 29  
+  built-ins/Array/S15.4.5.1_A1.2_T2.js          упало    1 из 1   
+  built-ins/Array/S15.4.5.2_A1_T1.js            упало    1 из 1   
+  built-ins/Array/S15.4.5.2_A3_T3.js            упало    1 из 1   
+  built-ins/Array/S15.4_A1.1_T10.js             упало    1 из 1   
+  built-ins/Array/15.4.5-1.js                   упало    0 из 1   
+  built-ins/Array/15.4.5.1-5-1.js               упало    0 из 1   
+  built-ins/Array/15.4.5.1-5-2.js               упало    0 из 1   
+  built-ins/Array/S15.4.1_A1.1_T1.js            упало    0 из 1   
+  built-ins/Array/S15.4.1_A1.1_T2.js            упало    0 из 1   
+  built-ins/Array/S15.4.1_A1.1_T3.js            упало    0 из 1   
+  built-ins/Array/S15.4.1_A1.2_T1.js            упало    0 из 1   
+  built-ins/Array/S15.4.1_A1.3_T1.js            упало    0 из 1   
+  built-ins/Array/S15.4.1_A2.1_T1.js            упало    0 из 1   
+  built-ins/Array/S15.4.1_A2.2_T1.js            упало    0 из 1   
+  built-ins/Array/S15.4.1_A3.1_T1.js            упало    0 из 1   
+  built-ins/Array/S15.4.2.1_A1.1_T1.js          упало    0 из 1   
+  built-ins/Array/S15.4.2.1_A1.1_T2.js          упало    0 из 1   
+  built-ins/Array/S15.4.2.1_A1.1_T3.js          упало    0 из 1   
+  built-ins/Array/S15.4.2.1_A1.2_T1.js          упало    0 из 1   
+  built-ins/Array/S15.4.2.1_A1.3_T1.js          упало    0 из 1   
+  built-ins/Array/S15.4.2.1_A2.1_T1.js          упало    0 из 1   
+  built-ins/Array/S15.4.2.1_A2.2_T1.js          упало    0 из 1   
+  built-ins/Array/S15.4.3_A1.1_T1.js            упало    0 из 1   
+  built-ins/Array/S15.4.3_A1.1_T2.js            упало    0 из 1   
+  built-ins/Array/S15.4.3_A1.1_T3.js            упало    0 из 1   
+  built-ins/Array/S15.4.5.1_A2.1_T1.js          упало    0 из 1   
+  built-ins/Array/S15.4.5.1_A2.2_T1.js          упало    0 из 1   
+  built-ins/Array/S15.4.5.1_A2.3_T1.js          упало    0 из 1   
+  built-ins/Array/S15.4.5.2_A1_T2.js            упало    0 из 1   
+  built-ins/Array/S15.4.5.2_A2_T1.js            упало    0 из 1   
+  built-ins/Array/S15.4.5.2_A3_T1.js            упало    0 из 1   
+  built-ins/Array/S15.4.5.2_A3_T2.js            упало    0 из 1   
+  built-ins/Array/S15.4_A1.1_T4.js              упало    0 из 1   
+  built-ins/Array/S15.4_A1.1_T5.js              упало    0 из 1   
+  built-ins/Array/S15.4_A1.1_T6.js              упало    0 из 1   
+  built-ins/Array/S15.4_A1.1_T7.js              упало    0 из 1   
+  built-ins/Array/S15.4_A1.1_T8.js              упало    0 из 1   
+  built-ins/Array/S15.4_A1.1_T9.js              упало    0 из 1   
+  built-ins/Array/constructor.js                упало    0 из 1   
+  built-ins/Array/is-a-constructor.js           упало    0 из 1   
+  built-ins/Array/length.js                     упало    0 из 1   
+  built-ins/Array/name.js                       упало    0 из 1   
+  built-ins/Array/prop-desc.js                  упало    0 из 1   
 
 Самые массовые причины падения:
-     10  необработанное исключение: Test#Error: The result of evaluating (e instanceof TypeError) is expected to be true
-      6  необработанное исключение: TypeError: undefined is not a function
-      3  необработанное исключение: Test#Error: Number.prototype.toString() must return "[object Number]" Expected SameValue(«"[object Object]"», «"[object Number]"») to be true
-      2  необработанное исключение: Test#Error: length should be an own property
-      2  необработанное исключение: Test#Error: name should be an own property
-      2  необработанное исключение: Test#Error: isConstructor invoked with a non-function value
-      2  необработанное исключение: Test#Error: {} Expected a TypeError to be thrown but no exception was thrown at all
-      2  необработанное исключение: Test#Error: length descriptor value should be #; length value should be #
-      1  необработанное исключение: Test#Error: f#round should be an own property
-      1  необработанное исключение: Test#Error: Math.hypot(NaN, Infinity) Expected SameValue(«NaN», «Infinity») to be true
-      1  необработанное исключение: Test#Error: Expected SameValue(«#», «-#») to be true
-      1  необработанное исключение: Test#Error: The result of evaluating (# / Math.round(-#)) is expected to be # / -# Expected SameValue(«Infinity», «-Infinity») to be true
-      1  необработанное исключение: Test#Error: sumPrecise should be an own property
-      1  необработанное исключение: Test#Error: Expected SameValue(«#», «#») to be true
-      1  необработанное исключение: Test#Error: s Expected SameValue(«"[object Object]"», «"[object Number]"») to be true
-      1  необработанное исключение: Test#Error: x#.valueOf() must return # Expected SameValue(«#», «#») to be true
-      1  необработанное исключение: Test#Error: obj.toString() must return "[object Number]" Expected SameValue(«"[object Object]"», «"[object Number]"») to be true
-      1  необработанное исключение: Test#Error: Number("Infinity") must return #e# Expected SameValue(«Infinity», «null») to be true
-      1  необработанное исключение: Test#Error: Number(dynaString("Infi", "nity")) must return #e# Expected SameValue(«Infinity», «null») to be true
-      1  необработанное исключение: Test#Error: NewTarget is undefined Expected a TypeError to be thrown but no exception was thrown at all
-      1  необработанное исключение: Test#Error: prototype descriptor should not be writable; prototype descriptor should not be configurable
-      1  необработанное исключение: Test#Error: Expected a TypeError to be thrown but no exception was thrown at all
-      1  необработанное исключение: Test#Error: valueOf Expected a Test#Error to be thrown but no exception was thrown at all
-      1  необработанное исключение: Test#Error: Expected SameValue(«"#e+#"», «"#e+#"») to be true
-      1  необработанное исключение: Test#Error: (-#).toExponential(#) Expected SameValue(«"-.#e+#"», «"#e+#"») to be true
-      1  необработанное исключение: Test#Error: -# and # Expected SameValue(«"-.#e+#"», «"#.#e+#"») to be true
-      1  необработанное исключение: Test#Error: Number.prototype.toFixed must throw a TypeError if _fractionDigits_ is Bigint Expected a TypeError to be thrown but no exception was thrown at all
-      1  необработанное исключение: Test#Error: Number.prototype.toFixed must throw a TypeError if _fractionDigits_ is Symbol Expected a TypeError to be thrown but no exception was thrown at all
-      1  необработанное исключение: Test#Error: TypeError is thrown when _fractionDigits_ cannot be converted to a primitive Expected a TypeError to be thrown but no exception was thrown at all
-      1  необработанное исключение: Test#Error: name descriptor value should be toLocaleString; name value should be toLocaleString
-      1  необработанное исключение: Test#Error: isConstructor(Number.prototype.toLocaleString) must return false Expected SameValue(«true», «false») to be true
-      1  необработанное исключение: Test#Error: NaN is checked after ToInteger(precision) Expected SameValue(«#», «#») to be true
-      1  необработанное исключение: Test#Error: Expected a TypeError but got a RangeError
-      1  необработанное исключение: Test#Error: valueOf Expected a Test#Error but got a RangeError
-      1  необработанное исключение: Test#Error: -# Expected SameValue(«"-.#"», «"#"») to be true
-      1  необработанное исключение: Test#Error: (-#).toPrecision(#) Expected SameValue(«"-.#"», «"#.#"») to be true
-      1  необработанное исключение: Test#Error: Expected a Test#Error but got a RangeError
-      1  необработанное исключение: Test#Error: Number.prototype.valueOf() must return # Expected SameValue(«#», «#») to be true
-      1  необработанное исключение: Test#Error: Number.prototype.valueOf("argument") must return # Expected SameValue(«#», «#») to be true
+     61  необработанное исключение: TypeError: undefined is not a function
+     36  необработанное исключение: Test#Error: Expected a TypeError to be thrown but no exception was thrown at all
+     33  необработанное исключение: Test#Error: testResult !== true
+     18  необработанное исключение: Test#Error: Expected a Test#Error to be thrown but no exception was thrown at all
+     14  необработанное исключение: TypeError: Splice called on incompatible receiver
+     13  необработанное исключение: RangeError: Invalid array length
+     13  необработанное исключение: Test#Error: Expected a Test#Error but got a TypeError
+     10  таймаут
+     10  необработанное исключение: TypeError: Pop called on incompatible receiver
+     10  необработанное исключение: TypeError: Push called on incompatible receiver
+      9  необработанное исключение: Test#Error: Expected SameValue(«"undefined"», «"function"») to be true
+      8  необработанное исключение: TypeError: Cannot read properties of undefined (reading #)
+      8  необработанное исключение: Test#Error: testResult[#] Expected SameValue(«false», «true») to be true
+      7  необработанное исключение: Test#Error: newArr.length Expected SameValue(«#», «#») to be true
+      7  необработанное исключение: Test#Error: result !== true
+      7  необработанное исключение: Test#Error: Expected SameValue(«#», «#») to be true
+      7  необработанное исключение: TypeError: Reduce called on incompatible receiver
+      7  необработанное исключение: TypeError: ReduceRight called on incompatible receiver
+      7  необработанное исключение: TypeError: Shift called on incompatible receiver
+      7  необработанное исключение: TypeError: ToSpliced called on incompatible receiver
+      6  необработанное исключение: Test#Error: Expected a RangeError but got a TypeError
+      6  необработанное исключение: TypeError: Unshift called on incompatible receiver
+      5  необработанное исключение: TypeError: Every called on incompatible receiver
+      5  необработанное исключение: TypeError: Filter called on incompatible receiver
+      5  необработанное исключение: Test#Error: null value Expected a TypeError to be thrown but no exception was thrown at all
+      5  необработанное исключение: TypeError: FlatMap called on incompatible receiver
+      5  необработанное исключение: TypeError: ForEach called on incompatible receiver
+      5  необработанное исключение: TypeError: Map called on incompatible receiver
+      5  необработанное исключение: TypeError: Reverse called on incompatible receiver
+      5  необработанное исключение: TypeError: ASome called on incompatible receiver
+      5  необработанное исключение: TypeError: Sort called on incompatible receiver
+      5  необработанное исключение: TypeError: ToReversed called on incompatible receiver
+      4  необработанное исключение: Test#Error: Expected SameValue(«undefined», «#») to be true
+      4  необработанное исключение: Test#Error: arr.every(callbackfn) Expected SameValue(«true», «false») to be true
+      4  необработанное исключение: Test#Error: newArr[#] Expected SameValue(«undefined», «#») to be true
+      4  необработанное исключение: Test#Error: Constructor invoked exactly once Expected SameValue(«#», «#») to be true
+      4  необработанное исключение: TypeError: Reduce of empty array with no initial value
+      4  необработанное исключение: Test#Error: arr.some(callbackfn) !== true
+      4  необработанное исключение: Test#Error: Expected SameValue(«undefined», «"c"») to be true
+      4  необработанное исключение: TypeError: ToSorted called on incompatible receiver

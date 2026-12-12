@@ -49,6 +49,8 @@ impl VM {
                 let t = arr(xs); if let Some(v) = self.arr_native(n, &t, args) { return v; }
             }
         }
+        if matches!(n, Push | Pop | Shift | Unshift | Splice | Reverse | Fill | CopyWithin | FindLast | FindLastIndex | Sort | Flat | FlatMap | ToSorted | ToReversed | ToSpliced | ArrWith | ArrToString)
+            && !matches!(this, V::A(_) | V::S(_)) && ta_of(&this).is_none() && !is_proxy(&this) && !matches!(&this, V::O(o) if matches!(o.borrow().kind, Kind::Map(_) | Kind::Set(_))) { return self.arr_generic_mut(n, &this, args); }
         match n {
             CharCodeAt | IndexOf | LastIndexOf | Slice | Substring | Substr | ToLower | ToUpper | Trim | TrimStart | TrimEnd | CharAt | StartsWith | EndsWith | Includes
             | PadStart | PadEnd | Repeat | CodePointAt | At | LocaleCompare | Concat | Normalize | StrValue => {

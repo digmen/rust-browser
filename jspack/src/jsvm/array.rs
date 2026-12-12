@@ -247,4 +247,175 @@ impl VM {
         }
         match n { Map | Filter => arr(out), ASome => V::B(false), Every => V::B(true), _ => V::U }
     }
+
+    // Методы Array.prototype на любом объекте-не-массиве (array-like) по шагам спецификации: наличие, чтение, запись и удаление идут через сам объект
+    fn gi(&mut self, o: &V, k: f64) -> V { self.get_elem(o, &V::F(k)) }
+    fn hi(&mut self, o: &V, k: f64) -> bool { let key = self.ks(&format!("{}", k as u64)); self.has_prop(o, key) }
+    fn si(&mut self, o: &V, k: f64, v: V) -> bool { self.set_elem(o, &V::F(k), v); if self.ro_fail.is_some() { let m = self.ro_fail.take().unwrap(); self.throw_err(1, &m); } self.exc.is_none() }
+    fn di(&mut self, o: &V, k: f64) -> bool { let key = self.ks(&format!("{}", k as u64)); if !self.delete_key(o, key) { self.throw_err(1, &format!("Cannot delete property '{}' of {}", k as u64, to_s(o))); } self.exc.is_none() }
+    fn sl(&mut self, o: &V, len: f64) -> bool { let kl = self.k_length; self.set_prop(o, kl, V::F(len)); if self.ro_fail.is_some() { let m = self.ro_fail.take().unwrap(); self.throw_err(1, &m); } self.exc.is_none() }
+    fn toi(&mut self, v: &V) -> f64 { let f = self.num(v); if f.is_nan() { 0.0 } else { f.trunc() } }
+    fn rel_f(&mut self, v: Option<&V>, len: f64, def: f64) -> f64 { match v { None | Some(V::U) => def, Some(v) => { let f = self.toi(v); if f < 0.0 { (len + f).max(0.0) } else { f.min(len) } } } }
+    fn snap_holes(&mut self, o: &V, len: f64) -> Option<Vec<V>> {
+        if len > 4.0e7 { self.throw_err(2, "Invalid array length"); return None; }
+        let mut out = Vec::with_capacity(len as usize);
+        for i in 0..len as u64 { if self.hi(o, i as f64) { let v = self.gi(o, i as f64); out.push(v); } else { out.push(V::H); } if self.exc.is_some() { return None; } }
+        Some(out)
+    }
+    pub(super) fn arr_generic_mut(&mut self, n: Nat, this: &V, args: &[V]) -> V {
+        use Nat::*;
+        const MAXL: f64 = 9007199254740991.0;
+        if matches!(this, V::U | V::N) { return self.throw_err(1, "Array.prototype method called on null or undefined"); }
+        let kl = self.k_length; let l = self.get_prop(this, kl); if self.exc.is_some() { return V::U; }
+        let l = self.toi(&l); if self.exc.is_some() { return V::U; }
+        let len = l.clamp(0.0, MAXL);
+        let o = this.clone();
+        macro_rules! t { ($e:expr) => { if !$e { return V::U; } } }
+        match n {
+            Push => {
+                let c = args.len() as f64;
+                if len + c > MAXL { return self.throw_err(1, "Pushing elements past 2^53-1 length"); }
+                for (i, v) in args.iter().enumerate() { t!(self.si(&o, len + i as f64, v.clone())); }
+                t!(self.sl(&o, len + c)); V::F(len + c)
+            }
+            Pop => {
+                if len == 0.0 { t!(self.sl(&o, 0.0)); return V::U; }
+                let v = self.gi(&o, len - 1.0); if self.exc.is_some() { return V::U; }
+                t!(self.di(&o, len - 1.0)); t!(self.sl(&o, len - 1.0)); v
+            }
+            Shift => {
+                if len == 0.0 { t!(self.sl(&o, 0.0)); return V::U; }
+                let first = self.gi(&o, 0.0); if self.exc.is_some() { return V::U; }
+                let mut k = 1.0;
+                while k < len {
+                    if self.hi(&o, k) { let v = self.gi(&o, k); if self.exc.is_some() { return V::U; } t!(self.si(&o, k - 1.0, v)); } else { if self.exc.is_some() { return V::U; } t!(self.di(&o, k - 1.0)); }
+                    k += 1.0;
+                }
+                t!(self.di(&o, len - 1.0)); t!(self.sl(&o, len - 1.0)); first
+            }
+            Unshift => {
+                let c = args.len() as f64;
+                if c > 0.0 {
+                    if len + c > MAXL { return self.throw_err(1, "Unshifting elements past 2^53-1 length"); }
+                    let mut k = len;
+                    while k > 0.0 {
+                        if self.hi(&o, k - 1.0) { let v = self.gi(&o, k - 1.0); if self.exc.is_some() { return V::U; } t!(self.si(&o, k + c - 1.0, v)); } else { if self.exc.is_some() { return V::U; } t!(self.di(&o, k + c - 1.0)); }
+                        k -= 1.0;
+                    }
+                    for (j, v) in args.iter().enumerate() { t!(self.si(&o, j as f64, v.clone())); }
+                }
+                t!(self.sl(&o, len + c)); V::F(len + c)
+            }
+            Splice => {
+                let start = self.rel_f(args.first(), len, 0.0); if self.exc.is_some() { return V::U; }
+                let ic = args.len().saturating_sub(2) as f64;
+                let dc = match args.len() { 0 => 0.0, 1 => len - start, _ => { let d = self.toi(&args[1]); if self.exc.is_some() { return V::U; } d.clamp(0.0, len - start) } };
+                if len + ic - dc > MAXL { return self.throw_err(1, "Invalid array length"); }
+                let mut removed = Vec::new();
+                for k in 0..dc as u64 { let from = start + k as f64; if self.hi(&o, from) { let v = self.gi(&o, from); if self.exc.is_some() { return V::U; } removed.push(v); } else { removed.push(V::H); } if self.exc.is_some() { return V::U; } }
+                let items: Vec<V> = args.iter().skip(2).cloned().collect();
+                if ic < dc {
+                    let mut k = start;
+                    while k < len - dc {
+                        let (from, to) = (k + dc, k + ic);
+                        if self.hi(&o, from) { let v = self.gi(&o, from); if self.exc.is_some() { return V::U; } t!(self.si(&o, to, v)); } else { if self.exc.is_some() { return V::U; } t!(self.di(&o, to)); }
+                        k += 1.0;
+                    }
+                    let mut k = len;
+                    while k > len - dc + ic { t!(self.di(&o, k - 1.0)); k -= 1.0; }
+                } else if ic > dc {
+                    let mut k = len - dc;
+                    while k > start {
+                        let (from, to) = (k + dc - 1.0, k + ic - 1.0);
+                        if self.hi(&o, from) { let v = self.gi(&o, from); if self.exc.is_some() { return V::U; } t!(self.si(&o, to, v)); } else { if self.exc.is_some() { return V::U; } t!(self.di(&o, to)); }
+                        k -= 1.0;
+                    }
+                }
+                for (i, v) in items.into_iter().enumerate() { t!(self.si(&o, start + i as f64, v)); }
+                t!(self.sl(&o, len - dc + ic));
+                arr(removed)
+            }
+            Reverse => {
+                let mid = (len / 2.0).floor(); let mut lower = 0.0;
+                while lower != mid {
+                    let upper = len - lower - 1.0;
+                    let le = self.hi(&o, lower); if self.exc.is_some() { return V::U; }
+                    let lv = if le { self.gi(&o, lower) } else { V::U }; if self.exc.is_some() { return V::U; }
+                    let ue = self.hi(&o, upper); if self.exc.is_some() { return V::U; }
+                    let uv = if ue { self.gi(&o, upper) } else { V::U }; if self.exc.is_some() { return V::U; }
+                    match (le, ue) {
+                        (true, true) => { t!(self.si(&o, lower, uv)); t!(self.si(&o, upper, lv)); }
+                        (false, true) => { t!(self.si(&o, lower, uv)); t!(self.di(&o, upper)); }
+                        (true, false) => { t!(self.di(&o, lower)); t!(self.si(&o, upper, lv)); }
+                        _ => {}
+                    }
+                    lower += 1.0;
+                }
+                o
+            }
+            Fill => {
+                let v = args.first().cloned().unwrap_or(V::U);
+                let mut k = self.rel_f(args.get(1), len, 0.0); if self.exc.is_some() { return V::U; }
+                let fin = self.rel_f(args.get(2), len, len); if self.exc.is_some() { return V::U; }
+                while k < fin { t!(self.si(&o, k, v.clone())); k += 1.0; }
+                o
+            }
+            CopyWithin => {
+                let mut to = self.rel_f(args.first(), len, 0.0); if self.exc.is_some() { return V::U; }
+                let mut from = self.rel_f(args.get(1), len, 0.0); if self.exc.is_some() { return V::U; }
+                let fin = self.rel_f(args.get(2), len, len); if self.exc.is_some() { return V::U; }
+                let mut count = (fin - from).min(len - to);
+                let dir = if from < to && to < from + count { from += count - 1.0; to += count - 1.0; -1.0 } else { 1.0 };
+                while count > 0.0 {
+                    if self.hi(&o, from) { let v = self.gi(&o, from); if self.exc.is_some() { return V::U; } t!(self.si(&o, to, v)); } else { if self.exc.is_some() { return V::U; } t!(self.di(&o, to)); }
+                    from += dir; to += dir; count -= 1.0;
+                }
+                o
+            }
+            FindLast | FindLastIndex => {
+                let f = args.first().cloned().unwrap_or(V::U);
+                if !callable(&f) { return self.throw_err(1, &format!("{} is not a function", to_s(&f))); }
+                let th = args.get(1).cloned().unwrap_or(V::U);
+                let mut k = len - 1.0;
+                while k >= 0.0 {
+                    let v = self.gi(&o, k); if self.exc.is_some() { return V::U; }
+                    let Some(r) = self.call_fn(&f, th.clone(), vec![v.clone(), V::F(k), o.clone()]) else { return V::U };
+                    if truthy(&r) { return if n == FindLast { v } else { V::F(k) }; }
+                    k -= 1.0;
+                }
+                if n == FindLast { V::U } else { V::F(-1.0) }
+            }
+            Sort => {
+                let f = args.first().cloned().unwrap_or(V::U);
+                if !matches!(f, V::U) && !callable(&f) { return self.throw_err(1, "The comparison function must be either a function or undefined"); }
+                let Some(sn) = self.snap_holes(&o, len) else { return V::U };
+                let vals: Vec<V> = sn.iter().filter(|x| !matches!(x, V::H)).cloned().collect();
+                let cnt = vals.len();
+                let sorted = self.msort(vals, &f); if self.exc.is_some() { return V::U; }
+                for (i, v) in sorted.into_iter().enumerate() { t!(self.si(&o, i as f64, v)); }
+                let mut k = cnt as f64;
+                while k < len { if self.hi(&o, k) { t!(self.di(&o, k)); } k += 1.0; }
+                o
+            }
+            Flat | FlatMap | ToSorted | ToReversed | ToSpliced | ArrWith | ArrToString => {
+                if n == ArrToString {
+                    let kj = self.ks("join"); let j = self.get_prop(&o, kj); if self.exc.is_some() { return V::U; }
+                    if callable(&j) { return self.call_fn(&j, o.clone(), vec![]).unwrap_or(V::U); }
+                    let ot = self.pr.object.clone(); let kts = self.ks("toString"); let f = self.get_prop(&ot, kts);
+                    return self.call_fn(&f, o.clone(), vec![]).unwrap_or(V::U);
+                }
+                if matches!(n, Flat | FlatMap) {
+                    if n == FlatMap && !callable(args.first().unwrap_or(&V::U)) { return self.throw_err(1, "flatMap mapper function is not callable"); }
+                    let Some(sn) = self.snap_holes(&o, len) else { return V::U };
+                    return self.arr_native(n, &arr(sn), args).unwrap_or(V::U);
+                }
+                let mut sn = Vec::new();
+                if len > 4.0e7 { return self.throw_err(2, "Invalid array length"); }
+                if n == ToSorted { let f = args.first().cloned().unwrap_or(V::U); if !matches!(f, V::U) && !callable(&f) { return self.throw_err(1, "The comparison function must be either a function or undefined"); } }
+                for i in 0..len as u64 { let v = self.gi(&o, i as f64); if self.exc.is_some() { return V::U; } sn.push(v); }
+                self.arr_native(n, &arr(sn), args).unwrap_or(V::U)
+            }
+            _ => V::U,
+        }
+    }
 }
