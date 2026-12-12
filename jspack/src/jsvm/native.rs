@@ -367,7 +367,9 @@ impl VM {
                 if !t.is_finite() { return self.throw_err(2, "Invalid time value"); }
                 let ms = t as i64; let days = ms.div_euclid(86_400_000); let rem = ms.rem_euclid(86_400_000);
                 let (y, m, d) = days_to_civil(days);
-                V::S(format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z", y, m, d, rem / 3_600_000, rem / 60_000 % 60, rem / 1000 % 60, rem % 1000).into())
+                // Годы вне 0..9999 в ISO пишутся расширенно: знак и шесть цифр.
+                let ys = if (0..=9999).contains(&y) { format!("{:04}", y) } else { format!("{}{:06}", if y < 0 { '-' } else { '+' }, y.abs()) };
+                V::S(format!("{}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z", ys, m, d, rem / 3_600_000, rem / 60_000 % 60, rem / 1000 % 60, rem % 1000).into())
             }
             EncURI(comp) => {
                 let s = self.to_str(&a(0)); let mut out = String::new();
