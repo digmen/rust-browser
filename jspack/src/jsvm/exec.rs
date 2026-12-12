@@ -38,7 +38,7 @@ impl VM {
         let (seg, start, nslots, nparams, leaf, args_slot, sloppy, rest, kind) = (nf.seg, nf.start, nf.nslots, nf.nparams, nf.leaf, nf.args_slot, nf.sloppy, nf.rest, nf.kind); let (strict, flen, arrow, early) = (nf.strict, nf.flen, nf.arrow, nf.early);
         let labels = nf.labels.clone();
         let old = &mut self.fns[fid as usize];
-        *old = Box::new(FnRt { arrow, seg, start, nslots, nparams, labels, leaf, args_slot, sloppy, strict, flen, rest, name: old.name, kind, early, lazy: false });
+        *old = Box::new(FnRt { arrow, seg, start, nslots, nparams, labels, leaf, args_slot, sloppy, strict, flen, rest, name: old.name, kind: kind | (old.kind & 4), early, lazy: false });
         self.host.comp = Some(cp);
     }
     pub(super) fn invoke(&mut self, f: V, this: V, n: usize) -> V {
@@ -51,9 +51,9 @@ impl VM {
                 let np = fr.nparams as usize; let ns = fr.nslots as usize; let asl = fr.args_slot;
                 let this = if fr.sloppy { match this { V::U | V::N => self.global.clone(), V::F(_) | V::S(_) | V::B(_) | V::Big(_) => { let p = self.proto_of(&this); new_o(&p, Kind::Prim(this)) } t => t } } else { this };
                 if nt { self.cur_nt = match std::mem::replace(&mut self.nt_next, V::U) { V::U => V::C(clo.clone()), v => v }; } else if !matches!(self.cur_nt, V::U) { self.cur_nt = V::U; }
-                if fr.kind != 0 {
+                if fr.kind & 3 != 0 {
                     if self.gen_bypass { self.gen_bypass = false; }
-                    else { let args: Vec<V> = self.st.drain(base..).collect(); return self.gen_make(clo.clone(), this, args, fr.kind); }
+                    else { let args: Vec<V> = self.st.drain(base..).collect(); return self.gen_make(clo.clone(), this, args, fr.kind & 3); }
                 }
                 if self.st.len() + ns + 65536 > self.st.capacity() { self.st.truncate(base); return self.throw_err(2, "Maximum call stack size exceeded"); }
                 let argsv = if asl != u32::MAX { Some(arr(self.st[base..].to_vec())) } else { None };
@@ -244,7 +244,7 @@ impl VM {
                     sync!();
                     let mut tg = fv.clone();
                     for _ in 0..64 { let nx = match &tg { V::O(o) => match &o.borrow().kind { Kind::Bound(bd) => Some(bd.0.clone()), _ => None }, _ => None }; match nx { Some(x) => tg = x, None => break } }
-                    if let V::C(cl) = &tg { if unsafe { (**self.fns.as_ptr().add(cl.fid as usize)).lazy } { self.compile_lazy(cl.fid); } if self.fns[cl.fid as usize].kind != 0 { self.throw_err(1, "not a constructor"); check!(); } }
+                    if matches!(tg, V::C(_) | V::Nat(_)) && !self.is_ctor(&tg) { let m = format!("{} is not a constructor", self.to_str(&tg)); self.throw_err(1, &m); check!(); }
                     let proto = match &tg { V::C(cl) => self.fn_prototype(cl), V::O(_) if is_proxy(&tg) => V::U, V::O(_) => { let k = self.kk.prototype; self.get_prop(&tg, k) } _ => V::U };
                     check!();
                     let proto = if matches!(proto, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) { proto } else { self.pr.object.clone() };
@@ -406,7 +406,7 @@ impl VM {
                     match (&o, self.elem_key(&k)) {
                         (V::A(x), Ok(i)) => { if self.guard_arrs != 0 && self.arr_flags(x, i) & 4 != 0 { ok = false; } else if self.arr_st(x) >= 2 { ok = x.borrow().get(i).map_or(true, |e| matches!(e, V::H)); } else if let Some(e) = x.borrow_mut().get_mut(i) { *e = V::H; } }
                         (V::O(m), r) if matches!(m.borrow().kind, Kind::Proxy(_)) => { let kid = match r { Ok(i) => self.key(i.to_string().into()), Err(k) => k }; let m = m.clone(); sync!(); let r = self.px_delete(&m, kid); check!(); push!(V::B(r)); continue; }
-                        (V::O(_), r) | (V::C(_), r) | (V::Re(_), r) => { let kid = match r { Ok(i) => self.key(i.to_string().into()), Err(k) => k }; ok = self.delete_key(&o, kid); }
+                        (V::O(_), r) | (V::C(_), r) | (V::Re(_), r) | (V::Nat(_), r) => { let kid = match r { Ok(i) => self.key(i.to_string().into()), Err(k) => k }; ok = self.delete_key(&o, kid); }
                         _ => {}
                     }
                     if !ok && f.strict { self.throw_err(1, "Cannot delete property of frozen or sealed object"); check!() }

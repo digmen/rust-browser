@@ -212,8 +212,9 @@ impl VM {
             ProtoSet => { let p = a(0); if matches!(p, V::O(_) | V::N | V::C(_)) { if let Some(m) = self.proto_set_error(&this, &p) { return self.throw_err(1, m); } match &this { V::O(m) => m.borrow_mut().proto = p, V::C(c) => self.fobj(c).borrow_mut().proto = p, V::Re(r) => self.reobj(r).borrow_mut().proto = p, V::A(x) => self.set_arr_proto(x, p), _ => {} } } V::U }
             RApply => { let xs = match a(2) { V::U | V::N => vec![], v => match self.arr_like(&v) { Some(x) => x, None => return V::U } }; let f = a(0); if !callable(&f) { return self.throw_err(1, "Function.prototype.apply was called on a non-function"); } self.call_fn(&f, a(1), xs).unwrap_or(V::U) }
             RConstruct => {
-                let f = a(0); if !callable(&f) { return self.throw_err(1, "Reflect.construct target is not a constructor"); }
-                let nt = match a(2) { V::U => f.clone(), v => v };
+                let f = a(0); if !self.is_ctor(&f) { return self.throw_err(1, "Reflect.construct target is not a constructor"); }
+                let nt = if args.len() > 2 { a(2) } else { f.clone() };
+                if !self.is_ctor(&nt) { return self.throw_err(1, "Reflect.construct newTarget is not a constructor"); }
                 let xs = match a(1) { V::U | V::N => vec![], v => match self.arr_like(&v) { Some(x) => x, None => return V::U } };
                 self.construct_with(f, xs, nt)
             }

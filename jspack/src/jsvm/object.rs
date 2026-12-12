@@ -331,7 +331,7 @@ impl VM {
     }
     // прототип самой функции: у генераторов и async-функций свой (с constructor GeneratorFunction / AsyncFunction)
     pub(super) fn fproto(&self, c: &Rc<Clo>) -> V {
-        let k = self.fns[c.fid as usize].kind;
+        let k = self.fns[c.fid as usize].kind & 3;
         if k == 0 || self.pr.fkind.is_empty() { self.pr.function.clone() } else { self.pr.fkind[k as usize - 1].clone() }
     }
     // чтение o.#x у объекта без такого поля: TypeError (поле с значением undefined существует, и это не ошибка)
@@ -348,7 +348,7 @@ impl VM {
     pub(super) fn fn_prototype(&mut self, c: &Rc<Clo>) -> V {
         let o = self.fobj(c); let kp = self.kk.prototype;
         if let Some((_, v)) = o.borrow().props.at(kp) { return v.clone(); }
-        { let f = &self.fns[c.fid as usize]; if f.arrow || f.kind == 2 { return V::U; } }
+        { let f = &self.fns[c.fid as usize]; if f.arrow || f.kind & 3 == 2 { return V::U; } }
         let p = new_o(&self.pr.object, Kind::Plain);
         if let V::O(pm) = &p { let kc = self.kk.constructor; pm.borrow_mut().props.push((kc, V::C(c.clone()))); pm.borrow_mut().hidden.push(kc); }
         let mut ob = o.borrow_mut(); ob.props.push((kp, p.clone())); ob.hidden.push(kp);

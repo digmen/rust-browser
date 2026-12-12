@@ -1,96 +1,97 @@
-language/statements/class/elements  1392 / 1585    87.8%
-ИТОГО 1392 / 1585  87.8%
+built-ins/Array/from            33 / 46      71.7%
+built-ins/Math                 251 / 327     76.8%
+ИТОГО 284 / 373  76.1%
 
 По подкаталогам (больше всего падающих):
-  language/statements/class/elements/async-gen-private-method упало    6 из 79  
-  language/statements/class/elements/async-gen-private-method-static упало    6 из 79  
-  language/statements/class/elements/evaluation-error упало    6 из 6   
-  language/statements/class/elements/arrow-body-derived-cls-direct-eval-contains-superproperty-1.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-derived-cls-direct-eval-contains-superproperty-2.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-derived-cls-direct-eval-err-contains-supercall-1.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-derived-cls-direct-eval-err-contains-supercall-2.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-derived-cls-direct-eval-err-contains-supercall.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-direct-eval-err-contains-arguments.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-direct-eval-err-contains-newtarget.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-contains-superproperty-1.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-contains-superproperty-2.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-err-contains-supercall-1.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-err-contains-supercall-2.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-err-contains-supercall.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-private-derived-cls-indirect-eval-contains-superproperty-1.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-private-derived-cls-indirect-eval-contains-superproperty-2.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-private-derived-cls-indirect-eval-err-contains-supercall-1.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-private-derived-cls-indirect-eval-err-contains-supercall-2.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-private-derived-cls-indirect-eval-err-contains-supercall.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-private-direct-eval-err-contains-arguments.js упало    1 из 1   
-  language/statements/class/elements/arrow-body-private-direct-eval-err-contains-newtarget.js упало    1 из 1   
-  language/statements/class/elements/class-field-is-observable-by-proxy.js упало    1 из 1   
-  language/statements/class/elements/class-field-on-frozen-objects.js упало    1 из 1   
-  language/statements/class/elements/computed-name-toprimitive-symbol.js упало    1 из 1   
-  language/statements/class/elements/computed-property-abrupt-completition.js упало    1 из 1   
-  language/statements/class/elements/derived-cls-direct-eval-contains-superproperty-1.js упало    1 из 1   
-  language/statements/class/elements/derived-cls-direct-eval-contains-superproperty-2.js упало    1 из 1   
-  language/statements/class/elements/derived-cls-direct-eval-err-contains-supercall-1.js упало    1 из 1   
-  language/statements/class/elements/derived-cls-direct-eval-err-contains-supercall-2.js упало    1 из 1   
-  language/statements/class/elements/derived-cls-direct-eval-err-contains-supercall.js упало    1 из 1   
-  language/statements/class/elements/derived-cls-indirect-eval-contains-superproperty-1.js упало    1 из 1   
-  language/statements/class/elements/derived-cls-indirect-eval-contains-superproperty-2.js упало    1 из 1   
-  language/statements/class/elements/derived-cls-indirect-eval-err-contains-supercall-1.js упало    1 из 1   
-  language/statements/class/elements/derived-cls-indirect-eval-err-contains-supercall-2.js упало    1 из 1   
-  language/statements/class/elements/derived-cls-indirect-eval-err-contains-supercall.js упало    1 из 1   
-  language/statements/class/elements/direct-eval-err-contains-arguments.js упало    1 из 1   
-  language/statements/class/elements/direct-eval-err-contains-newtarget.js упало    1 из 1   
-  language/statements/class/elements/fields-computed-name-static-computed-var-propname-prototype.js упало    1 из 1   
-  language/statements/class/elements/fields-computed-name-static-propname-prototype.js упало    1 из 1   
-  language/statements/class/elements/get-access-of-missing-private-getter.js упало    1 из 1   
-  language/statements/class/elements/get-access-of-missing-private-static-getter.js упало    1 из 1   
-  language/statements/class/elements/get-access-of-missing-shadowed-private-getter.js упало    1 из 1   
-  language/statements/class/elements/init-value-defined-after-class.js упало    1 из 1   
-  language/statements/class/elements/init-value-incremental.js упало    1 из 1   
-  language/statements/class/elements/intercalated-static-non-static-computed-fields.js упало    1 из 1   
-  language/statements/class/elements/nested-derived-cls-direct-eval-contains-superproperty-1.js упало    1 из 1   
-  language/statements/class/elements/nested-derived-cls-direct-eval-contains-superproperty-2.js упало    1 из 1   
-  language/statements/class/elements/nested-derived-cls-direct-eval-err-contains-supercall-1.js упало    1 из 1   
-  language/statements/class/elements/nested-derived-cls-direct-eval-err-contains-supercall-2.js упало    1 из 1   
+  built-ins/Math/sumPrecise                     упало   10 из 10  
+  built-ins/Math/acosh                          упало    7 из 7   
+  built-ins/Math/asinh                          упало    5 из 5   
+  built-ins/Math/atanh                          упало    5 из 5   
+  built-ins/Math/f16round                       упало    5 из 5   
+  built-ins/Math/round                          упало    3 из 11  
+  built-ins/Math/hypot                          упало    2 из 12  
+  built-ins/Array/from/Array.from_forwards-length-for-array-likes.js упало    1 из 1   
+  built-ins/Array/from/elements-deleted-after.js упало    1 из 1   
+  built-ins/Array/from/elements-updated-after.js упало    1 из 1   
+  built-ins/Array/from/iter-cstm-ctor-err.js    упало    1 из 1   
+  built-ins/Array/from/iter-cstm-ctor.js        упало    1 из 1   
+  built-ins/Array/from/iter-map-fn-err.js       упало    1 из 1   
+  built-ins/Array/from/iter-set-elem-prop-err.js упало    1 из 1   
+  built-ins/Array/from/iter-set-length-err.js   упало    1 из 1   
+  built-ins/Array/from/mapfn-is-not-callable-typeerror.js упало    1 из 1   
+  built-ins/Array/from/mapfn-is-symbol-throws.js упало    1 из 1   
+  built-ins/Array/from/not-a-constructor.js     упало    1 из 1   
+  built-ins/Array/from/source-object-constructor.js упало    1 из 1   
+  built-ins/Array/from/source-object-length-set-elem-prop-err.js упало    1 из 1   
+  built-ins/Math/Symbol.toStringTag.js          упало    1 из 1   
+  built-ins/Math/E                              упало    1 из 2   
+  built-ins/Math/LN10                           упало    1 из 2   
+  built-ins/Math/LN2                            упало    1 из 2   
+  built-ins/Math/LOG10E                         упало    1 из 2   
+  built-ins/Math/LOG2E                          упало    1 из 2   
+  built-ins/Math/PI                             упало    1 из 2   
+  built-ins/Math/SQRT1_2                        упало    1 из 2   
+  built-ins/Math/SQRT2                          упало    1 из 2   
+  built-ins/Math/abs                            упало    1 из 8   
+  built-ins/Math/acos                           упало    1 из 8   
+  built-ins/Math/asin                           упало    1 из 9   
+  built-ins/Math/atan                           упало    1 из 7   
+  built-ins/Math/atan2                          упало    1 из 11  
+  built-ins/Math/cbrt                           упало    1 из 5   
+  built-ins/Math/ceil                           упало    1 из 11  
+  built-ins/Math/clz32                          упало    1 из 10  
+  built-ins/Math/cos                            упало    1 из 9   
+  built-ins/Math/cosh                           упало    1 из 5   
+  built-ins/Math/exp                            упало    1 из 9   
+  built-ins/Math/expm1                          упало    1 из 5   
+  built-ins/Math/floor                          упало    1 из 11  
+  built-ins/Math/fround                         упало    1 из 9   
+  built-ins/Math/imul                           упало    1 из 5   
+  built-ins/Math/log                            упало    1 из 9   
+  built-ins/Math/log10                          упало    1 из 5   
+  built-ins/Math/log1p                          упало    1 из 5   
+  built-ins/Math/log2                           упало    1 из 5   
+  built-ins/Math/max                            упало    1 из 10  
+  built-ins/Math/min                            упало    1 из 10  
 
 Самые массовые причины падения:
-     35  необработанное исключение: Test#Error: Expected SameValue(«true», «false») to be true
-     25  необработанное исключение: Test#Error: Expected a TypeError to be thrown but no exception was thrown at all
-     15  необработанное исключение: Test#Error: Expected a SyntaxError but got a TypeError
-     13  необработанное исключение: SyntaxError: не поддержано: super
-      9  необработанное исключение: TypeError: Cannot read private member #m from an object whose class did not declare it
-      6  необработанное исключение: Test#Error: Expected a SyntaxError but got a ReferenceError
-      6  необработанное исключение: SyntaxError: Invalid or unexpected token
-      6  ошибка необработанный отказ обещания: TypeError: [object Object] is not iterable
-      5  необработанное исключение: Test#Error: Expected a Test#Error to be thrown but no exception was thrown at all
-      4  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Expected SameValue(«"get next"», «"call next"») to be true
-      3  необработанное исключение: Test#Error: invalid access of c# private method Expected a TypeError to be thrown but no exception was thrown at all
-      3  необработанное исключение: Test#Error: accessed inner class field from an object of outer class Expected a TypeError to be thrown but no exception was thrown at all
-      2  необработанное исключение: Test#Error: get operation on private accessor without getter should throw TypeError Expected a TypeError to be thrown but no exception was thrown at all
-      2  необработанное исключение: Test#Error: access to a not defined private field in object should throw a TypeError Expected a TypeError to be thrown but no exception was thrown at all
-      2  необработанное исключение: Test#Error: Expected SameValue(«"test#"», «"super class"») to be true
-      2  необработанное исключение: TypeError: undefined is not a function
-      2  необработанное исключение: Test#Error: accessed inner class getter from an object of outer class Expected a TypeError to be thrown but no exception was thrown at all
-      2  необработанное исключение: Test#Error: [[Get]] operation of an accessor without getter Expected a TypeError to be thrown but no exception was thrown at all
-      2  необработанное исключение: Test#Error: accessed private setter from an ordinary object Expected a TypeError to be thrown but no exception was thrown at all
-      2  необработанное исключение: Test#Error: accessed private field from an arbritary object Expected a TypeError to be thrown but no exception was thrown at all
-      2  необработанное исключение: Test#Error: accessed private getter from an arbritary object Expected a TypeError to be thrown but no exception was thrown at all
-      2  необработанное исключение: Test#Error: accessed private method from an arbritary object Expected a TypeError to be thrown but no exception was thrown at all
-      2  необработанное исключение: Test#Error: accessed private setter from an arbritary object Expected a TypeError to be thrown but no exception was thrown at all
-      2  необработанное исключение: Test#Error: Expected a ReferenceError to be thrown but no exception was thrown at all
-      2  необработанное исключение: Test#Error: Actual [method, Symbol(#f)] and expected [method] should have the same contents. 
-      2  необработанное исключение: Test#Error: private getters are not installed before super returns Expected a TypeError to be thrown but no exception was thrown at all
-      2  необработанное исключение: Test#Error: private methods are not installed before super returns Expected a TypeError to be thrown but no exception was thrown at all
-      2  необработанное исключение: Test#Error: private setters are not installed before super returns Expected a TypeError to be thrown but no exception was thrown at all
-      2  необработанное исключение: Test#Error: Accessed static private setter from an object which did not contain it Expected a TypeError to be thrown but no exception was thrown at all
-      2  необработанное исключение: Test#Error: Accessed static private setter from an arbitrary object Expected a TypeError to be thrown but no exception was thrown at all
-      2  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Promise incorrectly fulfilled.
-      1  необработанное исключение: Test#Error: Actual [] and expected [f, #, [object Object], g, Test#, [object Object]] should have the same contents. 
-      1  необработанное исключение: Test#Error: Frozen objects can't be changed Expected a TypeError to be thrown but no exception was thrown at all
-      1  необработанное исключение: Test#Error: Symbol() should be an own property
-      1  необработанное исключение: Test#Error: computed property should have abrupt completion Expected a Test#Error to be thrown but no exception was thrown at all
-      1  необработанное исключение: Test#Error: subclass private accessor should shadow super class private accessor Expected a TypeError to be thrown but no exception was thrown at all
-      1  необработанное исключение: Test#Error: false should be an own property
-      1  необработанное исключение: Test#Error: # descriptor value should be #; # value should be #
-      1  необработанное исключение: Test#Error: # should be an own property
-      1  необработанное исключение: Test#Error: access to a private acessor from ordinary object Expected a TypeError to be thrown but no exception was thrown at all
+     11  необработанное исключение: TypeError: undefined is not a function
+      5  необработанное исключение: Test#Error: length should be an own property
+      5  необработанное исключение: Test#Error: name should be an own property
+      5  необработанное исключение: Test#Error: isConstructor invoked with a non-function value
+      2  необработанное исключение: Test#Error: LN# descriptor should not be writable; LN# descriptor should not be configurable
+      2  необработанное исключение: Test#Error: LOG#E descriptor should not be writable; LOG#E descriptor should not be configurable
+      2  необработанное исключение: Test#Error: isConstructor(Math.log#) must return false Expected SameValue(«true», «false») to be true
+      1  необработанное исключение: TypeError: Cannot read properties of undefined (reading #)
+      1  необработанное исключение: Test#Error: The value of value is expected to equal the value of array[this.arrayIndex] Expected SameValue(«#», «undefined») to be true
+      1  необработанное исключение: Test#Error: The value of value is expected to be # Expected SameValue(«#», «#») to be true
+      1  необработанное исключение: Test#Error: Array.from.call(C, items) throws a Test#Error exception Expected a Test#Error but got a TypeError
+      1  необработанное исключение: Test#Error: The value of callCount is expected to be # Expected SameValue(«#», «#») to be true
+      1  таймаут
+      1  необработанное исключение: Test#Error: Array.from.call(constructorSetsIndex#ConfigurableFalse, items) throws a TypeError exception Expected a TypeError to be thrown but no exception was thrown at al
+      1  необработанное исключение: Test#Error: Array.from.call(poisonedPrototypeLength, items) throws a Test#Error exception Expected a Test#Error to be thrown but no exception was thrown at all
+      1  необработанное исключение: Test#Error: Array.from([], null) throws a TypeError exception Expected a TypeError to be thrown but no exception was thrown at all
+      1  необработанное исключение: Test#Error: Array.from([], Symbol("#")) throws a TypeError exception Expected a TypeError to be thrown but no exception was thrown at all
+      1  необработанное исключение: Test#Error: isConstructor(Array.from) must return false Expected SameValue(«true», «false») to be true
+      1  необработанное исключение: Test#Error: The value of Array.from.call(Object, []).constructor is expected to equal the value of Object Expected SameValue(«function () { [native code] }», «function () 
+      1  необработанное исключение: Test#Error: Array.from.call(A#, items) throws a TypeError exception Expected a TypeError to be thrown but no exception was thrown at all
+      1  необработанное исключение: Test#Error: Expected SameValue(«undefined», «"Math"») to be true
+      1  необработанное исключение: Test#Error: E descriptor should not be writable; E descriptor should not be configurable
+      1  необработанное исключение: Test#Error: PI descriptor should not be writable; PI descriptor should not be configurable
+      1  необработанное исключение: Test#Error: Expected obj[SQRT#_#] to have writable:false.
+      1  необработанное исключение: Test#Error: SQRT# descriptor should not be writable; SQRT# descriptor should not be configurable
+      1  необработанное исключение: Test#Error: isConstructor(Math.abs) must return false Expected SameValue(«true», «false») to be true
+      1  необработанное исключение: Test#Error: isConstructor(Math.acos) must return false Expected SameValue(«true», «false») to be true
+      1  необработанное исключение: Test#Error: acosh should be an own property
+      1  необработанное исключение: Test#Error: isConstructor(Math.asin) must return false Expected SameValue(«true», «false») to be true
+      1  необработанное исключение: Test#Error: asinh should be an own property
+      1  необработанное исключение: Test#Error: isConstructor(Math.atan) must return false Expected SameValue(«true», «false») to be true
+      1  необработанное исключение: Test#Error: isConstructor(Math.atan#) must return false Expected SameValue(«true», «false») to be true
+      1  необработанное исключение: Test#Error: atanh should be an own property
+      1  необработанное исключение: Test#Error: isConstructor(Math.cbrt) must return false Expected SameValue(«true», «false») to be true
+      1  необработанное исключение: Test#Error: isConstructor(Math.ceil) must return false Expected SameValue(«true», «false») to be true
+      1  необработанное исключение: Test#Error: isConstructor(Math.clz#) must return false Expected SameValue(«true», «false») to be true
+      1  необработанное исключение: Test#Error: isConstructor(Math.cos) must return false Expected SameValue(«true», «false») to be true
+      1  необработанное исключение: Test#Error: isConstructor(Math.cosh) must return false Expected SameValue(«true», «false») to be true
+      1  необработанное исключение: Test#Error: isConstructor(Math.exp) must return false Expected SameValue(«true», «false») to be true
+      1  необработанное исключение: Test#Error: isConstructor(Math.expm#) must return false Expected SameValue(«true», «false») to be true

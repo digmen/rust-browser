@@ -56,7 +56,7 @@ impl Comp {
             let kind = match m["kind"].as_str() { Some("get") => 1, Some("set") => 2, _ => 0 };
             let key = self.class_key(&m["key"], tru(&m["computed"]));
             if let Some(k) = key { let kn = self.strs[k as usize].trim_start_matches('\u{1}').to_string(); self.fn_name = Some(match kind { 1 => format!("get {kn}"), 2 => format!("set {kn}"), _ => kn }); }
-            let fid = self.func(&m["value"], false); self.e(Op::Closure, fid);
+            self.meth_next = true; let fid = self.func(&m["value"], false); self.e(Op::Closure, fid);
             match key { Some(k) => self.f().code.push(Ins { op: Op::InitMeth, a: k, b: kind }), None => self.f().code.push(Ins { op: Op::InitMethE, a: 0, b: kind }) }
             self.e(Op::Pop, 0);
         }

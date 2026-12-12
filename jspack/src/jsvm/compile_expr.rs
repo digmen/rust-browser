@@ -258,7 +258,7 @@ impl Comp {
                     if ty(p) == "SpreadElement" { self.expr(&p["argument"]); self.e(Op::ObjSpread, 0); continue; }
                     let k = &p["key"];
                     if tru(&p["computed"]) {
-                        self.expr(k); self.expr(&p["value"]);
+                        self.expr(k); if tru(&p["method"]) || p["kind"] != "init" { self.meth_next = true; } self.expr(&p["value"]); self.meth_next = false;
                         match p["kind"].as_str() { Some("get") => self.e(Op::InitAccE, 0), Some("set") => self.e(Op::InitAccE, 1), _ => { let nm = p["kind"] == "init" && anon_fn(&p["value"]); self.e(Op::InitElem, nm as u32) } }
                         continue;
                     }
@@ -267,7 +267,7 @@ impl Comp {
                         "Literal" => match &k["value"] { Value::String(s) => s.to_string(), Value::Number(n) => n.to_string(), _ => "?".into() },
                         _ => "?".into(),
                     };
-                    let kid = self.name(&key); match p["kind"].as_str() { Some("init") => self.name_next(&p["value"], &key), Some("get") => self.fn_name = Some(format!("get {key}")), Some("set") => self.fn_name = Some(format!("set {key}")), _ => {} } self.expr(&p["value"]);
+                    let kid = self.name(&key); match p["kind"].as_str() { Some("init") => self.name_next(&p["value"], &key), Some("get") => self.fn_name = Some(format!("get {key}")), Some("set") => self.fn_name = Some(format!("set {key}")), _ => {} } if tru(&p["method"]) || p["kind"] != "init" { self.meth_next = true; } self.expr(&p["value"]); self.meth_next = false;
                     match p["kind"].as_str() {
                         Some("get") => self.f().code.push(Ins { op: Op::InitAcc, a: kid, b: 0 }),
                         Some("set") => self.f().code.push(Ins { op: Op::InitAcc, a: kid, b: 1 }),

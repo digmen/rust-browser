@@ -103,6 +103,15 @@ impl VM {
         r
     }
     // new f(...args) с заданным new.target: общий путь для Reflect.construct и прокси без ловушки construct
+    /// IsConstructor: встроенные функции-методы, стрелки, генераторы и async не конструкторы.
+    pub(super) fn is_ctor(&mut self, v: &V) -> bool {
+        match v {
+            V::Nat(_) => false,
+            V::C(c) => { if unsafe { (**self.fns.as_ptr().add(c.fid as usize)).lazy } { self.compile_lazy(c.fid); } let f = &self.fns[c.fid as usize]; !f.arrow && f.kind == 0 }
+            V::O(o) => match &o.borrow().kind { Kind::Fn(_) | Kind::NatD(..) => true, Kind::Bound(_) => true, Kind::Proxy(p) => { let t = p.0.clone(); drop(o); self.is_ctor(&t) } _ => false },
+            _ => false,
+        }
+    }
     pub(super) fn construct_with(&mut self, f: V, args: Vec<V>, nt: V) -> V {
         let p = self.get_prop(&nt, self.kk.prototype); if self.exc.is_some() { return V::U; }
         let p = if matches!(p, V::O(_) | V::C(_) | V::N) { p } else { self.pr.object.clone() };
