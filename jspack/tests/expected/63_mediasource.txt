@@ -1,0 +1,32 @@
+function function function
+true true false false
+closed NaN 0 0
+закрыт: InvalidStateError
+[] NaN
+blob:
+src выставлен: closed
+sourceopen: open
+тип: NotSupportedError
+1 true false segments [] 0
+сразу после append: true
+второй append: InvalidStateError
+смещение во время работы: InvalidStateError
+updatestart/true update/false updateend/false false []
+после двух кусков: [0-6] [0-6]
+с дырой: [0-6,10-11.5]
+длительность: 20 20
+remove: true
+после remove: [0-1,3-6,10-11.5]
+отриц.: TypeError
+abort: false
+abort/false updateend/false
+не буфер: TypeError
+2 []
+1
+удалён: InvalidStateError
+повторно: NotFoundError
+ended
+sourceended 11.5
+открылся снова: open
+ended
+sourceclose closed 0 NaN

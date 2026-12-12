@@ -718,14 +718,16 @@ reflect(G.HTMLIFrameElement.prototype, ['name', 'allow', 'width', 'height', 'src
 def(G.HTMLIFrameElement.prototype, { get sandbox() { return mkTokens(this, 'sandbox'); } });
 htmlClass('HTMLCanvasElement', ['canvas'], { getContext(t) { if (t !== '2d') return null; if (!this.__ctx2d) this.__ctx2d = new G.CanvasRenderingContext2D(this); return this.__ctx2d; }, toDataURL() { return 'data:,'; }, toBlob(cb) { setTimeout(() => cb(null), 0); }, get width() { return parseInt(attrGet(this, 'width'), 10) || 300; }, set width(v) { attrSet(this, 'width', String(v)); }, get height() { return parseInt(attrGet(this, 'height'), 10) || 150; }, set height(v) { attrSet(this, 'height', String(v)); }, captureStream() { return null; }, transferControlToOffscreen() { throw domErr('', 'InvalidStateError'); } });
 const TimeRanges = iface('TimeRanges', null);
-def(TimeRanges.prototype, { get length() { return 0; }, start() { throw domErr("Failed to execute 'start' on 'TimeRanges': The index provided (0) is greater than or equal to the maximum bound (0).", 'IndexSizeError'); }, end() { return this.start(); } });
+function mkRanges(r) { const o = Object.create(TimeRanges.prototype); hide(o, '_r', r); return o; }
+function rangeErr(n, i, len) { return domErr("Failed to execute '" + n + "' on 'TimeRanges': The index provided (" + i + ") is greater than or equal to the maximum bound (" + len + ").", 'IndexSizeError'); }
+def(TimeRanges.prototype, { get length() { return this._r.length; }, start(i) { i = i >>> 0; if (i >= this._r.length) throw rangeErr('start', i, this._r.length); return this._r[i][0]; }, end(i) { i = i >>> 0; if (i >= this._r.length) throw rangeErr('end', i, this._r.length); return this._r[i][1]; } });
 const HTMLMediaElement = htmlClass('HTMLMediaElement', [], {
   play() { return Promise.reject(domErr("play() failed because the user didn't interact with the document first.", 'NotAllowedError')); }, pause() { this._paused = true; }, load() {},
   canPlayType(t) { t = String(t); if (/codecs="?(avc1|mp4a|vp09|vp9|opus|vorbis)/.test(t)) return 'probably'; if (/^(video|audio)\/(mp4|webm)/.test(t)) return 'maybe'; return ''; },
   get paused() { return this._paused !== false; }, get ended() { return false; }, get seeking() { return false; }, get readyState() { return 0; }, get networkState() { return attrGet(this, 'src') ? 2 : 0; },
-  get currentTime() { return this._ct || 0; }, set currentTime(v) { this._ct = +v; }, get duration() { return NaN; }, get volume() { return this._vol === undefined ? 1 : this._vol; }, set volume(v) { this._vol = +v; },
+  get currentTime() { return this._ct || 0; }, set currentTime(v) { this._ct = +v; }, get duration() { return this._ms ? this._ms.duration : NaN; }, get volume() { return this._vol === undefined ? 1 : this._vol; }, set volume(v) { this._vol = +v; },
   get muted() { return !!this._mu; }, set muted(v) { this._mu = !!v; }, get playbackRate() { return this._pr || 1; }, set playbackRate(v) { this._pr = +v; }, get defaultPlaybackRate() { return 1; },
-  get buffered() { return Object.create(TimeRanges.prototype); }, get played() { return Object.create(TimeRanges.prototype); }, get seekable() { return Object.create(TimeRanges.prototype); },
+  get buffered() { return mkRanges(this._ms ? msBuffered(this._ms) : []); }, get played() { return mkRanges([]); }, get seekable() { const d = this._ms ? this._ms.duration : NaN; return mkRanges(d === d && d > 0 ? [[0, d]] : []); },
   get error() { return null; }, get currentSrc() { return this.src; }, get srcObject() { return this._so || null; }, set srcObject(v) { this._so = v; },
   get textTracks() { return Object.assign([], { addEventListener() {}, removeEventListener() {}, getTrackById() { return null; } }); }, addTextTrack() { return { mode: 'disabled', cues: [], addCue() {}, removeCue() {} }; },
   setMediaKeys() { return Promise.resolve(); }, get mediaKeys() { return null; }, setSinkId() { return Promise.resolve(); }, get sinkId() { return ''; },
@@ -2079,7 +2081,7 @@ const statusText = { 200: 'OK', 204: 'No Content', 301: 'Moved Permanently', 302
 // ответ на data: и blob: без сети → [код, '', [заголовки], адрес, ArrayBuffer] или null
 function localResp(url) {
   if (url.startsWith('data:')) { const d = dataUrl(url); return d ? [200, '', ['content-type', d.type], url, u8Ab(d.bytes)] : null; }
-  if (url.startsWith('blob:')) { const b = blobStore.get(url); if (!b) return null; const h = []; if (b.type) h.push('content-type', b.type); h.push('content-length', String(b.size)); return [200, '', h, url, u8Ab(b._b)]; }
+  if (url.startsWith('blob:')) { const b = blobStore.get(url); if (!(b instanceof Blob)) return null; const h = []; if (b.type) h.push('content-type', b.type); h.push('content-length', String(b.size)); return [200, '', h, url, u8Ab(b._b)]; }
   return undefined;
 }
 G.fetch = function fetch(input, init) {
@@ -2326,13 +2328,173 @@ def(CacheStorage.prototype, {
   delete(n) { return Promise.resolve(cacheNames.delete(String(n))); },
   match(r) { for (const c of cacheNames.values()) { const x = c._m.get(cacheKey(r)); if (x) return Promise.resolve(x.clone()); } return Promise.resolve(undefined); },
 });
-// воспроизведение видео: браузер пока не умеет, но объекты есть, чтобы плеер мог их проверить
-const MediaSource = iface('MediaSource', EventTarget, function MediaSource() { this.readyState = 'closed'; this.duration = NaN; this.sourceBuffers = []; this.activeSourceBuffers = []; });
+// ---------- MediaSource и SourceBuffer: события, состояния и учёт буфера по настоящему стандарту; кадры не декодируются ----------
+// данные из appendBuffer не хранятся (только счёт байтов и, для фрагментированного MP4, временные диапазоны)
+function rgAdd(r, s, e) {
+  const o = []; let placed = false;
+  for (const x of r) {
+    if (x[1] < s - 1e-3) o.push(x);
+    else if (x[0] > e + 1e-3) { if (!placed) { o.push([s, e]); placed = true; } o.push(x); }
+    else { s = Math.min(s, x[0]); e = Math.max(e, x[1]); }
+  }
+  if (!placed) o.push([s, e]); return o;
+}
+function rgSub(r, s, e) { const o = []; for (const x of r) { if (x[1] <= s || x[0] >= e) { o.push(x); continue; } if (x[0] < s) o.push([x[0], s]); if (x[1] > e) o.push([e, x[1]]); } return o; }
+function rgAnd(a, b) { const o = []; for (const x of a) for (const y of b) { const s = Math.max(x[0], y[0]), e = Math.min(x[1], y[1]); if (s < e) o.push([s, e]); } return o; }
+function msBuffered(ms) { const l = ms._sbs._a; if (!l.length) return []; let r = l[0]._rg; for (let i = 1; i < l.length; i++) r = rgAnd(r, l[i]._rg); return r; }
+// разбор фрагментированного MP4: масштаб времени из moov/trak/mdia/mdhd, отрезки из moof/traf (tfdt + длительности из trun)
+function mp4Scan(sb, u) {
+  const rd = i => u[i] * 16777216 + ((u[i + 1] << 16) | (u[i + 2] << 8) | u[i + 3]);
+  const box = (a, b, h) => {
+    let p = a;
+    while (p + 8 <= b) {
+      let n = rd(p), hs = 8; const t = String.fromCharCode(u[p + 4], u[p + 5], u[p + 6], u[p + 7]);
+      if (n === 1) { if (p + 16 > b) break; n = rd(p + 8) * 4294967296 + rd(p + 12); hs = 16; } else if (n === 0) n = b - p;
+      if (n < hs || p + n > b) break; h(t, p + hs, p + n); p += n;
+    }
+  };
+  const out = [];
+  box(0, u.length, (t, a, b) => {
+    if (t === 'moov') box(a, b, (t, a, b) => { if (t === 'trak') box(a, b, (t, a, b) => { if (t === 'mdia') box(a, b, (t, a, b) => { if (t === 'mdhd' && !sb._ts) sb._ts = rd(a + (u[a] === 1 ? 20 : 12)); }); }); });
+    else if (t === 'moof') box(a, b, (t, a, b) => {
+      if (t !== 'traf') return;
+      let dflt = 0, base = null, dur = 0;
+      box(a, b, (t, a, b) => {
+        if (t === 'tfhd') { const fl = rd(a) & 0xffffff; let q = a + 8; if (fl & 1) q += 8; if (fl & 2) q += 4; if (fl & 8) dflt = rd(q); }
+        else if (t === 'tfdt') base = u[a] === 1 ? rd(a + 4) * 4294967296 + rd(a + 8) : rd(a + 4);
+        else if (t === 'trun') { const fl = rd(a) & 0xffffff, n = rd(a + 4); let q = a + 8; if (fl & 1) q += 4; if (fl & 4) q += 4; for (let i = 0; i < n; i++) { let d = dflt; if (fl & 0x100) { d = rd(q); q += 4; } if (fl & 0x200) q += 4; if (fl & 0x400) q += 4; if (fl & 0x800) q += 4; dur += d; } }
+      });
+      if (base !== null && sb._ts) out.push([base / sb._ts, (base + dur) / sb._ts]);
+    });
+  });
+  return out;
+}
+const MSE_QUOTA = 150 * 1024 * 1024;
+function mseTypeOk(t) {
+  t = String(t).trim().toLowerCase(); const m = /^(video|audio)\/(mp4|webm)\s*(?:;\s*codecs\s*=\s*"?([^"]*)"?)?\s*$/.exec(t); if (!m) return false;
+  if (m[3] === undefined) return true;
+  return m[3].split(',').every(c => /^(avc1|avc3|mp4a|hev1|hvc1|av01|vp8|vp9|vp09|opus|vorbis|flac|ac-3|ec-3)(\.|$)/.test(c.trim()));
+}
+function mseErr(m, n) { return domErr(m, n); }
+const SourceBufferList = iface('SourceBufferList', EventTarget);
+onProps(SourceBufferList.prototype, ['addsourcebuffer', 'removesourcebuffer']);
+def(SourceBufferList.prototype, { get length() { return this._a.length; } });
+SourceBufferList.prototype[Symbol.iterator] = function () { return this._a[Symbol.iterator](); };
+function mkSbList() { const l = Object.create(SourceBufferList.prototype); hide(l, '_a', []); hide(l, '_n', 0); return l; }
+function sbListSync(l) { for (let i = 0; i < l._n; i++) delete l[i]; for (let i = 0; i < l._a.length; i++) l[i] = l._a[i]; l._n = l._a.length; }
+const MediaSource = iface('MediaSource', EventTarget, function MediaSource() {
+  hide(this, '_rs', 'closed'); hide(this, '_d', NaN); hide(this, '_sbs', mkSbList()); hide(this, '_act', mkSbList()); hide(this, '_el', null);
+});
 onProps(MediaSource.prototype, ['sourceopen', 'sourceended', 'sourceclose']);
-MediaSource.isTypeSupported = (t) => /codecs="?(avc1|mp4a|vp09|vp9|opus)/.test(String(t));
-def(MediaSource.prototype, { addSourceBuffer() { throw domErr('', 'NotSupportedError'); }, removeSourceBuffer() {}, endOfStream() {}, setLiveSeekableRange() {}, clearLiveSeekableRange() {} });
+MediaSource.isTypeSupported = t => mseTypeOk(t);
+MediaSource.canConstructInDedicatedWorker = true;
+function msOpen(ms) { ms._rs = 'open'; fire(ms, 'sourceopen'); }
+function msUpdating(ms) { return ms._sbs._a.some(b => b.updating); }
+def(MediaSource.prototype, {
+  get readyState() { return this._rs; }, get sourceBuffers() { return this._sbs; }, get activeSourceBuffers() { return this._act; },
+  get duration() { return this._rs === 'closed' ? NaN : this._d; },
+  set duration(v) {
+    v = Number(v); if (v !== v || v < 0) throw new TypeError("Failed to set the 'duration' property on 'MediaSource': The value provided (" + v + ") is outside the range [0, Infinity].");
+    if (this._rs !== 'open') throw mseErr("Failed to set the 'duration' property on 'MediaSource': The MediaSource's readyState is not 'open'.", 'InvalidStateError');
+    if (msUpdating(this)) throw mseErr("Failed to set the 'duration' property on 'MediaSource': There are one or more SourceBuffers whose 'updating' attribute is true.", 'InvalidStateError');
+    if (v !== this._d) { this._d = v; if (this._el) setTimeout(() => fire(this._el, 'durationchange'), 0); }
+  },
+  addSourceBuffer(type) {
+    if (arguments.length < 1 || type === undefined || String(type) === '') throw new TypeError("Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided ('" + (type === undefined ? 'undefined' : '') + "') is empty.");
+    if (!mseTypeOk(type)) throw mseErr("Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided ('" + type + "') is unsupported.", 'NotSupportedError');
+    if (this._rs !== 'open') throw mseErr("Failed to execute 'addSourceBuffer' on 'MediaSource': The MediaSource's readyState is not 'open'.", 'InvalidStateError');
+    if (this._sbs._a.length >= 6) throw mseErr("Failed to execute 'addSourceBuffer' on 'MediaSource': This MediaSource has reached the limit of SourceBuffer objects it can handle. No additional SourceBuffer objects may be added.", 'QuotaExceededError');
+    const sb = Object.create(SourceBuffer.prototype);
+    hide(sb, '_ms', this); hide(sb, '_type', String(type)); hide(sb, '_up', false); hide(sb, '_bytes', 0); hide(sb, '_rg', []); hide(sb, '_ts', 0); hide(sb, '_mode', /webm/i.test(type) ? 'segments' : 'segments'); hide(sb, '_off', 0); hide(sb, '_aws', 0); hide(sb, '_awe', Infinity);
+    this._sbs._a.push(sb); this._act._a.push(sb); sbListSync(this._sbs); sbListSync(this._act);
+    setTimeout(() => fire(this._sbs, 'addsourcebuffer'), 0); return sb;
+  },
+  removeSourceBuffer(sb) {
+    if (!(sb instanceof SourceBuffer)) throw new TypeError("Failed to execute 'removeSourceBuffer' on 'MediaSource': parameter 1 is not of type 'SourceBuffer'.");
+    const i = this._sbs._a.indexOf(sb); if (i < 0) throw mseErr("Failed to execute 'removeSourceBuffer' on 'MediaSource': The SourceBuffer provided is not contained in this MediaSource.", 'NotFoundError');
+    if (sb._up) { sb._up = false; fire(sb, 'abort'); fire(sb, 'updateend'); }
+    this._sbs._a.splice(i, 1); const j = this._act._a.indexOf(sb); if (j >= 0) this._act._a.splice(j, 1);
+    sb._ms = null; sb._rg = []; sbListSync(this._sbs); sbListSync(this._act);
+    setTimeout(() => fire(this._sbs, 'removesourcebuffer'), 0);
+  },
+  endOfStream(err) {
+    if (this._rs !== 'open') throw mseErr("Failed to execute 'endOfStream' on 'MediaSource': The MediaSource's readyState is not 'open'.", 'InvalidStateError');
+    if (msUpdating(this)) throw mseErr("Failed to execute 'endOfStream' on 'MediaSource': The MediaSource's updating attribute is true.", 'InvalidStateError');
+    if (err !== undefined && err !== 'network' && err !== 'decode') throw new TypeError("Failed to execute 'endOfStream' on 'MediaSource': The provided value '" + err + "' is not a valid enum value of type EndOfStreamError.");
+    this._rs = 'ended';
+    if (err === undefined) { const e = msBuffered(this).reduce((m, x) => Math.max(m, x[1]), 0); if (e > 0 || this._d !== this._d) this._d = e || this._d; }
+    setTimeout(() => fire(this, 'sourceended'), 0);
+  },
+  setLiveSeekableRange(s, e) { if (this._rs !== 'open') throw mseErr("Failed to execute 'setLiveSeekableRange' on 'MediaSource': The MediaSource's readyState is not 'open'.", 'InvalidStateError'); },
+  clearLiveSeekableRange() { if (this._rs !== 'open') throw mseErr("Failed to execute 'clearLiveSeekableRange' on 'MediaSource': The MediaSource's readyState is not 'open'.", 'InvalidStateError'); },
+});
+const SourceBuffer = iface('SourceBuffer', EventTarget);
+onProps(SourceBuffer.prototype, ['updatestart', 'update', 'updateend', 'error', 'abort']);
+function sbCheck(sb, name) {
+  if (!sb._ms) throw mseErr("Failed to execute '" + name + "' on 'SourceBuffer': This SourceBuffer has been removed from the parent media source.", 'InvalidStateError');
+  if (sb._up) throw mseErr("Failed to execute '" + name + "' on 'SourceBuffer': This SourceBuffer is still processing an 'appendBuffer' or 'remove' operation.", 'InvalidStateError');
+}
+function sbReopen(sb) { const ms = sb._ms; if (ms._rs === 'ended') { ms._rs = 'open'; setTimeout(() => fire(ms, 'sourceopen'), 0); } }
+// операция асинхронна: updatestart, затем (после «разбора») update и updateend
+function sbRun(sb, work) {
+  sb._up = true;
+  setTimeout(() => { if (sb._up) fire(sb, 'updatestart'); }, 0);
+  setTimeout(() => { if (!sb._up) return; try { work(); } catch (e) { sb._up = false; fire(sb, 'error'); fire(sb, 'updateend'); return; } sb._up = false; fire(sb, 'update'); fire(sb, 'updateend'); }, 0);
+}
+def(SourceBuffer.prototype, {
+  get updating() { return this._up; }, get buffered() { if (!this._ms) throw mseErr("Failed to read the 'buffered' property from 'SourceBuffer': This SourceBuffer has been removed from the parent media source.", 'InvalidStateError'); return mkRanges(this._rg.map(x => x.slice())); },
+  get mode() { return this._mode; }, set mode(v) { v = String(v); if (v !== 'segments' && v !== 'sequence') return; if (!this._ms) throw mseErr("Failed to set the 'mode' property on 'SourceBuffer': This SourceBuffer has been removed from the parent media source.", 'InvalidStateError'); if (this._up) throw mseErr("Failed to set the 'mode' property on 'SourceBuffer': This SourceBuffer is still processing an 'appendBuffer' or 'remove' operation.", 'InvalidStateError'); this._mode = v; },
+  get timestampOffset() { return this._off; }, set timestampOffset(v) { v = Number(v); if (v !== v) throw new TypeError("Failed to set the 'timestampOffset' property on 'SourceBuffer': The provided double value is non-finite."); sbCheck(this, 'timestampOffset'); this._off = v; },
+  get appendWindowStart() { return this._aws; }, set appendWindowStart(v) { v = Number(v); sbCheck(this, 'appendWindowStart'); if (v < 0 || v >= this._awe) throw new TypeError("Failed to set the 'appendWindowStart' property on 'SourceBuffer': The provided value (" + v + ") is outside the range [0, " + this._awe + ")."); this._aws = v; },
+  get appendWindowEnd() { return this._awe; }, set appendWindowEnd(v) { v = Number(v); sbCheck(this, 'appendWindowEnd'); if (v !== v) throw new TypeError("Failed to set the 'appendWindowEnd' property on 'SourceBuffer': The provided value is non-finite."); if (v <= this._aws) throw new TypeError("Failed to set the 'appendWindowEnd' property on 'SourceBuffer': The provided value (" + v + ") is less than or equal to the append window start."); this._awe = v; },
+  appendBuffer(data) {
+    const u = toU8(data);
+    if (!u) throw new TypeError("Failed to execute 'appendBuffer' on 'SourceBuffer': The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.");
+    sbCheck(this, 'appendBuffer');
+    if (this._ms._rs === 'closed') throw mseErr("Failed to execute 'appendBuffer' on 'SourceBuffer': The MediaSource's readyState is not 'open' or 'ended'.", 'InvalidStateError');
+    if (this._bytes + u.length > MSE_QUOTA) throw mseErr("Failed to execute 'appendBuffer' on 'SourceBuffer': The SourceBuffer is full, and cannot free space to append additional buffers.", 'QuotaExceededError');
+    sbReopen(this);
+    const copy = u.slice(0, Math.min(u.length, 1 << 22)); this._bytes += u.length; const sb = this;
+    sbRun(this, () => { for (const r of mp4Scan(sb, copy)) sb._rg = rgAdd(sb._rg, r[0] + sb._off, r[1] + sb._off); });
+  },
+  remove(start, end) {
+    start = Number(start); end = Number(end);
+    sbCheck(this, 'remove');
+    if (this._ms._rs !== 'open' && this._ms._rs !== 'ended') throw mseErr("Failed to execute 'remove' on 'SourceBuffer': The MediaSource's readyState is not 'open' or 'ended'.", 'InvalidStateError');
+    const d = this._ms._d;
+    if (start !== start || start < 0 || start === Infinity || (d === d && start > d)) throw new TypeError("Failed to execute 'remove' on 'SourceBuffer': The start provided (" + start + ") is outside the range [0, " + d + "].");
+    if (end !== end || end <= start) throw new TypeError("Failed to execute 'remove' on 'SourceBuffer': The end provided (" + end + ") is less than or equal to start (" + start + ").");
+    sbReopen(this); const sb = this;
+    sbRun(this, () => { const was = sb._rg; sb._rg = rgSub(was, start, end); if (!sb._rg.length) sb._bytes = 0; });
+  },
+  abort() {
+    if (!this._ms || this._ms._rs !== 'open') throw mseErr("Failed to execute 'abort' on 'SourceBuffer': " + (this._ms ? "The parent media source's readyState is not 'open'." : 'This SourceBuffer has been removed from the parent media source.'), 'InvalidStateError');
+    if (this._up) { this._up = false; fire(this, 'abort'); fire(this, 'updateend'); }
+    this._aws = 0; this._awe = Infinity;
+  },
+  changeType(t) {
+    if (t === undefined || String(t) === '') throw new TypeError("Failed to execute 'changeType' on 'SourceBuffer': The type provided ('') is empty.");
+    if (!mseTypeOk(t)) throw mseErr("Failed to execute 'changeType' on 'SourceBuffer': The type provided ('" + t + "') is not supported.", 'NotSupportedError');
+    sbCheck(this, 'changeType'); this._type = String(t);
+  },
+});
+// привязка к элементу: адрес из URL.createObjectURL(mediaSource) в src запускает «sourceopen»
+function mediaAttach(el) {
+  const u = el.getAttribute('src'); const ms = u ? blobStore.get(new URLp(u, PAGE.url).href) : null;
+  const old = el._ms;
+  if (old && old !== ms) { old._rs = 'closed'; old._el = null; setTimeout(() => fire(old, 'sourceclose'), 0); for (const b of old._sbs._a) { b._ms = null; b._up = false; b._rg = []; } old._sbs._a.length = 0; old._act._a.length = 0; sbListSync(old._sbs); sbListSync(old._act); el._ms = null; }
+  if (ms instanceof MediaSource && ms !== old) {
+    if (ms._rs !== 'closed') { el.dispatchEvent && fire(el, 'error'); return; }
+    el._ms = ms; ms._el = el; setTimeout(() => { fire(el, 'loadstart'); if (ms._el === el && ms._rs === 'closed') msOpen(ms); }, 0);
+  }
+}
+{
+  const d = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+  Object.defineProperty(HTMLMediaElement.prototype, 'src', { get: d.get, set(v) { d.set.call(this, v); mediaAttach(this); }, configurable: true, enumerable: true });
+  const ld = HTMLMediaElement.prototype.load; HTMLMediaElement.prototype.load = function () { mediaAttach(this); return ld.call(this); };
+}
 G.ManagedMediaSource = undefined;
-iface('SourceBuffer', EventTarget); iface('MediaKeys', null); iface('MediaKeySession', EventTarget); iface('MediaKeySystemAccess', null); iface('TextTrack', EventTarget); iface('VTTCue', null, function VTTCue(s, e, t) { this.startTime = s; this.endTime = e; this.text = t; });
+iface('MediaKeys', null); iface('MediaKeySession', EventTarget); iface('MediaKeySystemAccess', null); iface('TextTrack', EventTarget); iface('VTTCue', null, function VTTCue(s, e, t) { this.startTime = s; this.endTime = e; this.text = t; });
 G.AudioContext = iface('AudioContext', EventTarget, function AudioContext() { this.state = 'suspended'; this.sampleRate = 48000; this.currentTime = 0; this.destination = {}; });
 def(G.AudioContext.prototype, { resume() { return Promise.resolve(); }, suspend() { return Promise.resolve(); }, close() { return Promise.resolve(); }, createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }, createMediaElementSource() { return { connect() {}, disconnect() {} }; }, createAnalyser() { return { connect() {}, disconnect() {}, getByteFrequencyData() {} }; }, createDynamicsCompressor() { return { connect() {}, disconnect() {} }; }, createOscillator() { return { connect() {}, start() {}, stop() {}, frequency: { value: 0 } }; }, createBuffer() { return {}; }, createBufferSource() { return { connect() {}, start() {} }; }, decodeAudioData() { return Promise.reject(domErr('', 'EncodingError')); } });
 G.webkitAudioContext = G.AudioContext; iface('OfflineAudioContext', G.AudioContext);
