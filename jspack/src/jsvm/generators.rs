@@ -67,7 +67,9 @@ impl VM {
         if !yld.is_null() { self.ylds.push(yld); }
         // свой предел стека у сопрограммы: её стек отдельный и меньше
         let lo = std::mem::replace(&mut self.stk_lo, colo);
+        let depth = self.depth;
         let r = co.resume(inp);
+        self.depth = depth;
         self.stk_lo = lo;
         let yld = self.ylds.pop().unwrap_or(std::ptr::null());
         std::mem::swap(&mut self.st, &mut stack);

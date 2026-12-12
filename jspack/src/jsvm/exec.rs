@@ -109,6 +109,12 @@ impl VM {
 
     pub(super) fn run(&mut self, fid: u32, slots: *mut V, env: Option<&Rc<Frame>>, this: &V, me: Option<&Rc<Frame>>) -> V {
         // глубокая рекурсия: как в Chrome — RangeError вместо падения всего процесса
+        // предел по числу вложенных вызовов (как в Chrome, около 10 тысяч): без него до границы Rust-стека рекурсия съедала ~1 ГБ
+        if self.depth >= MAX_DEPTH { return self.throw_err(2, "Maximum call stack size exceeded"); }
+        self.depth += 1; let r = self.run_chk(fid, slots, env, this, me); self.depth -= 1; r
+    }
+    #[inline(always)]
+    pub(super) fn run_chk(&mut self, fid: u32, slots: *mut V, env: Option<&Rc<Frame>>, this: &V, me: Option<&Rc<Frame>>) -> V {
         let probe = 0u8; if (&probe as *const u8 as usize) < self.stk_lo {
             if self.dbg_on { let names: Vec<String> = self.dbg_fn.iter().rev().take(40).map(|&i| { let n = self.fns[i as usize].name; format!("{}#{}", if (n as usize) < self.keys.len() { &*self.keys[n as usize] } else { "?" }, i) }).collect(); eprintln!("переполнение стека, глубина {}: {}", self.dbg_fn.len(), names.join(" < ")); }
             return self.throw_err(2, "Maximum call stack size exceeded"); }
@@ -121,7 +127,7 @@ impl VM {
         let mut handlers: Vec<(u32, usize)> = Vec::new();
         // родительский конструктор вернул свой объект: дальше this — он (так делает Polymer для <template>)
         let mut this_r: Option<V> = None;
-        if self.st.len() + 65536 > self.st.capacity() { panic!("переполнение стека вызовов"); }
+        if self.st.len() + 65536 > self.st.capacity() { return self.throw_err(2, "Maximum call stack size exceeded"); }
         // вершина стека держится в регистре; длина в self.st сверяется перед вызовами
         let mut top: *mut V = unsafe { self.st.as_mut_ptr().add(self.st.len()) };
         macro_rules! sync { () => { unsafe { self.st.set_len(top.offset_from(self.st.as_ptr()) as usize) } } }
