@@ -107,7 +107,7 @@ impl VM {
             ("RegExp".into(), regexp), ("Symbol".into(), symbol), ("Map".into(), map), ("Set".into(), set), ("WeakMap".into(), wmap), ("WeakSet".into(), wset), ("Date".into(), date),
             ("Math".into(), math), ("JSON".into(), json), ("console".into(), console), ("Promise".into(), promise), ("performance".into(), perf),
             ("queueMicrotask".into(), V::Nat(QueueMicro)), ("structuredClone".into(), V::Nat(StructClone)), (" tostr".into(), V::Nat(TplStr)), ("setTimeout".into(), V::Nat(SetTimer(0))), ("setInterval".into(), V::Nat(SetTimer(1))), ("setImmediate".into(), V::Nat(SetTimer(4))), ("clearImmediate".into(), V::Nat(ClearTimer)),
-            ("requestAnimationFrame".into(), V::Nat(SetTimer(2))), ("requestIdleCallback".into(), V::Nat(SetTimer(3))),
+            ("requestAnimationFrame".into(), V::Nat(SetTimer(2))), ("requestIdleCallback".into(), V::Nat(SetTimer(3))), ("__afterFrame".into(), V::Nat(SetTimer(5))),
             ("clearTimeout".into(), V::Nat(ClearTimer)), ("clearInterval".into(), V::Nat(ClearTimer)), ("cancelAnimationFrame".into(), V::Nat(ClearTimer)), ("cancelIdleCallback".into(), V::Nat(ClearTimer)),
             (" impmeta".into(), V::Nat(ImportMeta)), (" impdyn".into(), V::Nat(ImportDyn)), ("parseInt".into(), V::Nat(ParseInt)), ("parseFloat".into(), V::Nat(ParseFloat)), ("isNaN".into(), V::Nat(GIsNaN)), ("isFinite".into(), V::Nat(GIsFinite)),
             ("NaN".into(), V::F(f64::NAN)), ("Infinity".into(), V::F(f64::INFINITY)),

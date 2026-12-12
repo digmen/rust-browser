@@ -32,7 +32,12 @@ impl VM {
     pub(super) fn resp_v(&mut self, r: Option<net::Resp>) -> V {
         let Some(r) = r else { return V::N };
         let h: Vec<V> = r.headers.iter().flat_map(|(k, v)| [V::S(k.as_str().into()), V::S(v.as_str().into())]).collect();
-        arr(vec![V::F(r.status as f64), V::S(r.text().into()), arr(h), V::S(r.url.as_str().into())])
+        // текст нужен скриптам и стилям; у больших двоичных ответов (видео, картинки) его не строим: тело отдаётся байтами в пятом элементе
+        let ct = r.header("content-type").unwrap_or("").to_ascii_lowercase();
+        let textual = ct.is_empty() || ct.starts_with("text/") || ["json", "javascript", "ecmascript", "xml", "html", "svg", "x-www-form"].iter().any(|k| ct.contains(k));
+        let text = if textual || r.body.len() <= (1 << 20) { r.text() } else { String::new() };
+        let buf = self.new_buf(r.body);
+        arr(vec![V::F(r.status as f64), V::S(text.into()), arr(h), V::S(r.url.as_str().into()), buf])
     }
     // отдать странице пришедшие ответы; wait — сколько можно ждать первого, если готовых нет
     pub(super) fn net_poll(&mut self, wait: Option<std::time::Duration>) -> usize {

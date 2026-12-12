@@ -1,0 +1,17 @@
+object function function function function function
+sync micro ub uv uv2 bg
+42 p
+ошибка: RangeError boom
+true true background user-visible
+follows-controller normal background>user-blocking:true
+отмена: AbortError
+отмена с причиной: причина
+true причина
+уже отменён: AbortError
+задержка: true
+now-bg delayed-ub
+before after-yield bg
+TypeError
+TypeError
+TypeError
+background true

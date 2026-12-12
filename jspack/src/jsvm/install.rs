@@ -65,6 +65,9 @@ pub(super) fn load_script(vm: &mut VM, cp: &mut Comp, tree: &Value, plain: bool,
     (pfid, top)
 }
 
+// вектор точной ёмкости: shrink_to_fit у mimalloc не трогает блок, пока тот больше половины прежнего
+pub(super) fn exact<T: Copy>(v: Vec<T>) -> Vec<T> { if v.capacity() > v.len() + v.len() / 32 + 1 { let mut n = Vec::with_capacity(v.len()); n.extend_from_slice(&v); n } else { v } }
+
 // подключить переведённые функции cp.fns[f0..] к исполнителю: общие таблицы, склейка, сжатие отдельным куском
 pub(super) fn install(vm: &mut VM, cp: &mut Comp, f0: usize, plain: bool, nofuse: bool, st: &mut Stat) {
     for i in vm.keys.len()..cp.strs.len() { let k = vm.key(cp.strs[i].clone()); debug_assert_eq!(k as usize, i); }
@@ -99,7 +102,7 @@ pub(super) fn install(vm: &mut VM, cp: &mut Comp, f0: usize, plain: bool, nofuse
     st.comp_bytes += seq.iter().map(|&t| varint(t)).sum::<usize>() + rules.iter().map(|&(a, b)| varint(a) + varint(b)).sum::<usize>();
     st.ins_bytes += ins.iter().map(|i| 1 + varint(i.a) + if i.b != 0 { varint(i.b) } else { 0 }).sum::<usize>();
     st.kinds += ins.len(); st.rules += rules.len();
-    let code = Code { seq, rules, base: nterm, ins };
+    let code = Code { seq: exact(seq), rules: exact(rules), base: nterm, ins: exact(ins) };
     let mut d = vec![0usize; code.rules.len()];
     for (i, &(a, b)) in code.rules.iter().enumerate() {
         let g = |s: u32, d: &Vec<usize>| if s < code.base { 0 } else { d[(s - code.base) as usize] };

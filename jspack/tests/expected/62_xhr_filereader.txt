@@ -1,0 +1,28 @@
+200 4 true [0, 1, 2, 3, 4, 255, 254]
+rs1 loadstart rs2 rs3 progress rs4 load loadend
+application/octet-stream
+true 8 image/png [137, 80, 78, 71, 13, 10, 26, 10]
+héllo héllo 200
+[1, 2] object
+null
+InvalidStateError
+200 [7, 8, 9] application/x-t 3
+200 application/x-t [7, 8, 9]
+TypeError
+0 0   null true
+1
+0 null
+2 héllo loadstart:0/6 progress:6/6 load:6/6 loadend:6/6
+true [0, 128, 255, 10]
+data:application/x-b;base64,AID/Cg==
+4 128 255
+data:application/octet-stream;base64,
+InvalidStateError
+2 null abort loadend
+abort loadend
+TypeError
+true blob 2
+n.txt
+s 1
+loadstart progress load loadend ok
+конец

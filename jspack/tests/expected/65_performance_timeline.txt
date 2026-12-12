@@ -1,0 +1,22 @@
+function function function function
+true true mark a 0 null
+5000 {"x":1}
+true measure a-b true null
+10 d
+5000 false
+mark:a:true:true:null | mark:b:true:true:{"x":1}
+a-b,opts,from-b
+1 0
+{"name":"b","entryType":"mark","startTime":5000,"duration":0,"detail":{"x":1}}
+5
+c,b
+0
+нет метки: SyntaxError
+InvalidModificationError
+TypeError
+TypeError
+TypeError
+sync done 0
+cb:mark/c:true
+o2:c,b:2
+3

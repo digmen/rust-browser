@@ -28,6 +28,9 @@ pub(super) struct Loop {
     pub(super) notified: Vec<V>,
 }
 
+// при одном и том же моменте: сначала обычные задачи и кадровые обратные вызовы, потом «конец кадра» (размеры, видимость), потом простой
+fn prio(kind: u8) -> u8 { match kind { 5 => 1, 3 => 2, _ => 0 } }
+
 pub(super) fn prom_of(v: &V) -> Option<Rc<RefCell<Prom>>> {
     if let V::O(o) = v { if let Kind::Promise(p) = &o.borrow().kind { return Some(p.clone()); } }
     None
@@ -170,7 +173,7 @@ impl VM {
         let mut deadline = cap.min(Instant::now() + GAP);
         loop {
             if self.net_pending() { n += self.net_poll(None); }
-            let next = (0..self.lp.timers.len()).min_by(|&a, &b| { let (x, y) = (&self.lp.timers[a], &self.lp.timers[b]); x.at.partial_cmp(&y.at).unwrap().then(x.seq.cmp(&y.seq)) });
+            let next = (0..self.lp.timers.len()).min_by(|&a, &b| { let (x, y) = (&self.lp.timers[a], &self.lp.timers[b]); x.at.partial_cmp(&y.at).unwrap().then(prio(x.kind).cmp(&prio(y.kind))).then(x.seq.cmp(&y.seq)) });
             let Some(i) = next.filter(|&i| self.lp.timers[i].at <= limit_ms && tasks <= 200_000) else {
                 let now = Instant::now();
                 if self.net_pending() && now < deadline && tasks <= 200_000 { if self.net_poll(Some(deadline - now)) > 0 { n += 1; deadline = cap.min(Instant::now() + GAP); continue; } }
@@ -185,12 +188,14 @@ impl VM {
             tasks += 1;
             let dm = self.drain_micro(); self.lp.nest = 0;
             n += 1 + dm + self.notify_rejections();
+            self.gc_cycles(false);
         }
         for p in std::mem::take(&mut self.lp.unhandled) {
             if let Some(pr) = prom_of(&p) { let (h, v) = { let b = pr.borrow(); (b.handled, b.val.clone()) }; if !h { self.report(&v, "необработанный отказ обещания"); } }
         }
         for e in &self.lp.errors { eprintln!("ошибка {}", e); }
         self.lp.errors.clear();
+        self.gc_cycles(true);
         n
     }
     pub(super) fn idle_deadline(&mut self) -> V {
@@ -285,10 +290,10 @@ impl VM {
             }
             QueueMicro => { self.lp.micro.push_back(Job::Call { f: a(0), args: vec![] }); V::U }
             SetTimer(kind) => {
-                let ms = if kind >= 2 { if kind == 2 { 16.0 } else if kind == 4 { 0.0 } else { 1.0 } } else { let m = to_n(&a(1)); let m = if m.is_nan() || m < 1.0 || m > 2147483647.0 { 1.0 } else { m }; if self.lp.nest + 1 > 5 { m.max(4.0) } else { m } };
+                let ms = if kind >= 2 { if kind == 2 || kind == 5 || kind == 3 { 16.0 } else if kind == 4 { 0.0 } else { 1.0 } } else { let m = to_n(&a(1)); let m = if m.is_nan() || m < 1.0 || m > 2147483647.0 { 1.0 } else { m }; if self.lp.nest + 1 > 5 { m.max(4.0) } else { m } };
                 self.lp.next_id += 1; self.lp.seq += 1;
                 let id = self.lp.next_id;
-                let at = self.lp.clock + if kind == 2 { (16.0 - self.lp.clock % 16.0).max(1.0) } else { ms };
+                let at = self.lp.clock + if kind == 2 || kind == 5 || kind == 3 { (16.0 - self.lp.clock % 16.0).max(1.0) } else { ms };
                 let extra = if kind < 2 && args.len() > 2 { args[2..].to_vec() } else if kind == 4 && args.len() > 1 { args[1..].to_vec() } else { vec![] };
                 self.lp.timers.push(Timer { id, at, seq: self.lp.seq, f: a(0), args: extra, every: if kind == 1 { Some(ms) } else { None }, kind, nest: if kind < 2 { self.lp.nest + 1 } else { 0 } });
                 V::F(id as f64)

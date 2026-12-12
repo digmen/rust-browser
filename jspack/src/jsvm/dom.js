@@ -213,6 +213,58 @@ function abortSig(s, r) { if (s._aborted) return; s._aborted = true; s._reason =
 const AbortController = iface('AbortController', null, function AbortController() { hide(this, '_s', mkSignal()); });
 def(AbortController.prototype, { get signal() { return this._s; }, abort(r) { abortSig(this._s, r); } });
 
+// ---------- планировщик задач: scheduler.postTask, TaskController ----------
+const TaskPriorityChangeEvent = evClass('TaskPriorityChangeEvent', Event, { previousPriority: 'user-visible' });
+const TaskSignal = iface('TaskSignal', AbortSignal);
+onProps(TaskSignal.prototype, ['prioritychange']);
+Object.defineProperty(TaskSignal.prototype, 'priority', { get() { return this._p; }, enumerable: true, configurable: true });
+const PRIOS = ['user-blocking', 'user-visible', 'background'];
+function prioOf(p, fn, what) { if (p === undefined) return 'user-visible'; p = String(p); if (PRIOS.indexOf(p) < 0) throw new TypeError("Failed to construct '" + fn + "': The provided value '" + p + "' is not a valid enum value of type TaskPriority."); return p; }
+function mkTaskSignal(p) { const s = Object.create(TaskSignal.prototype); s._aborted = false; s._reason = undefined; hide(s, '_p', p); return s; }
+TaskSignal.any = (xs, o) => {
+  const src = Array.from(xs); let p = o && o.priority !== undefined ? prioOf(o.priority, 'TaskSignal') : null;
+  if (p === null) { const f = src.find(x => x instanceof TaskSignal); p = f ? f._p : 'user-visible'; }
+  const s = mkTaskSignal(p);
+  for (const x of src) { if (x.aborted) { abortSig(s, x.reason); break; } x.addEventListener('abort', () => abortSig(s, x.reason)); }
+  return s;
+};
+const TaskController = iface('TaskController', AbortController, function TaskController(o) { hide(this, '_s', mkTaskSignal(prioOf(o && o.priority, 'TaskController'))); });
+def(TaskController.prototype, {
+  setPriority(p) {
+    p = String(p); if (PRIOS.indexOf(p) < 0) throw new TypeError("Failed to execute 'setPriority' on 'TaskController': The provided value '" + p + "' is not a valid enum value of type TaskPriority.");
+    const old = this._s._p; if (old === p) return; this._s._p = p; fire(this._s, 'prioritychange', { previousPriority: old }, TaskPriorityChangeEvent);
+  },
+});
+// три очереди по важности; одна задача планировщика на один ход цикла событий
+const schQ = { 'user-blocking': [], 'user-visible': [], 'background': [] }; let schBusy = false;
+function schPump() { if (schBusy) return; schBusy = true; postTask(schRun); }
+function schRun() {
+  schBusy = false;
+  for (const p of PRIOS) { const q = schQ[p]; while (q.length) { const t = q.shift(); if (t.done) continue; t.run(); if (q.length || PRIOS.some(x => schQ[x].length)) schPump(); return; } }
+}
+function schEnqueue(t, p) { t.prio = p; schQ[p].push(t); schPump(); }
+function schPost(cb, o, n) {
+    if (n < 1) throw new TypeError("Failed to execute 'postTask' on 'Scheduler': 1 argument required, but only 0 present.");
+    if (typeof cb !== 'function') throw new TypeError("Failed to execute 'postTask' on 'Scheduler': The callback provided as parameter 1 is not a function.");
+    o = o || {}; const sig = o.signal; const dyn = sig instanceof TaskSignal && o.priority === undefined;
+    const p = o.priority !== undefined ? prioOf(o.priority, 'postTask') : sig instanceof TaskSignal ? sig._p : 'user-visible';
+    return new Promise((res, rej) => {
+      if (sig && sig.aborted) return rej(sig.reason);
+      const t = { done: false, prio: p, run() { t.done = true; try { res(cb()); } catch (e) { rej(e); } } };
+      if (sig) sig.addEventListener('abort', () => { if (t.done) return; t.done = true; const q = schQ[t.prio], i = q.indexOf(t); if (i >= 0) q.splice(i, 1); if (t.timer) clearTimeout(t.timer); rej(sig.reason); });
+      if (dyn) sig.addEventListener('prioritychange', () => { if (t.done || t.timer) return; const q = schQ[t.prio], i = q.indexOf(t); if (i >= 0) { q.splice(i, 1); schEnqueue(t, sig._p); } });
+      const d = Number(o.delay) || 0;
+      if (d > 0) t.timer = setTimeout(() => { t.timer = 0; schEnqueue(t, dyn ? sig._p : p); }, d); else schEnqueue(t, p);
+    });
+  
+}
+const Scheduler = iface('Scheduler', null);
+def(Scheduler.prototype, {
+  postTask(cb, o) { try { return schPost(cb, o, arguments.length); } catch (e) { return Promise.reject(e); } },
+  yield() { return new Promise(res => schEnqueue({ done: false, run() { res(); } }, 'user-visible')); },
+});
+const theScheduler = Object.create(Scheduler.prototype);
+
 // ---------- узлы ----------
 const Node = iface('Node', EventTarget);
 const consts = { ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, CDATA_SECTION_NODE: 4, PROCESSING_INSTRUCTION_NODE: 7, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11,
@@ -728,14 +780,16 @@ reflect(G.HTMLIFrameElement.prototype, ['name', 'allow', 'width', 'height', 'src
 def(G.HTMLIFrameElement.prototype, { get sandbox() { return mkTokens(this, 'sandbox'); } });
 htmlClass('HTMLCanvasElement', ['canvas'], { getContext(t) { if (t !== '2d') return null; if (!this.__ctx2d) this.__ctx2d = new G.CanvasRenderingContext2D(this); return this.__ctx2d; }, toDataURL() { return 'data:,'; }, toBlob(cb) { setTimeout(() => cb(null), 0); }, get width() { return parseInt(attrGet(this, 'width'), 10) || 300; }, set width(v) { attrSet(this, 'width', String(v)); }, get height() { return parseInt(attrGet(this, 'height'), 10) || 150; }, set height(v) { attrSet(this, 'height', String(v)); }, captureStream() { return null; }, transferControlToOffscreen() { throw domErr('', 'InvalidStateError'); } });
 const TimeRanges = iface('TimeRanges', null);
-def(TimeRanges.prototype, { get length() { return 0; }, start() { throw domErr("Failed to execute 'start' on 'TimeRanges': The index provided (0) is greater than or equal to the maximum bound (0).", 'IndexSizeError'); }, end() { return this.start(); } });
+function mkRanges(r) { const o = Object.create(TimeRanges.prototype); hide(o, '_r', r); return o; }
+function rangeErr(n, i, len) { return domErr("Failed to execute '" + n + "' on 'TimeRanges': The index provided (" + i + ") is greater than or equal to the maximum bound (" + len + ").", 'IndexSizeError'); }
+def(TimeRanges.prototype, { get length() { return this._r.length; }, start(i) { i = i >>> 0; if (i >= this._r.length) throw rangeErr('start', i, this._r.length); return this._r[i][0]; }, end(i) { i = i >>> 0; if (i >= this._r.length) throw rangeErr('end', i, this._r.length); return this._r[i][1]; } });
 const HTMLMediaElement = htmlClass('HTMLMediaElement', [], {
   play() { return Promise.reject(domErr("play() failed because the user didn't interact with the document first.", 'NotAllowedError')); }, pause() { this._paused = true; }, load() {},
   canPlayType(t) { t = String(t); if (/codecs="?(avc1|mp4a|vp09|vp9|opus|vorbis)/.test(t)) return 'probably'; if (/^(video|audio)\/(mp4|webm)/.test(t)) return 'maybe'; return ''; },
   get paused() { return this._paused !== false; }, get ended() { return false; }, get seeking() { return false; }, get readyState() { return 0; }, get networkState() { return attrGet(this, 'src') ? 2 : 0; },
-  get currentTime() { return this._ct || 0; }, set currentTime(v) { this._ct = +v; }, get duration() { return NaN; }, get volume() { return this._vol === undefined ? 1 : this._vol; }, set volume(v) { this._vol = +v; },
+  get currentTime() { return this._ct || 0; }, set currentTime(v) { this._ct = +v; }, get duration() { return this._ms ? this._ms.duration : NaN; }, get volume() { return this._vol === undefined ? 1 : this._vol; }, set volume(v) { this._vol = +v; },
   get muted() { return !!this._mu; }, set muted(v) { this._mu = !!v; }, get playbackRate() { return this._pr || 1; }, set playbackRate(v) { this._pr = +v; }, get defaultPlaybackRate() { return 1; },
-  get buffered() { return Object.create(TimeRanges.prototype); }, get played() { return Object.create(TimeRanges.prototype); }, get seekable() { return Object.create(TimeRanges.prototype); },
+  get buffered() { return mkRanges(this._ms ? msBuffered(this._ms) : []); }, get played() { return mkRanges([]); }, get seekable() { const d = this._ms ? this._ms.duration : NaN; return mkRanges(d === d && d > 0 ? [[0, d]] : []); },
   get error() { return null; }, get currentSrc() { return this.src; }, get srcObject() { return this._so || null; }, set srcObject(v) { this._so = v; },
   get textTracks() { return Object.assign([], { addEventListener() {}, removeEventListener() {}, getTrackById() { return null; } }); }, addTextTrack() { return { mode: 'disabled', cues: [], addCue() {}, removeCue() {} }; },
   setMediaKeys() { return Promise.resolve(); }, get mediaKeys() { return null; }, setSinkId() { return Promise.resolve(); }, get sinkId() { return ''; },
@@ -1305,40 +1359,67 @@ function deliverMutations() {
   for (const o of list) { const q = o.takeRecords(); if (q.length) try { o._cb.call(o, q, o); } catch (e) { report(e); } }
 }
 
-// ---------- наблюдатели размеров и видимости (без раскладки: всё нулевое) ----------
-const ResizeObserver = iface('ResizeObserver', null, function ResizeObserver(cb) { hide(this, '_cb', cb); hide(this, '_t', []); });
-def(ResizeObserver.prototype, {
-  observe(t) { if (this._t.indexOf(t) >= 0) return; this._t.push(t); requestAnimationFrame(() => { if (this._t.indexOf(t) < 0) return; const w = estW(t); const r = mkRect(0, 0, w, 0); const sz = [{ inlineSize: w, blockSize: 0 }]; try { this._cb([{ target: t, contentRect: r, borderBoxSize: sz, contentBoxSize: sz, devicePixelContentBoxSize: sz }], this); } catch (e) { report(e); } }); },
-  unobserve(t) { const i = this._t.indexOf(t); if (i >= 0) this._t.splice(i, 1); }, disconnect() { this._t = []; },
+// ---------- наблюдатели размеров и видимости ----------
+// Порядок как у браузера на каждом кадре: обратные вызовы requestAnimationFrame -> ResizeObserver -> IntersectionObserver,
+// всё это одной задачей «конец кадра» (после всех rAF этого кадра). Раскладки в движке нет: размеры и видимость оценочные.
+const afterFrame = G.__afterFrame; delete G.__afterFrame;
+const postTask = G.setImmediate; // задачи без зажима по времени (MessageChannel); у страницы setImmediate убирается в host.load, как в браузере
+let feT = 0;
+function feKick() { if (!feT) feT = afterFrame(frameEnd); }
+function frameEnd() { feT = 0; roRun(); ioRun(); }
+const roLive = new Set();
+const ResizeObserver = iface('ResizeObserver', null, function ResizeObserver(cb) {
+  if (arguments.length < 1) throw new TypeError("Failed to construct 'ResizeObserver': 1 argument required, but only 0 present.");
+  if (typeof cb !== 'function') throw new TypeError("Failed to construct 'ResizeObserver': The callback provided as parameter 1 is not a function.");
+  hide(this, '_cb', cb); hide(this, '_t', []); hide(this, '_last', new Map());
 });
-const IntersectionObserver = iface('IntersectionObserver', null, function IntersectionObserver(cb, o) { hide(this, '_cb', cb); hide(this, '_t', []); this.root = (o && o.root) || null; this.rootMargin = (o && o.rootMargin) || '0px 0px 0px 0px'; this.thresholds = [].concat((o && o.threshold) || 0); });
+function roEntry(t, w) {
+  const e = Object.create(G.ResizeObserverEntry.prototype); const sz = Object.freeze([Object.freeze({ inlineSize: w, blockSize: 0 })]);
+  hide(e, '_c', { target: t, contentRect: mkRect(0, 0, w, 0), borderBoxSize: sz, contentBoxSize: sz, devicePixelContentBoxSize: sz }); return e;
+}
+function roRun() {
+  for (const o of Array.from(roLive)) {
+    const ch = [];
+    for (const t of o._t) { const w = estW(t); if (o._last.get(t) !== w) { o._last.set(t, w); ch.push(roEntry(t, w)); } }
+    if (ch.length) try { o._cb.call(o, ch, o); } catch (e) { report(e); }
+  }
+}
+def(ResizeObserver.prototype, {
+  observe(t, o) {
+    if (arguments.length < 1) throw new TypeError("Failed to execute 'observe' on 'ResizeObserver': 1 argument required, but only 0 present.");
+    if (!(t instanceof Element)) throw new TypeError("Failed to execute 'observe' on 'ResizeObserver': parameter 1 is not of type 'Element'.");
+    if (this._t.indexOf(t) >= 0) return; this._t.push(t); roLive.add(this); feKick();
+  },
+  unobserve(t) { const i = this._t.indexOf(t); if (i >= 0) { this._t.splice(i, 1); this._last.delete(t); } if (!this._t.length) roLive.delete(this); },
+  disconnect() { this._t = []; this._last.clear(); roLive.delete(this); },
+});
+const IntersectionObserver = iface('IntersectionObserver', null, function IntersectionObserver(cb, o) {
+  if (typeof cb !== 'function') throw new TypeError("Failed to construct 'IntersectionObserver': The callback provided as parameter 1 is not a function.");
+  hide(this, '_cb', cb); hide(this, '_t', []); hide(this, '_q', []); this.root = (o && o.root) || null; this.rootMargin = (o && o.rootMargin) || '0px 0px 0px 0px'; this.thresholds = [].concat((o && o.threshold) || 0);
+});
 // раскладки в движке нет: картинку на видимом месте считаем попавшей в окно (ленивые превью), остальное — нет
 // (бесконечная подгрузка не запускается сама). Состояние пересматривается, пока за целью следят, как в браузере.
-const ioLive = new Set(); let ioTimer = 0;
+const ioLive = new Set(); let ioPoll = 0;
 function ioVis(t) { return t.localName === 'img' ? estW(t) : 0; }
 function ioEntry(t, w) { const r = mkRect(0, 0, w, w ? 1 : 0); const e = Object.create(G.IntersectionObserverEntry.prototype); hide(e, '_i', w > 0); return Object.assign(e, { target: t, time: performance.now(), rootBounds: mkRect(0, 0, G.innerWidth, G.innerHeight), boundingClientRect: r, intersectionRect: r, isVisible: w > 0 }); }
-function ioScan() {
-  ioTimer = 0;
-  for (const o of ioLive) {
-    const ch = [];
-    for (const t of o._t) { const w = ioVis(t); const was = o._s.get(t); if (was === undefined || (was > 0) !== (w > 0)) { o._s.set(t, w); ch.push(ioEntry(t, w)); } }
-    if (ch.length) try { o._cb(ch, o); } catch (e) { report(e); }
+function ioRun() {
+  for (const o of Array.from(ioLive)) {
+    for (const t of o._t) { const w = ioVis(t); const was = o._s.get(t); if (was === undefined || (was > 0) !== (w > 0)) { o._s.set(t, w); o._q.push(ioEntry(t, w)); } }
+    const ch = o._q; o._q = [];
+    if (ch.length) try { o._cb.call(o, ch, o); } catch (e) { report(e); }
     if (!o._t.length) ioLive.delete(o);
   }
-  if (!ioTimer && ioLive.size && [...ioLive].some(o => o._t.some(t => t.localName === 'img'))) ioTimer = setTimeout(ioScan, 100);
+  if (!ioPoll && ioLive.size && [...ioLive].some(o => o._t.some(t => t.localName === 'img'))) ioPoll = setTimeout(() => { ioPoll = 0; feKick(); }, 100);
 }
-function ioKick() { if (!ioTimer) ioTimer = setTimeout(ioScan, 0); }
 def(IntersectionObserver.prototype, {
-  observe(t) { if (!this._s) hide(this, '_s', new Map()); if (this._t.indexOf(t) >= 0) return; this._t.push(t); this._s.delete(t); ioLive.add(this); ioKick(); },
-  unobserve(t) { const i = this._t.indexOf(t); if (i >= 0) this._t.splice(i, 1); if (this._s) this._s.delete(t); }, disconnect() { this._t = []; if (this._s) this._s.clear(); ioLive.delete(this); }, takeRecords() { return []; },
+  observe(t) { if (!(t instanceof Element)) throw new TypeError("Failed to execute 'observe' on 'IntersectionObserver': parameter 1 is not of type 'Element'."); if (!this._s) hide(this, '_s', new Map()); if (this._t.indexOf(t) >= 0) return; this._t.push(t); this._s.delete(t); ioLive.add(this); feKick(); },
+  unobserve(t) { const i = this._t.indexOf(t); if (i >= 0) this._t.splice(i, 1); if (this._s) this._s.delete(t); }, disconnect() { this._t = []; this._q = []; if (this._s) this._s.clear(); ioLive.delete(this); }, takeRecords() { const q = this._q; this._q = []; return q; },
 });
 iface('IntersectionObserverEntry', null); iface('ResizeObserverEntry', null);
+for (const k of ['target', 'contentRect', 'borderBoxSize', 'contentBoxSize', 'devicePixelContentBoxSize']) Object.defineProperty(G.ResizeObserverEntry.prototype, k, { get() { return this._c[k]; }, enumerable: true, configurable: true });
 // по этим полям в прототипе страницы узнают «настоящий» IntersectionObserver и не ставят свою замену
 Object.defineProperty(G.IntersectionObserverEntry.prototype, 'isIntersecting', { get() { return this._i; }, configurable: true });
 Object.defineProperty(G.IntersectionObserverEntry.prototype, 'intersectionRatio', { get() { return this._i ? 1 : 0; }, configurable: true });
-const PerformanceObserver = iface('PerformanceObserver', null, function PerformanceObserver(cb) { this._cb = cb; });
-def(PerformanceObserver.prototype, { observe() {}, disconnect() {}, takeRecords() { return []; } });
-PerformanceObserver.supportedEntryTypes = ['element', 'event', 'first-input', 'largest-contentful-paint', 'layout-shift', 'long-animation-frame', 'longtask', 'mark', 'measure', 'navigation', 'paint', 'resource', 'visibility-state'];
 iface('ReportingObserver', null, function ReportingObserver() {}); G.ReportingObserver.prototype.observe = function () {}; G.ReportingObserver.prototype.disconnect = function () {};
 
 // ---------- стили страницы ----------
@@ -1552,124 +1633,663 @@ def(Headers.prototype, {
   keys() { return this._l.map(x => x[0]).sort()[Symbol.iterator](); }, values() { return this._l.slice().sort((a, b) => a[0] < b[0] ? -1 : 1).map(x => x[1])[Symbol.iterator](); }, entries() { return this._l.slice().sort((a, b) => a[0] < b[0] ? -1 : 1).map(x => x.slice())[Symbol.iterator](); },
 });
 Headers.prototype[Symbol.iterator] = Headers.prototype.entries;
-function bodyText(b) { if (b == null) return ''; if (typeof b === 'string') return b; if (b instanceof URLSearchParams) return b.toString(); if (b instanceof Blob) return b._text(); if (b instanceof ArrayBuffer) return new TextDecoder().decode(new Uint8Array(b)); if (ArrayBuffer.isView(b)) return new TextDecoder().decode(new Uint8Array(b.buffer, b.byteOffset, b.byteLength)); return String(b); }
-const bodyMixin = {
-  text() { if (this.bodyUsed) return Promise.reject(new TypeError("Failed to execute 'text' on '" + (this instanceof Request ? 'Request' : 'Response') + "': body stream already read")); this._used = true; return Promise.resolve(bodyText(this._body)); },
-  json() { return this.text().then(t => JSON.parse(t)); },
-  arrayBuffer() { return this.text().then(t => new TextEncoder().encode(t).buffer); },
-  blob() { return this.text().then(t => new Blob([t], { type: this.headers.get('content-type') || '' })); },
-  formData() { return this.text().then(t => { const f = new FormData(); new URLSearchParams(t).forEach((v, k) => f.append(k, v)); return f; }); },
-  get bodyUsed() { return !!this._used; }, get body() { return this._body == null ? null : { locked: false, getReader: () => { let done = false; const t = new TextEncoder().encode(bodyText(this._body)); return { read: () => Promise.resolve(done ? { done: true, value: undefined } : (done = true, { done: false, value: t })), releaseLock() {}, cancel() { return Promise.resolve(); } }; } }; },
+// ---------- Потоки (Streams): ReadableStream, WritableStream, TransformStream, TextEncoder/DecoderStream ----------
+function capP() { let res, rej; const p = new Promise((a, b) => { res = a; rej = b; }); return { p, res, rej }; }
+const noopF = () => {};
+function sizeOf(st, c) { return st.size ? st.size(c) : 1; }
+function hwmOf(v, d) { if (v === undefined) return d; v = Number(v); if (v !== v || v < 0) throw new RangeError('Invalid highWaterMark'); return v; }
+function rsDesired(st) { return st.state === 'errored' ? null : st.state === 'closed' ? 0 : st.hwm - st.qs; }
+function rsShouldPull(st) { if (st.state !== 'readable' || st.closeReq || !st.started) return false; if (st.reader && st.reqs.length > 0) return true; return rsDesired(st) > 0; }
+function rsPull(st) {
+  if (!rsShouldPull(st)) return;
+  if (st.pulling) { st.again = true; return; }
+  st.pulling = true;
+  let r; try { r = st.src.pull ? st.src.pull.call(st.src, st.ctl) : undefined; } catch (e) { st.pulling = false; rsError(st, e); return; }
+  Promise.resolve(r).then(() => { st.pulling = false; if (st.again) { st.again = false; rsPull(st); } }, e => rsError(st, e));
+}
+function rsClose(st) {
+  if (st.state !== 'readable') return;
+  st.state = 'closed';
+  if (st.reader) { st.reader._c.res(); for (const q of st.reqs) q.res({ value: undefined, done: true }); st.reqs = []; }
+}
+function rsError(st, e) {
+  if (st.state !== 'readable') return;
+  st.state = 'errored'; st.err = e; st.q = []; st.qs = 0;
+  if (st.reader) { st.reader._c.rej(e); st.reader._c.p.catch(noopF); for (const q of st.reqs) q.rej(e); st.reqs = []; }
+}
+function rsEnqueue(st, chunk) {
+  if (st.closeReq || st.state !== 'readable') throw new TypeError('Invalid state: Controller is already closed');
+  if (st.bytes && !ArrayBuffer.isView(chunk)) throw new TypeError('chunk must be an ArrayBufferView');
+  if (st.reader && st.reqs.length) st.reqs.shift().res({ value: chunk, done: false });
+  else {
+    let sz; try { sz = Number(sizeOf(st, chunk)); if (sz !== sz || sz < 0 || sz === Infinity) throw new RangeError('The return value of a queuing strategy\'s size function must be a finite, non-NaN, non-negative number'); } catch (e) { rsError(st, e); throw e; }
+    st.q.push({ chunk, sz }); st.qs += sz;
+  }
+  rsPull(st);
+}
+function rsRead(st) {
+  st.disturbed = true;
+  if (st.state === 'closed') return Promise.resolve({ value: undefined, done: true });
+  if (st.state === 'errored') return Promise.reject(st.err);
+  if (st.q.length) {
+    const e = st.q.shift(); st.qs -= e.sz;
+    if (st.closeReq && !st.q.length) rsClose(st); else rsPull(st);
+    return Promise.resolve({ value: e.chunk, done: false });
+  }
+  const c = capP(); st.reqs.push(c); rsPull(st); return c.p;
+}
+function rsCancel(st, reason) {
+  st.disturbed = true;
+  if (st.state === 'closed') return Promise.resolve();
+  if (st.state === 'errored') return Promise.reject(st.err);
+  rsClose(st); st.q = []; st.qs = 0;
+  let r; try { r = st.src.cancel ? st.src.cancel.call(st.src, reason) : undefined; } catch (e) { return Promise.reject(e); }
+  return Promise.resolve(r).then(() => undefined);
+}
+const ReadableStreamDefaultController = iface('ReadableStreamDefaultController', null);
+const ReadableByteStreamController = iface('ReadableByteStreamController', null);
+for (const C of [ReadableStreamDefaultController, ReadableByteStreamController]) def(C.prototype, {
+  get desiredSize() { return rsDesired(this._st); },
+  enqueue(c) { rsEnqueue(this._st, c); },
+  close() { const st = this._st; if (st.closeReq || st.state !== 'readable') throw new TypeError('Invalid state: Controller is already closed'); st.closeReq = true; if (!st.q.length) rsClose(st); },
+  error(e) { rsError(this._st, e); },
+});
+def(ReadableByteStreamController.prototype, { get byobRequest() { return null; } });
+const ReadableStream = iface('ReadableStream', null, function ReadableStream(src, strat) {
+  src = src === undefined ? {} : src; strat = strat || {};
+  const type = src.type; if (type !== undefined && String(type) !== 'bytes') throw new RangeError("Failed to construct 'ReadableStream': The underlying source's type must be 'bytes'");
+  const bytes = type !== undefined;
+  const st = { state: 'readable', q: [], qs: 0, hwm: 1, size: null, reader: null, reqs: [], started: false, pulling: false, again: false, closeReq: false, err: undefined, src, ctl: null, bytes, disturbed: false };
+  st.hwm = hwmOf(strat.highWaterMark, bytes ? 0 : 1); st.size = bytes ? c => c.byteLength : strat.size || null;
+  hide(this, '_s', st);
+  const ctl = Object.create((bytes ? ReadableByteStreamController : ReadableStreamDefaultController).prototype); hide(ctl, '_st', st); st.ctl = ctl;
+  let r; try { r = src.start ? src.start.call(src, ctl) : undefined; } catch (e) { rsError(st, e); return; }
+  Promise.resolve(r).then(() => { st.started = true; rsPull(st); }, e => rsError(st, e));
+});
+const ReadableStreamDefaultReader = iface('ReadableStreamDefaultReader', null, function ReadableStreamDefaultReader(stream) {
+  if (!(stream instanceof ReadableStream)) throw new TypeError("Failed to construct 'ReadableStreamDefaultReader': parameter 1 is not of type 'ReadableStream'.");
+  const st = stream._s; if (st.reader) throw new TypeError('ReadableStreamDefaultReader constructor can only accept readable streams that are not yet locked to a reader');
+  st.reader = this; hide(this, '_st', st); const c = capP(); c.p.catch(noopF); hide(this, '_c', c);
+  if (st.state === 'closed') c.res(); else if (st.state === 'errored') c.rej(st.err);
+});
+def(ReadableStreamDefaultReader.prototype, {
+  get closed() { return this._c.p; },
+  read() { const st = this._st; if (st.reader !== this) return Promise.reject(new TypeError('This readable stream reader has been released and cannot be used to read from its previous owner stream')); return rsRead(st); },
+  cancel(r) { const st = this._st; if (st.reader !== this) return Promise.reject(new TypeError('This readable stream reader has been released and cannot be used to cancel its previous owner stream')); return rsCancel(st, r); },
+  releaseLock() {
+    const st = this._st; if (st.reader !== this) return;
+    const e = new TypeError('Reader was released');
+    for (const q of st.reqs) q.rej(e); st.reqs = [];
+    if (st.state === 'readable') { const c = capP(); c.rej(e); c.p.catch(noopF); this._c = c; } else this._c.p.catch(noopF);
+    st.reader = null;
+  },
+});
+def(ReadableStream.prototype, {
+  get locked() { return !!this._s.reader; },
+  getReader(o) { if (o && o.mode === 'byob') throw new TypeError("Failed to execute 'getReader' on 'ReadableStream': BYOB readers are not supported"); return new ReadableStreamDefaultReader(this); },
+  cancel(r) { if (this._s.reader) return Promise.reject(new TypeError('Cannot cancel a stream that already has a reader')); return rsCancel(this._s, r); },
+  tee() {
+    const r = this.getReader(); let reading = false, again = false, c1 = false, c2 = false, k1, k2, rs1, rs2; const done = capP();
+    const pull = () => {
+      if (reading) { again = true; return Promise.resolve(); }
+      reading = true;
+      r.read().then(x => {
+        reading = false;
+        if (x.done) { if (!c1) k1.close(); if (!c2) k2.close(); done.res(); return; }
+        if (!c1) k1.enqueue(x.value); if (!c2) k2.enqueue(x.value);
+        if (again) { again = false; pull(); }
+      }, noopF);
+      return Promise.resolve();
+    };
+    const cancel = (n) => (reason) => {
+      if (n === 1) { c1 = true; rs1 = reason; } else { c2 = true; rs2 = reason; }
+      if (c1 && c2) r.cancel([rs1, rs2]).then(done.res, done.rej);
+      return done.p;
+    };
+    const b1 = new ReadableStream({ start(c) { k1 = c; }, pull, cancel: cancel(1) }), b2 = new ReadableStream({ start(c) { k2 = c; }, pull, cancel: cancel(2) });
+    r.closed.catch(e => { k1.error(e); k2.error(e); if (!c1 || !c2) done.res(); });
+    return [b1, b2];
+  },
+  pipeTo(dest, o) {
+    o = o || {};
+    if (!(dest instanceof WritableStream)) return Promise.reject(new TypeError("Failed to execute 'pipeTo' on 'ReadableStream': parameter 1 is not of type 'WritableStream'."));
+    if (this._s.reader) return Promise.reject(new TypeError('ReadableStream is locked'));
+    if (dest._s.writer) return Promise.reject(new TypeError('WritableStream is locked'));
+    const reader = this.getReader(), writer = dest.getWriter(), rs = this._s, ws = dest._s, sig = o.signal;
+    return new Promise((res, rej) => {
+      let over = false, last = Promise.resolve(), rd = Promise.resolve();
+      const fin = (err, isErr) => { if (over) return; over = true; if (sig) sig.removeEventListener('abort', onAbort); writer.releaseLock(); reader.releaseLock(); isErr ? rej(err) : res(); };
+      const shutdownWith = (action, err, isErr) => { if (over) return; over = true; if (sig) sig.removeEventListener('abort', onAbort); rd.then(noopF, noopF).then(() => last).then(noopF, noopF).then(() => action ? action() : undefined).then(() => { writer.releaseLock(); reader.releaseLock(); isErr ? rej(err) : res(); }, e => { writer.releaseLock(); reader.releaseLock(); rej(e); }); };
+      const onAbort = () => {
+        const e = sig.reason !== undefined ? sig.reason : new DOMException('This operation was aborted', 'AbortError');
+        const acts = []; if (!o.preventAbort) acts.push(() => ws.state === 'writable' ? writer.abort(e) : undefined); if (!o.preventCancel) acts.push(() => rs.state === 'readable' ? reader.cancel(e) : undefined);
+        shutdownWith(() => Promise.all(acts.map(f => f())), e, true);
+      };
+      if (sig) { if (sig.aborted) { onAbort(); return; } sig.addEventListener('abort', onAbort); }
+      reader.closed.then(() => { if (!o.preventClose) shutdownWith(() => ws.state === 'errored' ? Promise.reject(ws.err) : ws.state === 'writable' || ws.closeReq ? writer.close() : undefined); else shutdownWith(null); }, e => { if (!o.preventAbort) shutdownWith(() => writer.abort(e), e, true); else shutdownWith(null, e, true); });
+      writer.closed.then(() => { if (over) return; const e = new TypeError('the destination writable stream closed before all data could be piped to it'); if (!o.preventCancel) shutdownWith(() => reader.cancel(e), e, true); else shutdownWith(null, e, true); }, e => { if (!o.preventCancel) shutdownWith(() => reader.cancel(e), e, true); else shutdownWith(null, e, true); });
+      const loop = () => {
+        if (over) return;
+        writer.ready.then(() => { if (over) return; rd = reader.read().then(x => { if (x.done) return; last = writer.write(x.value); last.catch(noopF); loop(); }); return rd; }).catch(noopF);
+      };
+      loop();
+    });
+  },
+  pipeThrough(pair, o) {
+    if (!pair || !pair.readable || !pair.writable) throw new TypeError("Failed to execute 'pipeThrough' on 'ReadableStream': parameter 1 is not of type 'ReadableWritablePair'.");
+    if (this._s.reader) throw new TypeError('Failed to execute \'pipeThrough\' on \'ReadableStream\': Cannot pipe a locked stream');
+    this.pipeTo(pair.writable, o).catch(noopF); return pair.readable;
+  },
+  values(o) {
+    const reader = this.getReader(), keep = o && o.preventCancel;
+    const it = { next() { return reader.read().then(x => { if (x.done) reader.releaseLock(); return x; }, e => { reader.releaseLock(); throw e; }); },
+      return(v) { if (!keep) { const p = reader.cancel(v); reader.releaseLock(); return p.then(() => ({ value: v, done: true })); } reader.releaseLock(); return Promise.resolve({ value: v, done: true }); } };
+    it[Symbol.asyncIterator] = function () { return this; }; return it;
+  },
+});
+ReadableStream.prototype[Symbol.asyncIterator] = ReadableStream.prototype.values;
+ReadableStream.from = function (src) {
+  let it; const sync = src != null && typeof src[Symbol.iterator] === 'function' && typeof src[Symbol.asyncIterator] !== 'function';
+  if (src != null && typeof src[Symbol.asyncIterator] === 'function') it = src[Symbol.asyncIterator](); else if (src != null && typeof src[Symbol.iterator] === 'function') it = src[Symbol.iterator](); else throw new TypeError('ReadableStream.from requires an iterable');
+  return new ReadableStream({
+    pull(c) { return Promise.resolve(it.next()).then(x => { if (x.done) c.close(); else return Promise.resolve(sync ? x.value : x.value).then(v => c.enqueue(v)); }); },
+    cancel(r) { return it.return ? Promise.resolve(it.return(r)).then(() => undefined) : undefined; },
+  }, { highWaterMark: 0 });
 };
+// ---- WritableStream ----
+function wsBp(st) { return st.hwm - st.qs <= 0; }
+function wsUpdateBp(st) {
+  const bp = wsBp(st) || st.closeReq; // закрываемый поток считается заполненным
+  if (st.writer && bp !== st.bp) { if (bp) st.writer._r = capP(); else st.writer._r.res(); }
+  st.bp = bp;
+}
+function wsError(st, e) {
+  if (st.state === 'errored' || st.state === 'closed') return;
+  st.state = 'errored'; st.err = e;
+  for (const w of st.q) w.d.rej(e); st.q = []; st.qs = 0;
+  if (st.closeReq) { st.closeReq.rej(e); st.closeReq = null; }
+  if (st.writer) { st.writer._c.rej(e); st.writer._c.p.catch(noopF); st.writer._r.rej(e); st.writer._r.p.catch(noopF); }
+}
+function wsProcess(st) {
+  if (st.writing || !st.started || st.state !== 'writable' && st.state !== 'closing') return;
+  if (st.q.length) {
+    const w = st.q[0]; st.writing = true;
+    let r; try { r = st.sink.write ? st.sink.write.call(st.sink, w.chunk, st.ctl) : undefined; } catch (e) { st.writing = false; wsError(st, e); return; }
+    Promise.resolve(r).then(() => { st.writing = false; if (st.state === 'errored') return; st.q.shift(); st.qs -= w.sz; w.d.res(); wsUpdateBp(st); wsProcess(st); }, e => { st.writing = false; wsError(st, e); });
+    return;
+  }
+  if (st.closeReq && st.state === 'closing' && !st.closing) {
+    st.closing = true; const d = st.closeReq;
+    let r; try { r = st.sink.close ? st.sink.close.call(st.sink) : undefined; } catch (e) { wsError(st, e); return; }
+    Promise.resolve(r).then(() => { if (st.state === 'errored') return; st.state = 'closed'; st.closeReq = null; d.res(); if (st.writer) st.writer._c.res(); }, e => wsError(st, e));
+  }
+}
+const WritableStreamDefaultController = iface('WritableStreamDefaultController', null);
+def(WritableStreamDefaultController.prototype, { error(e) { if (this._st.state === 'writable' || this._st.state === 'closing') wsError(this._st, e); }, get signal() { return this._st.abortCtl.signal; } });
+const WritableStream = iface('WritableStream', null, function WritableStream(sink, strat) {
+  sink = sink === undefined ? {} : sink; strat = strat || {};
+  if (sink.type !== undefined) throw new RangeError('Invalid type is specified');
+  const st = { state: 'writable', err: undefined, sink, hwm: hwmOf(strat.highWaterMark, 1), size: strat.size || null, q: [], qs: 0, writing: false, closeReq: null, closing: false, writer: null, started: false, bp: false, ctl: null, abortCtl: new AbortController() };
+  hide(this, '_s', st);
+  const ctl = Object.create(WritableStreamDefaultController.prototype); hide(ctl, '_st', st); st.ctl = ctl;
+  st.bp = wsBp(st);
+  let r; try { r = sink.start ? sink.start.call(sink, ctl) : undefined; } catch (e) { wsError(st, e); return; }
+  Promise.resolve(r).then(() => { st.started = true; wsProcess(st); }, e => wsError(st, e));
+});
+const WritableStreamDefaultWriter = iface('WritableStreamDefaultWriter', null, function WritableStreamDefaultWriter(stream) {
+  if (!(stream instanceof WritableStream)) throw new TypeError("Failed to construct 'WritableStreamDefaultWriter': parameter 1 is not of type 'WritableStream'.");
+  const st = stream._s; if (st.writer) throw new TypeError('Failed to construct \'WritableStreamDefaultWriter\': Cannot create a writer for a locked stream');
+  st.writer = this; hide(this, '_st', st);
+  const c = capP(), r = capP(); c.p.catch(noopF); r.p.catch(noopF); hide(this, '_c', c); hide(this, '_r', r);
+  if (st.state === 'errored') { c.rej(st.err); r.rej(st.err); } else if (st.state === 'closed') { c.res(); r.res(); } else if (!st.bp && !st.closeReq) r.res();
+});
+def(WritableStreamDefaultWriter.prototype, {
+  get closed() { return this._c.p; }, get ready() { return this._r.p; },
+  get desiredSize() { const st = this._st; return st.state === 'errored' ? null : st.state === 'closed' ? 0 : st.hwm - st.qs; },
+  write(chunk) {
+    const st = this._st; if (st.writer !== this) return Promise.reject(new TypeError('This writable stream writer has been released and cannot be used to monitor the stream\'s state'));
+    if (st.state === 'errored') return Promise.reject(st.err);
+    if (st.state !== 'writable') return Promise.reject(new TypeError('Cannot write to a closing or closed writable stream'));
+    let sz = 1; try { if (st.size) sz = Number(st.size(chunk)); } catch (e) { wsError(st, e); return Promise.reject(e); }
+    const d = capP(); st.q.push({ chunk, sz, d }); st.qs += sz; wsUpdateBp(st); wsProcess(st); return d.p;
+  },
+  close() {
+    const st = this._st; if (st.writer !== this) return Promise.reject(new TypeError('Writer released'));
+    if (st.state === 'errored') return Promise.reject(st.err);
+    if (st.state !== 'writable') return Promise.reject(new TypeError('Cannot close a closing or closed writable stream'));
+    st.state = 'closing'; st.closeReq = capP(); wsUpdateBp(st); wsProcess(st); return st.closeReq.p;
+  },
+  abort(reason) {
+    const st = this._st; if (st.writer !== this) return Promise.reject(new TypeError('Writer released'));
+    return wsAbort(st, reason);
+  },
+  releaseLock() {
+    const st = this._st; if (st.writer !== this) return;
+    const e = new TypeError('Writer was released and can no longer be used to monitor the stream\'s closedness');
+    const c = capP(), r = capP(); c.rej(e); r.rej(e); c.p.catch(noopF); r.p.catch(noopF); this._c = c; this._r = r; st.writer = null;
+  },
+});
+function wsAbort(st, reason) {
+  if (st.state === 'closed' || st.state === 'errored') return Promise.resolve();
+  try { st.abortCtl.abort(reason); } catch (e) {}
+  const was = st.state; wsError(st, reason);
+  let r; try { r = st.sink.abort ? st.sink.abort.call(st.sink, reason) : undefined; } catch (e) { return Promise.reject(e); }
+  return Promise.resolve(r).then(() => undefined);
+}
+def(WritableStream.prototype, {
+  get locked() { return !!this._s.writer; },
+  getWriter() { return new WritableStreamDefaultWriter(this); },
+  abort(r) { if (this._s.writer) return Promise.reject(new TypeError('Cannot abort a stream that already has a writer')); return wsAbort(this._s, r); },
+  close() { if (this._s.writer) return Promise.reject(new TypeError('Cannot close a stream that already has a writer')); const w = new WritableStreamDefaultWriter(this); const p = w.close(); w.releaseLock(); return p; },
+});
+// ---- TransformStream ----
+const TransformStreamDefaultController = iface('TransformStreamDefaultController', null);
+def(TransformStreamDefaultController.prototype, {
+  get desiredSize() { return rsDesired(this._t.rs); },
+  enqueue(c) { tsEnqueue(this._t, c); },
+  error(e) { tsError(this._t, e); },
+  terminate() { const t = this._t; rsClose(t.rs); t.rs.q = []; t.rs.qs = 0; const e = new TypeError('TransformStream terminated'); wsError(t.ws, e); tsBp(t, false); },
+});
+function tsBp(t, b) { if (t.bp === b) return; if (t.bpP) t.bpP.res(); t.bp = b; t.bpP = b ? capP() : null; if (!b) { /* снято */ } }
+function tsEnqueue(t, c) {
+  const rs = t.rs; if (rs.closeReq || rs.state !== 'readable') throw new TypeError('Invalid state: Controller is already closed');
+  try { rsEnqueue(rs, c); } catch (e) { tsError(t, e); throw rs.err; }
+  const bp = rsDesired(rs) <= 0; if (bp !== t.bp) tsBp(t, bp);
+}
+function tsError(t, e) { rsError(t.rs, e); wsError(t.ws, e); tsBp(t, false); }
+const TransformStream = iface('TransformStream', null, function TransformStream(tr, ws, rs) {
+  tr = tr === undefined ? {} : tr; ws = ws || {}; rs = rs || {};
+  if (tr.readableType !== undefined || tr.writableType !== undefined) throw new RangeError('Invalid type is specified');
+  const t = { rs: null, ws: null, bp: true, bpP: capP(), ctl: null };
+  const ctl = Object.create(TransformStreamDefaultController.prototype); hide(ctl, '_t', t); t.ctl = ctl;
+  const started = capP();
+  const readable = new ReadableStream({
+    start() { return started.p; },
+    pull() { tsBp(t, false); return Promise.resolve(); },
+    cancel(r) { tsError(t, r); return Promise.resolve(); },
+  }, { highWaterMark: hwmOf(rs.highWaterMark, 0), size: rs.size });
+  const writable = new WritableStream({
+    start() { return started.p; },
+    write(chunk) {
+      if (t.ws.state === 'errored') throw t.ws.err;
+      const run = () => { if (!tr.transform) { tsEnqueue(t, chunk); return; } return tr.transform.call(tr, chunk, ctl); };
+      return t.bp ? t.bpP.p.then(run) : Promise.resolve().then(run);
+    },
+    close() { let r; try { r = tr.flush ? tr.flush.call(tr, ctl) : undefined; } catch (e) { tsError(t, e); throw e; } return Promise.resolve(r).then(() => { if (t.rs.state === 'readable') { t.rs.closeReq = true; if (!t.rs.q.length) rsClose(t.rs); } }, e => { tsError(t, e); throw e; }); },
+    abort(r) { tsError(t, r); },
+  }, { highWaterMark: hwmOf(ws.highWaterMark, 1), size: ws.size });
+  t.rs = readable._s; t.ws = writable._s;
+  hide(this, '_t', t); hide(this, '_r', readable); hide(this, '_w', writable);
+  let sr; try { sr = tr.start ? tr.start.call(tr, ctl) : undefined; } catch (e) { tsError(t, e); started.res(); return; }
+  Promise.resolve(sr).then(started.res, e => { tsError(t, e); started.res(); });
+});
+def(TransformStream.prototype, { get readable() { return this._r; }, get writable() { return this._w; } });
+// ---- TextEncoder/Decoder (обёртки над встроенными) ----
+const nativeTE = G.TextEncoder, nativeTD = G.TextDecoder;
+const TEncoder = iface('TextEncoder', null, function TextEncoder() { if (!new.target) throw new TypeError("Class constructor TextEncoder cannot be invoked without 'new'"); });
+def(TEncoder.prototype, {
+  get encoding() { return 'utf-8'; },
+  encode(s) { return teNative.encode(s === undefined ? '' : String(s)); },
+  encodeInto(s, dst) {
+    s = String(s); let read = 0, written = 0;
+    for (const ch of s) { const b = teNative.encode(ch); if (written + b.length > dst.length) break; dst.set(b, written); written += b.length; read += ch.length; }
+    return { read, written };
+  },
+});
+const teNative = new nativeTE();
+const TD_LABELS = { 'utf-8': 'utf-8', utf8: 'utf-8', 'unicode-1-1-utf-8': 'utf-8', 'utf-16le': 'utf-16le', 'utf-16': 'utf-16le', 'ucs-2': 'utf-16le', 'utf-16be': 'utf-16be', latin1: 'windows-1252', 'iso-8859-1': 'windows-1252', 'windows-1252': 'windows-1252', ascii: 'windows-1252', 'us-ascii': 'windows-1252', l1: 'windows-1252' };
+const W1252 = [0x20AC, 0x81, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x8D, 0x017D, 0x8F, 0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x9D, 0x017E, 0x0178];
+const tdNative = new nativeTD();
+function u8of(x) { return x instanceof ArrayBuffer ? new Uint8Array(x) : ArrayBuffer.isView(x) ? new Uint8Array(x.buffer, x.byteOffset, x.byteLength) : null; }
+// сколько байт в хвосте — начало незавершённого знака UTF-8
+function utf8Tail(b) {
+  const n = b.length; for (let k = 1; k <= 3 && k <= n; k++) { const c = b[n - k]; if ((c & 0xC0) === 0x80) continue; const need = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1; return need > k ? k : 0; } return 0;
+}
+function utf8Valid(b) {
+  for (let i = 0; i < b.length;) {
+    const c = b[i]; let n = 0, min = 0;
+    if (c < 0x80) { i++; continue; } else if (c >= 0xC2 && c <= 0xDF) { n = 1; min = 0x80; } else if (c >= 0xE0 && c <= 0xEF) { n = 2; min = 0x800; } else if (c >= 0xF0 && c <= 0xF4) { n = 3; min = 0x10000; } else return false;
+    if (i + n >= b.length) return false;
+    let cp = c & (0x3F >> n);
+    for (let k = 1; k <= n; k++) { const d = b[i + k]; if ((d & 0xC0) !== 0x80) return false; cp = (cp << 6) | (d & 0x3F); }
+    if (cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return false; i += n + 1;
+  } return true;
+}
+const TDecoder = iface('TextDecoder', null, function TextDecoder(label, o) {
+  if (!new.target) throw new TypeError("Class constructor TextDecoder cannot be invoked without 'new'");
+  label = label === undefined ? 'utf-8' : String(label).trim().toLowerCase(); const enc = TD_LABELS[label];
+  if (!enc) throw new RangeError("Failed to construct 'TextDecoder': The encoding label provided ('" + label + "') is invalid.");
+  o = o || {}; hide(this, '_e', enc); hide(this, '_f', !!o.fatal); hide(this, '_ib', !!o.ignoreBOM); hide(this, '_p', null); hide(this, '_bom', false);
+});
+def(TDecoder.prototype, {
+  get encoding() { return this._e; }, get fatal() { return this._f; }, get ignoreBOM() { return this._ib; },
+  decode(input, o) {
+    let b = input === undefined ? new Uint8Array(0) : u8of(input);
+    if (!b) throw new TypeError("Failed to execute 'decode' on 'TextDecoder': The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.");
+    const stream = !!(o && o.stream);
+    if (this._p) { const c = new Uint8Array(this._p.length + b.length); c.set(this._p); c.set(b, this._p.length); b = c; this._p = null; }
+    const enc = this._e; let s;
+    if (enc === 'utf-8') {
+      if (stream) { const k = utf8Tail(b); if (k) { this._p = b.slice(b.length - k); b = b.subarray(0, b.length - k); } }
+      if (this._f && !utf8Valid(b)) { this._p = null; this._bom = false; throw new TypeError("Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid for encoding utf-8"); }
+      let skip = 0; if (!this._bom && !this._ib && b.length >= 3 && b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF) skip = 3;
+      s = tdNative.decode(skip ? b.subarray(skip) : b);
+      if (this._ib && b.length >= 3 && b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF && !this._bom) s = '﻿' + tdNative.decode(b.subarray(3));
+    } else if (enc === 'utf-16le' || enc === 'utf-16be') {
+      if (stream && b.length % 2) { this._p = b.slice(b.length - 1); b = b.subarray(0, b.length - 1); }
+      const parts = []; let i = 0; const le = enc === 'utf-16le';
+      if (!this._bom && !this._ib && b.length >= 2 && (le ? b[0] === 0xFF && b[1] === 0xFE : b[0] === 0xFE && b[1] === 0xFF)) i = 2;
+      for (; i + 1 < b.length; i += 2) parts.push(le ? b[i] | (b[i + 1] << 8) : (b[i] << 8) | b[i + 1]);
+      if (b.length % 2 && !stream) parts.push(0xFFFD);
+      s = ''; for (let j = 0; j < parts.length; j += 8192) s += String.fromCharCode.apply(null, parts.slice(j, j + 8192));
+    } else {
+      s = ''; const parts = []; for (let i = 0; i < b.length; i++) { const c = b[i]; parts.push(c >= 0x80 && c < 0xA0 ? W1252[c - 0x80] : c); }
+      for (let j = 0; j < parts.length; j += 8192) s += String.fromCharCode.apply(null, parts.slice(j, j + 8192));
+    }
+    if (b.length || !stream) this._bom = stream;
+    if (!stream) { this._bom = false; if (this._p) this._p = null; }
+    return s;
+  },
+});
+G.TextEncoder = TEncoder; G.TextDecoder = TDecoder;
+const TextEncoderStream = iface('TextEncoderStream', null, function TextEncoderStream() {
+  let pend = ''; const te = new TEncoder();
+  const ts = new TransformStream({
+    transform(s, c) { s = pend + String(s); pend = ''; const last = s.charCodeAt(s.length - 1); if (last >= 0xD800 && last <= 0xDBFF) { pend = s.slice(-1); s = s.slice(0, -1); } if (s) c.enqueue(te.encode(s)); },
+    flush(c) { if (pend) c.enqueue(te.encode('�')); },
+  });
+  hide(this, '_ts', ts);
+});
+def(TextEncoderStream.prototype, { get readable() { return this._ts.readable; }, get writable() { return this._ts.writable; }, get encoding() { return 'utf-8'; } });
+const TextDecoderStream = iface('TextDecoderStream', null, function TextDecoderStream(label, o) {
+  const td = new TDecoder(label, o);
+  const ts = new TransformStream({ transform(ch, c) { const s = td.decode(ch, { stream: true }); if (s) c.enqueue(s); }, flush(c) { const s = td.decode(); if (s) c.enqueue(s); } });
+  hide(this, '_ts', ts); hide(this, '_td', td);
+});
+def(TextDecoderStream.prototype, { get readable() { return this._ts.readable; }, get writable() { return this._ts.writable; }, get encoding() { return this._td.encoding; }, get fatal() { return this._td.fatal; }, get ignoreBOM() { return this._td.ignoreBOM; } });
+const CountQueuingStrategy = iface('CountQueuingStrategy', null, function CountQueuingStrategy(o) { hide(this, '_h', hwmOf(o && o.highWaterMark, 1)); });
+def(CountQueuingStrategy.prototype, { get highWaterMark() { return this._h; }, get size() { return () => 1; } });
+const ByteLengthQueuingStrategy = iface('ByteLengthQueuingStrategy', null, function ByteLengthQueuingStrategy(o) { hide(this, '_h', hwmOf(o && o.highWaterMark, 1)); });
+def(ByteLengthQueuingStrategy.prototype, { get highWaterMark() { return this._h; }, get size() { return (c) => c.byteLength; } });
+// ---------- тела запросов и ответов: настоящие байты ----------
+function toU8(x) { return x instanceof Uint8Array ? x : u8of(x); }
+function strU8(s) { return teNative.encode(String(s)); }
+function catU8(list) { let n = 0; for (const a of list) n += a.length; const o = new Uint8Array(n); let p = 0; for (const a of list) { o.set(a, p); p += a.length; } return o; }
+function u8Text(u) { return tdNative.decode(u); }
+function u8Ab(u) { return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); }
+function bytesStr(u) { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return s; }
+function b64(u) { return btoa(bytesStr(u)); }
+function unb64(s) { const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+function pctBytes(s) {
+  const out = [];
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 37 && /^[0-9a-fA-F]{2}$/.test(s.substr(i + 1, 2))) { out.push(parseInt(s.substr(i + 1, 2), 16)); i += 2; }
+    else if (c < 128) out.push(c);
+    else { const cp = s.codePointAt(i); if (cp > 0xFFFF) i++; for (const b of teNative.encode(String.fromCodePoint(cp))) out.push(b); }
+  }
+  return new Uint8Array(out);
+}
+// data:[тип][;base64],данные → { type, bytes } или null
+function dataUrl(u) {
+  const i = u.indexOf(','); if (i < 0) return null;
+  let meta = u.slice(5, i); const body = u.slice(i + 1); const is64 = /;\s*base64\s*$/i.test(meta);
+  if (is64) meta = meta.replace(/;\s*base64\s*$/i, '');
+  let bytes; try { bytes = is64 ? unb64(decodeURIComponent(body)) : pctBytes(body); } catch (e) { return null; }
+  return { type: meta.trim() || 'text/plain;charset=US-ASCII', bytes };
+}
+function bytesStream(u) {
+  let i = 0; const CH = 65536;
+  return new ReadableStream({ type: 'bytes', pull(c) { if (i >= u.length) { c.close(); return; } c.enqueue(u.slice(i, i + CH)); i += CH; if (i >= u.length) c.close(); } });
+}
+function formBytes(fd) {
+  const boundary = '----WebKitFormBoundary' + uuid().replace(/-/g, '').slice(0, 16), esc = s => String(s).replace(/\n/g, '%0A').replace(/\r/g, '%0D').replace(/"/g, '%22'), parts = [];
+  for (const [k, v] of fd._l) {
+    if (typeof v === 'string') parts.push(strU8('--' + boundary + '\r\nContent-Disposition: form-data; name="' + esc(k) + '"\r\n\r\n' + v.replace(/\r\n|\r|\n/g, '\r\n') + '\r\n'));
+    else parts.push(strU8('--' + boundary + '\r\nContent-Disposition: form-data; name="' + esc(k) + '"; filename="' + esc(v.name) + '"\r\nContent-Type: ' + (v.type || 'application/octet-stream') + '\r\n\r\n'), v._b, strU8('\r\n'));
+  }
+  parts.push(strU8('--' + boundary + '--\r\n'));
+  return { bytes: catU8(parts), boundary };
+}
+function parseMultipart(u, ctype) {
+  const m = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(ctype); if (!m) throw new TypeError('Failed to fetch');
+  const sep = '--' + (m[1] || m[2]).trim(), s = bytesStr(u), fd = new FormData(); const chunks = s.split(sep);
+  for (let i = 1; i < chunks.length - 1; i++) {
+    let c = chunks[i]; if (c.slice(0, 2) === '\r\n') c = c.slice(2); const h = c.indexOf('\r\n\r\n'); if (h < 0) continue;
+    const head = c.slice(0, h), val = c.slice(h + 4, c.length - 2);
+    const nm = /name="([^"]*)"/i.exec(head), fn = /filename="([^"]*)"/i.exec(head), ty = /content-type:\s*([^\r\n]+)/i.exec(head);
+    const raw = new Uint8Array(val.length); for (let j = 0; j < val.length; j++) raw[j] = val.charCodeAt(j);
+    if (fn) fd.append(nm ? nm[1] : '', new File([raw], fn[1], { type: ty ? ty[1] : '' })); else fd.append(nm ? nm[1] : '', u8Text(raw));
+  }
+  return fd;
+}
+// тело из любого допустимого значения: { bytes | stream, type }
+function extractBody(b) {
+  if (b == null) return { bytes: null, stream: null, type: null };
+  if (typeof b === 'string') return { bytes: strU8(b), stream: null, type: 'text/plain;charset=UTF-8' };
+  if (b instanceof URLSearchParams) return { bytes: strU8(b.toString()), stream: null, type: 'application/x-www-form-urlencoded;charset=UTF-8' };
+  if (b instanceof Blob) return { bytes: b._b, stream: null, type: b.type || null };
+  if (b instanceof FormData) { const f = formBytes(b); return { bytes: f.bytes, stream: null, type: 'multipart/form-data; boundary=' + f.boundary }; }
+  if (b instanceof ReadableStream) { if (b.locked || b._s.disturbed) throw new TypeError('Response body object should not be disturbed or locked'); return { bytes: null, stream: b, type: null }; }
+  const u = toU8(b); if (u) return { bytes: u.slice(), stream: null, type: null };
+  return { bytes: strU8(String(b)), stream: null, type: 'text/plain;charset=UTF-8' };
+}
+function bodyText(b) { if (b == null) return ''; if (typeof b === 'string') return b; if (b instanceof URLSearchParams) return b.toString(); if (b instanceof Blob) return u8Text(b._b); const u = toU8(b); if (u) return u8Text(u); return String(b); }
+function readAll(stream) {
+  const r = stream.getReader(), ch = [];
+  const step = () => r.read().then(x => { if (x.done) return catU8(ch); const u = toU8(x.value); if (!u) throw new TypeError('Failed to read the body: received a chunk that is not a Uint8Array'); ch.push(u); return step(); });
+  return step();
+}
+function bodyBytes(o, name) {
+  const cls = o instanceof Request ? 'Request' : 'Response';
+  if (o.bodyUsed) return Promise.reject(new TypeError("Failed to execute '" + name + "' on '" + cls + "': body stream already read"));
+  if (o._stream) { if (o._stream.locked) return Promise.reject(new TypeError("Failed to execute '" + name + "' on '" + cls + "': body stream is locked")); return readAll(o._stream); }
+  if (o._bytes == null) return Promise.resolve(new Uint8Array(0));
+  o._used = true; return Promise.resolve(o._bytes);
+}
+const bodyMixin = {
+  text() { return bodyBytes(this, 'text').then(u8Text); },
+  json() { return bodyBytes(this, 'json').then(u => JSON.parse(u8Text(u))); },
+  arrayBuffer() { return bodyBytes(this, 'arrayBuffer').then(u8Ab); },
+  bytes() { return bodyBytes(this, 'bytes').then(u => u.slice()); },
+  blob() { const t = this.headers.get('content-type') || ''; return bodyBytes(this, 'blob').then(u => mkBlob(u, t)); },
+  formData() {
+    const t = this.headers.get('content-type') || '';
+    return bodyBytes(this, 'formData').then(u => {
+      if (/multipart\/form-data/i.test(t)) return parseMultipart(u, t);
+      if (/application\/x-www-form-urlencoded/i.test(t) || !t) { const f = new FormData(); new URLSearchParams(u8Text(u)).forEach((v, k) => f.append(k, v)); return f; }
+      throw new TypeError("Failed to fetch");
+    });
+  },
+  get bodyUsed() { return !!this._used || !!(this._stream && this._stream._s.disturbed); },
+  get body() { if (this._stream) return this._stream; if (this._bytes == null) return null; return this._stream = bytesStream(this._bytes); },
+};
+function initBody(o, ex) { hide(o, '_bytes', ex.bytes); hide(o, '_stream', ex.stream); hide(o, '_used', false); }
 const Request = iface('Request', null, function Request(input, init) {
   init = init || {};
   const src = input instanceof Request ? input : null;
   this.url = src ? src.url : new URLp(String(input), PAGE.url).href;
   this.method = String(init.method || (src && src.method) || 'GET').toUpperCase();
   this.headers = new Headers(init.headers || (src && src.headers) || {});
-  hide(this, '_body', init.body !== undefined ? init.body : src ? src._body : null);
+  let ex = { bytes: null, stream: null, type: null };
+  if (init.body !== undefined) ex = extractBody(init.body);
+  else if (src && (src._bytes || src._stream)) {
+    if (src.bodyUsed) throw new TypeError("Failed to construct 'Request': Cannot construct a Request with a Request object that has already been used.");
+    ex = { bytes: src._bytes, stream: src._stream, type: null }; src._used = true;
+  }
+  if ((ex.bytes || ex.stream) && (this.method === 'GET' || this.method === 'HEAD')) throw new TypeError("Failed to construct 'Request': Request with GET/HEAD method cannot have body.");
+  initBody(this, ex);
+  if (ex.type && !this.headers.has('content-type')) this.headers.set('content-type', ex.type);
   for (const k of ['mode', 'credentials', 'cache', 'redirect', 'referrer', 'referrerPolicy', 'integrity', 'keepalive', 'priority']) this[k] = init[k] !== undefined ? init[k] : src ? src[k] : { mode: 'cors', credentials: 'same-origin', cache: 'default', redirect: 'follow', referrer: 'about:client', referrerPolicy: '', integrity: '', keepalive: false, priority: 'auto' }[k];
   this.signal = init.signal || (src && src.signal) || mkSignal(); this.destination = '';
 });
-def(Request.prototype, bodyMixin); Request.prototype.clone = function () { return new Request(this); };
+def(Request.prototype, bodyMixin);
+Request.prototype.clone = function () {
+  if (this.bodyUsed) throw new TypeError("Failed to execute 'clone' on 'Request': Request body is already used");
+  const r = new Request(this.url, { method: this.method === 'GET' || this.method === 'HEAD' ? this.method : 'GET', headers: this.headers, mode: this.mode, credentials: this.credentials, cache: this.cache, redirect: this.redirect, referrer: this.referrer, referrerPolicy: this.referrerPolicy, integrity: this.integrity, keepalive: this.keepalive, priority: this.priority, signal: this.signal });
+  r.method = this.method; r._bytes = this._bytes; if (this._stream) { const t = this._stream.tee(); this._stream = t[0]; r._stream = t[1]; }
+  return r;
+};
 const Response = iface('Response', null, function Response(body, init) {
   init = init || {};
-  hide(this, '_body', body === undefined ? null : body);
-  this.status = init.status === undefined ? 200 : init.status; this.statusText = init.statusText || ''; this.headers = new Headers(init.headers || {});
-  this.ok = this.status >= 200 && this.status < 300; this.type = 'default'; this.url = ''; this.redirected = false;
+  const status = init.status === undefined ? 200 : Number(init.status);
+  if (!(status >= 200 && status <= 599)) throw new RangeError("Failed to construct 'Response': The status provided (" + init.status + ") is outside the range [200, 599].");
+  this.status = status; this.statusText = init.statusText === undefined ? '' : String(init.statusText); this.headers = new Headers(init.headers || {});
+  let ex = { bytes: null, stream: null, type: null };
+  if (body != null) {
+    if (status === 101 || status === 204 || status === 205 || status === 304) throw new TypeError("Failed to construct 'Response': Response with null body status cannot have body");
+    ex = extractBody(body); if (ex.type && !this.headers.has('content-type')) this.headers.set('content-type', ex.type);
+  }
+  initBody(this, ex);
+  this.ok = status >= 200 && status < 300; this.type = 'default'; this.url = ''; this.redirected = false;
 });
 def(Response.prototype, bodyMixin);
-Response.prototype.clone = function () { const r = new Response(this._body, this); r.url = this.url; return r; };
-Response.error = () => { const r = new Response(null, { status: 0 }); r.type = 'error'; return r; };
-Response.json = (d, i) => { const h = new Headers((i && i.headers) || {}); h.set('content-type', 'application/json'); return new Response(JSON.stringify(d), Object.assign({}, i, { headers: h })); };
-Response.redirect = (u, s) => new Response(null, { status: s || 302, headers: { location: new URLp(u, PAGE.url).href } });
+// ответ без проверок конструктора: сетевая ошибка (код 0), ответ на запрос и копия
+function mkResp(bytes, status, statusText, headers, url) {
+  const r = new Response(null, {}); r.status = status; r.statusText = statusText; r.headers = headers; r.ok = status >= 200 && status < 300; r.url = url || ''; r._bytes = bytes; return r;
+}
+Response.prototype.clone = function () {
+  if (this.bodyUsed) throw new TypeError("Failed to execute 'clone' on 'Response': Response body is already used");
+  const r = mkResp(this._bytes, this.status, this.statusText, new Headers(this.headers), this.url); r.type = this.type; r.redirected = this.redirected;
+  if (this._stream) { const t = this._stream.tee(); this._stream = t[0]; r._stream = t[1]; }
+  return r;
+};
+Response.error = () => { const r = mkResp(null, 0, '', new Headers(), ''); r.type = 'error'; return r; };
+Response.json = (d, i) => { const s = JSON.stringify(d); if (s === undefined) throw new TypeError("Failed to execute 'json' on 'Response': The data is not JSON serializable"); const h = new Headers((i && i.headers) || {}); if (!h.has('content-type')) h.set('content-type', 'application/json'); return new Response(s, Object.assign({}, i, { headers: h })); };
+Response.redirect = (u, s) => { s = s === undefined ? 302 : Number(s); if (![301, 302, 303, 307, 308].includes(s)) throw new RangeError("Failed to execute 'redirect' on 'Response': Invalid status code"); return new Response(null, { status: s, headers: { location: new URLp(u, PAGE.url).href } }); };
 const netLog = [];
-// ответ из сохранённых файлов; остальное — сетевая ошибка, как в Chrome без сети
-// host.fetch → [код, тело, [имя, значение…], адрес] или null (сетевая ошибка)
-// двоичное тело (сжатый gzip-запрос и т.п.) уходит как строка «один знак = один байт» с пометкой, иначе байты испортятся
-function bytesStr(u) { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return s; }
-function netGet(url, method, headers, body) {
-  if (body instanceof ArrayBuffer) return host.fetch(url, method || 'GET', headers || [], bytesStr(new Uint8Array(body)), true);
-  if (body != null && ArrayBuffer.isView(body)) return host.fetch(url, method || 'GET', headers || [], bytesStr(new Uint8Array(body.buffer, body.byteOffset, body.byteLength)), true);
-  return host.fetch(url, method || 'GET', headers || [], body == null ? null : bodyText(body));
-}
+// host.fetch → [код, текст, [имя, значение…], адрес, ArrayBuffer с телом] или null (сетевая ошибка)
+// двоичное тело уходит строкой «один знак = один байт» с пометкой, иначе байты испортятся
+function netBody(b) { if (b == null) return [null, false]; if (typeof b === 'string') return [b, false]; const u = b instanceof Blob ? b._b : toU8(b); if (u) return [bytesStr(u), true]; return [bodyText(b), false]; }
+function netGet(url, method, headers, body) { const nb = netBody(body); return host.fetch(url, method || 'GET', headers || [], nb[0], nb[1]); }
 // то же, но без ожидания: ответ придёт в cb из цикла событий
-function netAsync(url, method, headers, body, cb) {
-  if (body instanceof ArrayBuffer) return host.fetchAsync(url, method || 'GET', headers || [], bytesStr(new Uint8Array(body)), true, cb);
-  if (body != null && ArrayBuffer.isView(body)) return host.fetchAsync(url, method || 'GET', headers || [], bytesStr(new Uint8Array(body.buffer, body.byteOffset, body.byteLength)), true, cb);
-  return host.fetchAsync(url, method || 'GET', headers || [], body == null ? null : bodyText(body), false, cb);
-}
+function netAsync(url, method, headers, body, cb) { const nb = netBody(body); return host.fetchAsync(url, method || 'GET', headers || [], nb[0], nb[1], cb); }
 function offline(url) { const r = netGet(url); return r && r[0] >= 200 && r[0] < 300 ? r[1] : null; }
 function respHeaders(flat) { const h = new Headers(); for (let i = 0; i + 1 < flat.length; i += 2) { const k = flat[i].toLowerCase(); if (k !== 'set-cookie') h.append(k, flat[i + 1]); } return h; }
 const statusText = { 200: 'OK', 204: 'No Content', 301: 'Moved Permanently', 302: 'Found', 304: 'Not Modified', 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 500: 'Internal Server Error' };
+// ответ на data: и blob: без сети → [код, '', [заголовки], адрес, ArrayBuffer] или null
+function localResp(url) {
+  if (url.startsWith('data:')) { const d = dataUrl(url); return d ? [200, '', ['content-type', d.type], url, u8Ab(d.bytes)] : null; }
+  if (url.startsWith('blob:')) { const b = blobStore.get(url); if (!(b instanceof Blob)) return null; const h = []; if (b.type) h.push('content-type', b.type); h.push('content-length', String(b.size)); return [200, '', h, url, u8Ab(b._b)]; }
+  return undefined;
+}
 G.fetch = function fetch(input, init) {
   let req; try { req = new Request(input, init); } catch (e) { return Promise.reject(e); }
   netLog.push(req.method + ' ' + req.url);
-  if (req.signal && req.signal.aborted) return Promise.reject(req.signal.reason);
+  const sig = req.signal;
+  if (sig && sig.aborted) return Promise.reject(sig.reason);
   return new Promise((res, rej) => {
-    setTimeout(() => {
-      if (req.url.startsWith('blob:')) { const b = blobStore.get(req.url); if (b) { const r = new Response(b._text(), { status: 200 }); r.url = req.url; res(r); return; } }
-      if (req.url.startsWith('data:')) { const i = req.url.indexOf(','); const body = req.url.slice(i + 1); const r = new Response(/;base64$/.test(req.url.slice(0, i)) ? atob(body) : decodeURIComponent(body), { status: 200 }); r.url = req.url; res(r); return; }
+    let done = false; const fail = e => { if (!done) { done = true; rej(e); } };
+    if (sig) sig.addEventListener('abort', () => fail(sig.reason));
+    const send = bytes => setTimeout(() => {
+      if (done) return;
+      const finish = x => {
+        if (done) return;
+        if (x === null) { fail(new TypeError('Failed to fetch')); return; }
+        done = true;
+        const nobody = x[0] === 204 || x[0] === 205 || x[0] === 304 || req.method === 'HEAD';
+        const r = mkResp(nobody ? null : new Uint8Array(x[4]), x[0], statusText[x[0]] || '', respHeaders(x[2]), x[3] || req.url);
+        r.type = new URLp(r.url, PAGE.url).origin === PAGE.origin ? 'basic' : 'cors'; res(r);
+      };
+      const lr = localResp(req.url); if (lr !== undefined) { finish(lr); return; }
       const flat = []; req.headers.forEach((v, k) => flat.push(k, v));
-      netAsync(req.url, req.method, flat, req.method === 'GET' || req.method === 'HEAD' ? null : req._body, x => {
-        if (req.signal && req.signal.aborted) { rej(req.signal.reason); return; }
-        if (x === null) { rej(new TypeError('Failed to fetch')); return; }
-        const r = new Response(x[0] === 204 || x[0] === 304 ? null : x[1], { status: x[0], statusText: statusText[x[0]] || '', headers: respHeaders(x[2]) }); r.url = x[3] || req.url; res(r);
-      });
+      netAsync(req.url, req.method, flat, req.method === 'GET' || req.method === 'HEAD' ? null : bytes, finish);
     }, 0);
+    if (req._stream) { req._used = true; readAll(req._stream).then(send, fail); } else send(req._bytes);
   });
 };
 const XMLHttpRequestEventTarget = iface('XMLHttpRequestEventTarget', EventTarget);
 onProps(XMLHttpRequestEventTarget.prototype, ['loadstart', 'progress', 'abort', 'error', 'load', 'timeout', 'loadend']);
 const XMLHttpRequest = iface('XMLHttpRequest', XMLHttpRequestEventTarget, function XMLHttpRequest() {
-  Object.assign(this, { readyState: 0, status: 0, statusText: '', responseText: '', response: '', responseURL: '', responseType: '', responseXML: null, timeout: 0, withCredentials: false });
-  hide(this, '_h', {}); hide(this, '_rh', {}); this.upload = Object.create(XMLHttpRequestEventTarget.prototype);
+  Object.assign(this, { readyState: 0, status: 0, statusText: '', responseURL: '', responseType: '', responseXML: null, timeout: 0, withCredentials: false });
+  hide(this, '_h', {}); hide(this, '_rh', {}); hide(this, '_rb', null); hide(this, '_rv', undefined); hide(this, '_async', true); this.upload = Object.create(XMLHttpRequestEventTarget.prototype);
 });
 onProps(XMLHttpRequest.prototype, ['readystatechange']);
 def(XMLHttpRequest.prototype, {
-  open(m, u, async) { this._m = String(m).toUpperCase(); this._u = new URLp(String(u), PAGE.url).href; this.readyState = 1; this._abort = false; fire(this, 'readystatechange'); },
+  get responseText() {
+    const t = this.responseType; if (t !== '' && t !== 'text') throw domErr("Failed to read the 'responseText' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'text' (was '" + t + "').", 'InvalidStateError');
+    return this._rb && this.readyState >= 3 ? u8Text(this._rb) : '';
+  },
+  get response() {
+    const t = this.responseType; if (t === '' || t === 'text') return this._rb && this.readyState >= 3 ? u8Text(this._rb) : '';
+    if (this.readyState !== 4 || !this._rb) return null; if (this._rv !== undefined) return this._rv;
+    let v = null; if (t === 'arraybuffer') v = u8Ab(this._rb); else if (t === 'blob') v = mkBlob(this._rb, this._rh['content-type'] || ''); else if (t === 'json') { try { v = JSON.parse(u8Text(this._rb)); } catch (e) { v = null; } }
+    this._rv = v; return v;
+  },
+  open(m, u, async) { this._m = String(m).toUpperCase(); this._u = new URLp(String(u), PAGE.url).href; this._async = async !== false; this._rb = null; this._rv = undefined; this._rh = {}; this.status = 0; this.statusText = ''; this.readyState = 1; this._abort = false; fire(this, 'readystatechange'); },
   setRequestHeader(k, v) { if (this.readyState !== 1) throw domErr("Failed to execute 'setRequestHeader' on 'XMLHttpRequest': The object's state must be OPENED.", 'InvalidStateError'); this._h[String(k).toLowerCase()] = String(v); },
-  getResponseHeader(k) { return this._rh[String(k).toLowerCase()] ?? null; }, getAllResponseHeaders() { return Object.keys(this._rh).map(k => k + ': ' + this._rh[k] + '\r\n').join(''); },
+  getResponseHeader(k) { return this.readyState < 2 ? null : this._rh[String(k).toLowerCase()] ?? null; }, getAllResponseHeaders() { return this.readyState < 2 ? '' : Object.keys(this._rh).sort().map(k => k + ': ' + this._rh[k] + '\r\n').join(''); },
   overrideMimeType() {},
   send(body) {
     if (this.readyState !== 1) throw domErr("Failed to execute 'send' on 'XMLHttpRequest': The object's state must be OPENED.", 'InvalidStateError');
+    if (this._m === 'GET' || this._m === 'HEAD') body = null;
+    let bytes = null; if (body != null) { const ex = extractBody(body); bytes = ex.bytes || (ex.stream ? strU8(String(body)) : null); if (ex.type && !('content-type' in this._h)) this._h['content-type'] = ex.type; }
     netLog.push(this._m + ' ' + this._u);
     fire(this, 'loadstart', {}, G.ProgressEvent);
-    setTimeout(() => {
-      if (this._abort) return;
-      const flat = []; for (const k of Object.keys(this._h)) flat.push(k, this._h[k]);
-      netAsync(this._u, this._m, flat, this._m === 'GET' || this._m === 'HEAD' ? null : body, x => {
+    if (bytes && this._async) fire(this.upload, 'loadstart', { lengthComputable: true, loaded: 0, total: bytes.length }, G.ProgressEvent);
+    const deliver = x => {
       if (this._abort) return;
       if (x === null) { this.readyState = 4; this.status = 0; fire(this, 'readystatechange'); fire(this, 'error', {}, G.ProgressEvent); fire(this, 'loadend', {}, G.ProgressEvent); return; }
-      const t = x[1]; for (let i = 0; i + 1 < x[2].length; i += 2) { const k = x[2][i].toLowerCase(); if (k !== 'set-cookie') this._rh[k] = x[2][i + 1]; }
-      this.status = x[0]; this.statusText = statusText[x[0]] || ''; this.responseURL = x[3] || this._u; this.readyState = 2; fire(this, 'readystatechange'); this.readyState = 3; fire(this, 'readystatechange');
-      this.responseText = t; this.response = this.responseType === 'json' ? (() => { try { return JSON.parse(t); } catch (e) { return null; } })() : this.responseType === 'arraybuffer' ? new TextEncoder().encode(t).buffer : t;
-      this.readyState = 4; fire(this, 'readystatechange'); fire(this, 'load', {}, G.ProgressEvent); fire(this, 'loadend', {}, G.ProgressEvent);
-      });
-    }, 0);
+      if (bytes) for (const t of ['progress', 'load', 'loadend']) fire(this.upload, t, { lengthComputable: true, loaded: bytes.length, total: bytes.length }, G.ProgressEvent);
+      for (let i = 0; i + 1 < x[2].length; i += 2) { const k = x[2][i].toLowerCase(); if (k !== 'set-cookie') this._rh[k] = k in this._rh ? this._rh[k] + ', ' + x[2][i + 1] : x[2][i + 1]; }
+      this.status = x[0]; this.statusText = statusText[x[0]] || ''; this.responseURL = x[3] || this._u;
+      this._rb = this._m === 'HEAD' || x[0] === 204 || x[0] === 304 ? new Uint8Array(0) : new Uint8Array(x[4]);
+      this.readyState = 2; fire(this, 'readystatechange'); this.readyState = 3; fire(this, 'readystatechange');
+      const n = this._rb.length, cl = this._rh['content-length']; if (n) fire(this, 'progress', { lengthComputable: cl !== undefined, loaded: n, total: cl !== undefined ? n : 0 }, G.ProgressEvent);
+      this.readyState = 4; fire(this, 'readystatechange'); fire(this, 'load', { lengthComputable: cl !== undefined, loaded: n, total: cl !== undefined ? n : 0 }, G.ProgressEvent); fire(this, 'loadend', { lengthComputable: cl !== undefined, loaded: n, total: cl !== undefined ? n : 0 }, G.ProgressEvent);
+    };
+    const flat = []; for (const k of Object.keys(this._h)) flat.push(k, this._h[k]);
+    const run = () => {
+      if (this._abort) return;
+      const lr = localResp(this._u); if (lr !== undefined) { deliver(lr); return; }
+      if (this._async) netAsync(this._u, this._m, flat, bytes, deliver); else deliver(netGet(this._u, this._m, flat, bytes));
+    };
+    if (this._async) setTimeout(run, 0); else run();
   },
-  abort() { this._abort = true; if (this.readyState > 0 && this.readyState < 4) { this.readyState = 4; fire(this, 'readystatechange'); fire(this, 'abort', {}, G.ProgressEvent); fire(this, 'loadend', {}, G.ProgressEvent); } this.readyState = 0; },
+  abort() { this._abort = true; if (this.readyState > 0 && this.readyState < 4) { this.readyState = 4; fire(this, 'readystatechange'); fire(this, 'abort', {}, G.ProgressEvent); fire(this, 'loadend', {}, G.ProgressEvent); } this.readyState = 0; this._rb = null; },
 });
 for (const [k, v] of [['UNSENT', 0], ['OPENED', 1], ['HEADERS_RECEIVED', 2], ['LOADING', 3], ['DONE', 4]]) { XMLHttpRequest[k] = v; XMLHttpRequest.prototype[k] = v; }
+function blobType(t) { if (t === undefined) return ''; t = String(t); return /[^\x20-\x7e]/.test(t) ? '' : t.toLowerCase(); }
 const Blob = iface('Blob', null, function Blob(parts, o) {
-  let s = ''; for (const p of parts || []) s += p instanceof Blob ? p._text() : bodyText(p);
-  hide(this, '_s', s); this.type = (o && o.type) ? String(o.type).toLowerCase() : '';
+  const list = [];
+  if (parts != null) {
+    if (typeof parts !== 'object' || typeof parts[Symbol.iterator] !== 'function') throw new TypeError("Failed to construct 'Blob': The provided value cannot be converted to a sequence.");
+    for (const p of parts) list.push(p instanceof Blob ? p._b : toU8(p) || strU8(p));
+  }
+  hide(this, '_b', catU8(list)); hide(this, '_t', blobType(o && o.type));
 });
+function mkBlob(u, t) { const b = Object.create(Blob.prototype); hide(b, '_b', u); hide(b, '_t', blobType(t)); return b; }
+function clampIdx(v, n, d) { if (v === undefined) return d; v = Math.trunc(Number(v)) || 0; return v < 0 ? Math.max(n + v, 0) : Math.min(v, n); }
 def(Blob.prototype, {
-  _text() { return this._s; }, get size() { return new TextEncoder().encode(this._s).length; },
-  text() { return Promise.resolve(this._s); }, arrayBuffer() { return Promise.resolve(new TextEncoder().encode(this._s).buffer); },
-  slice(a, b, t) { return new Blob([this._s.slice(a, b)], { type: t }); }, stream() { return null; }, bytes() { return Promise.resolve(new TextEncoder().encode(this._s)); },
+  get size() { return this._b.length; }, get type() { return this._t; },
+  slice(a, b, t) { const n = this._b.length, s = clampIdx(a, n, 0), e = clampIdx(b, n, n); return mkBlob(this._b.slice(s, Math.max(s, e)), t); },
+  text() { return Promise.resolve(u8Text(this._b)); }, arrayBuffer() { return Promise.resolve(u8Ab(this._b)); },
+  bytes() { return Promise.resolve(this._b.slice()); }, stream() { return bytesStream(this._b); },
 });
-iface('File', Blob, function File(parts, name, o) { Blob.call(this, parts, o); this.name = String(name); this.lastModified = Date.now(); });
+iface('File', Blob, function File(parts, name, o) { Blob.call(this, parts, o); this.name = String(name); this.lastModified = o && o.lastModified !== undefined ? Number(o.lastModified) : Date.now(); this.webkitRelativePath = ''; });
+function fdVal(v, fn) { if (v instanceof Blob) { if (v instanceof G.File && fn === undefined) return v; return new G.File([v], fn !== undefined ? String(fn) : v instanceof G.File ? v.name : 'blob', { type: v.type }); } return String(v); }
 const FormData = iface('FormData', null, function FormData() { hide(this, '_l', []); });
-def(FormData.prototype, { append(k, v) { this._l.push([String(k), v]); }, set(k, v) { this.delete(k); this.append(k, v); }, get(k) { const x = this._l.find(y => y[0] === String(k)); return x ? x[1] : null; }, getAll(k) { return this._l.filter(y => y[0] === String(k)).map(y => y[1]); }, has(k) { return this._l.some(y => y[0] === String(k)); }, delete(k) { this._l = this._l.filter(y => y[0] !== String(k)); }, forEach(f, th) { for (const [k, v] of this._l) f.call(th, v, k, this); }, entries() { return this._l[Symbol.iterator](); }, keys() { return this._l.map(x => x[0])[Symbol.iterator](); }, values() { return this._l.map(x => x[1])[Symbol.iterator](); } });
+def(FormData.prototype, { append(k, v, fn) { this._l.push([String(k), fdVal(v, fn)]); }, set(k, v, fn) { k = String(k); const i = this._l.findIndex(y => y[0] === k); if (i < 0) { this.append(k, v, fn); return; } this._l[i] = [k, fdVal(v, fn)]; this._l = this._l.filter((y, j) => y[0] !== k || j === i); }, get(k) { const x = this._l.find(y => y[0] === String(k)); return x ? x[1] : null; }, getAll(k) { return this._l.filter(y => y[0] === String(k)).map(y => y[1]); }, has(k) { return this._l.some(y => y[0] === String(k)); }, delete(k) { this._l = this._l.filter(y => y[0] !== String(k)); }, forEach(f, th) { for (const [k, v] of this._l) f.call(th, v, k, this); }, entries() { return this._l.map(x => x.slice())[Symbol.iterator](); }, keys() { return this._l.map(x => x[0])[Symbol.iterator](); }, values() { return this._l.map(x => x[1])[Symbol.iterator](); } });
 FormData.prototype[Symbol.iterator] = FormData.prototype.entries;
 const FileReader = iface('FileReader', EventTarget, function FileReader() { this.readyState = 0; this.result = null; this.error = null; });
 onProps(FileReader.prototype, ['load', 'error', 'loadend', 'loadstart', 'progress', 'abort']);
+for (const [k, v] of [['EMPTY', 0], ['LOADING', 1], ['DONE', 2]]) { FileReader[k] = v; FileReader.prototype[k] = v; }
 def(FileReader.prototype, {
-  _read(b, f) { this.readyState = 1; setTimeout(() => { this.result = f(b._text()); this.readyState = 2; fire(this, 'load', {}, G.ProgressEvent); fire(this, 'loadend', {}, G.ProgressEvent); }, 0); },
-  readAsText(b) { this._read(b, t => t); }, readAsDataURL(b) { this._read(b, t => 'data:' + (b.type || 'application/octet-stream') + ';base64,' + btoa(unescape(encodeURIComponent(t)))); },
-  readAsArrayBuffer(b) { this._read(b, t => new TextEncoder().encode(t).buffer); }, readAsBinaryString(b) { this._read(b, t => t); }, abort() {},
+  _read(b, name, f) {
+    if (!(b instanceof Blob)) throw new TypeError("Failed to execute '" + name + "' on 'FileReader': parameter 1 is not of type 'Blob'.");
+    if (this.readyState === 1) throw domErr("Failed to execute '" + name + "' on 'FileReader': The object is already busy reading Blobs.", 'InvalidStateError');
+    this.readyState = 1; this.result = null; const n = b.size;
+    fire(this, 'loadstart', { lengthComputable: true, loaded: 0, total: n }, G.ProgressEvent);
+    hide(this, '_tm', setTimeout(() => {
+      this.result = f(b); this.readyState = 2;
+      if (n) fire(this, 'progress', { lengthComputable: true, loaded: n, total: n }, G.ProgressEvent);
+      fire(this, 'load', { lengthComputable: true, loaded: n, total: n }, G.ProgressEvent); fire(this, 'loadend', { lengthComputable: true, loaded: n, total: n }, G.ProgressEvent);
+    }, 0));
+  },
+  readAsText(b, enc) { this._read(b, 'readAsText', x => new TDecoder(enc === undefined ? 'utf-8' : enc).decode(x._b)); },
+  readAsDataURL(b) { this._read(b, 'readAsDataURL', x => 'data:' + (x.type || 'application/octet-stream') + ';base64,' + b64(x._b)); },
+  readAsArrayBuffer(b) { this._read(b, 'readAsArrayBuffer', x => u8Ab(x._b)); }, readAsBinaryString(b) { this._read(b, 'readAsBinaryString', x => bytesStr(x._b)); },
+  abort() { if (this.readyState !== 1) return; clearTimeout(this._tm); this.readyState = 2; this.result = null; fire(this, 'abort', {}, G.ProgressEvent); fire(this, 'loadend', {}, G.ProgressEvent); },
 });
 G.WebSocket = iface('WebSocket', EventTarget, function WebSocket(url) { this.url = String(url); this.readyState = 0; this.protocol = ''; this.extensions = ''; this.bufferedAmount = 0; this.binaryType = 'blob'; setTimeout(() => { this.readyState = 3; fire(this, 'error'); fire(this, 'close', { code: 1006 }); }, 0); });
 onProps(G.WebSocket.prototype, ['open', 'message', 'error', 'close']); G.WebSocket.prototype.send = function () {}; G.WebSocket.prototype.close = function () { this.readyState = 3; };
@@ -1700,7 +2320,7 @@ G.structuredClone = function (v) { return structuredClone(v); };
 const MessagePort = iface('MessagePort', EventTarget);
 onProps(MessagePort.prototype, ['message', 'messageerror']);
 def(MessagePort.prototype, {
-  postMessage(m) { const other = this._other; if (!other) return; const d = structuredClone(m); setTimeout(() => fire(other, 'message', { data: d }, MessageEvent), 0); },
+  postMessage(m) { const other = this._other; if (!other) return; const d = structuredClone(m); postTask(() => fire(other, 'message', { data: d }, MessageEvent)); },
   start() {}, close() { this._other = null; },
 });
 const MessageChannel = iface('MessageChannel', null, function MessageChannel() { const a = Object.create(MessagePort.prototype), b = Object.create(MessagePort.prototype); hide(a, '_other', b); hide(b, '_other', a); this.port1 = a; this.port2 = b; });
@@ -1797,13 +2417,173 @@ def(CacheStorage.prototype, {
   delete(n) { return Promise.resolve(cacheNames.delete(String(n))); },
   match(r) { for (const c of cacheNames.values()) { const x = c._m.get(cacheKey(r)); if (x) return Promise.resolve(x.clone()); } return Promise.resolve(undefined); },
 });
-// воспроизведение видео: браузер пока не умеет, но объекты есть, чтобы плеер мог их проверить
-const MediaSource = iface('MediaSource', EventTarget, function MediaSource() { this.readyState = 'closed'; this.duration = NaN; this.sourceBuffers = []; this.activeSourceBuffers = []; });
+// ---------- MediaSource и SourceBuffer: события, состояния и учёт буфера по настоящему стандарту; кадры не декодируются ----------
+// данные из appendBuffer не хранятся (только счёт байтов и, для фрагментированного MP4, временные диапазоны)
+function rgAdd(r, s, e) {
+  const o = []; let placed = false;
+  for (const x of r) {
+    if (x[1] < s - 1e-3) o.push(x);
+    else if (x[0] > e + 1e-3) { if (!placed) { o.push([s, e]); placed = true; } o.push(x); }
+    else { s = Math.min(s, x[0]); e = Math.max(e, x[1]); }
+  }
+  if (!placed) o.push([s, e]); return o;
+}
+function rgSub(r, s, e) { const o = []; for (const x of r) { if (x[1] <= s || x[0] >= e) { o.push(x); continue; } if (x[0] < s) o.push([x[0], s]); if (x[1] > e) o.push([e, x[1]]); } return o; }
+function rgAnd(a, b) { const o = []; for (const x of a) for (const y of b) { const s = Math.max(x[0], y[0]), e = Math.min(x[1], y[1]); if (s < e) o.push([s, e]); } return o; }
+function msBuffered(ms) { const l = ms._sbs._a; if (!l.length) return []; let r = l[0]._rg; for (let i = 1; i < l.length; i++) r = rgAnd(r, l[i]._rg); return r; }
+// разбор фрагментированного MP4: масштаб времени из moov/trak/mdia/mdhd, отрезки из moof/traf (tfdt + длительности из trun)
+function mp4Scan(sb, u) {
+  const rd = i => u[i] * 16777216 + ((u[i + 1] << 16) | (u[i + 2] << 8) | u[i + 3]);
+  const box = (a, b, h) => {
+    let p = a;
+    while (p + 8 <= b) {
+      let n = rd(p), hs = 8; const t = String.fromCharCode(u[p + 4], u[p + 5], u[p + 6], u[p + 7]);
+      if (n === 1) { if (p + 16 > b) break; n = rd(p + 8) * 4294967296 + rd(p + 12); hs = 16; } else if (n === 0) n = b - p;
+      if (n < hs || p + n > b) break; h(t, p + hs, p + n); p += n;
+    }
+  };
+  const out = [];
+  box(0, u.length, (t, a, b) => {
+    if (t === 'moov') box(a, b, (t, a, b) => { if (t === 'trak') box(a, b, (t, a, b) => { if (t === 'mdia') box(a, b, (t, a, b) => { if (t === 'mdhd' && !sb._ts) sb._ts = rd(a + (u[a] === 1 ? 20 : 12)); }); }); });
+    else if (t === 'moof') box(a, b, (t, a, b) => {
+      if (t !== 'traf') return;
+      let dflt = 0, base = null, dur = 0;
+      box(a, b, (t, a, b) => {
+        if (t === 'tfhd') { const fl = rd(a) & 0xffffff; let q = a + 8; if (fl & 1) q += 8; if (fl & 2) q += 4; if (fl & 8) dflt = rd(q); }
+        else if (t === 'tfdt') base = u[a] === 1 ? rd(a + 4) * 4294967296 + rd(a + 8) : rd(a + 4);
+        else if (t === 'trun') { const fl = rd(a) & 0xffffff, n = rd(a + 4); let q = a + 8; if (fl & 1) q += 4; if (fl & 4) q += 4; for (let i = 0; i < n; i++) { let d = dflt; if (fl & 0x100) { d = rd(q); q += 4; } if (fl & 0x200) q += 4; if (fl & 0x400) q += 4; if (fl & 0x800) q += 4; dur += d; } }
+      });
+      if (base !== null && sb._ts) out.push([base / sb._ts, (base + dur) / sb._ts]);
+    });
+  });
+  return out;
+}
+const MSE_QUOTA = 150 * 1024 * 1024;
+function mseTypeOk(t) {
+  t = String(t).trim().toLowerCase(); const m = /^(video|audio)\/(mp4|webm)\s*(?:;\s*codecs\s*=\s*"?([^"]*)"?)?\s*$/.exec(t); if (!m) return false;
+  if (m[3] === undefined) return true;
+  return m[3].split(',').every(c => /^(avc1|avc3|mp4a|hev1|hvc1|av01|vp8|vp9|vp09|opus|vorbis|flac|ac-3|ec-3)(\.|$)/.test(c.trim()));
+}
+function mseErr(m, n) { return domErr(m, n); }
+const SourceBufferList = iface('SourceBufferList', EventTarget);
+onProps(SourceBufferList.prototype, ['addsourcebuffer', 'removesourcebuffer']);
+def(SourceBufferList.prototype, { get length() { return this._a.length; } });
+SourceBufferList.prototype[Symbol.iterator] = function () { return this._a[Symbol.iterator](); };
+function mkSbList() { const l = Object.create(SourceBufferList.prototype); hide(l, '_a', []); hide(l, '_n', 0); return l; }
+function sbListSync(l) { for (let i = 0; i < l._n; i++) delete l[i]; for (let i = 0; i < l._a.length; i++) l[i] = l._a[i]; l._n = l._a.length; }
+const MediaSource = iface('MediaSource', EventTarget, function MediaSource() {
+  hide(this, '_rs', 'closed'); hide(this, '_d', NaN); hide(this, '_sbs', mkSbList()); hide(this, '_act', mkSbList()); hide(this, '_el', null);
+});
 onProps(MediaSource.prototype, ['sourceopen', 'sourceended', 'sourceclose']);
-MediaSource.isTypeSupported = (t) => /codecs="?(avc1|mp4a|vp09|vp9|opus)/.test(String(t));
-def(MediaSource.prototype, { addSourceBuffer() { throw domErr('', 'NotSupportedError'); }, removeSourceBuffer() {}, endOfStream() {}, setLiveSeekableRange() {}, clearLiveSeekableRange() {} });
+MediaSource.isTypeSupported = t => mseTypeOk(t);
+MediaSource.canConstructInDedicatedWorker = true;
+function msOpen(ms) { ms._rs = 'open'; fire(ms, 'sourceopen'); }
+function msUpdating(ms) { return ms._sbs._a.some(b => b.updating); }
+def(MediaSource.prototype, {
+  get readyState() { return this._rs; }, get sourceBuffers() { return this._sbs; }, get activeSourceBuffers() { return this._act; },
+  get duration() { return this._rs === 'closed' ? NaN : this._d; },
+  set duration(v) {
+    v = Number(v); if (v !== v || v < 0) throw new TypeError("Failed to set the 'duration' property on 'MediaSource': The value provided (" + v + ") is outside the range [0, Infinity].");
+    if (this._rs !== 'open') throw mseErr("Failed to set the 'duration' property on 'MediaSource': The MediaSource's readyState is not 'open'.", 'InvalidStateError');
+    if (msUpdating(this)) throw mseErr("Failed to set the 'duration' property on 'MediaSource': There are one or more SourceBuffers whose 'updating' attribute is true.", 'InvalidStateError');
+    if (v !== this._d) { this._d = v; if (this._el) setTimeout(() => fire(this._el, 'durationchange'), 0); }
+  },
+  addSourceBuffer(type) {
+    if (arguments.length < 1 || type === undefined || String(type) === '') throw new TypeError("Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided ('" + (type === undefined ? 'undefined' : '') + "') is empty.");
+    if (!mseTypeOk(type)) throw mseErr("Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided ('" + type + "') is unsupported.", 'NotSupportedError');
+    if (this._rs !== 'open') throw mseErr("Failed to execute 'addSourceBuffer' on 'MediaSource': The MediaSource's readyState is not 'open'.", 'InvalidStateError');
+    if (this._sbs._a.length >= 6) throw mseErr("Failed to execute 'addSourceBuffer' on 'MediaSource': This MediaSource has reached the limit of SourceBuffer objects it can handle. No additional SourceBuffer objects may be added.", 'QuotaExceededError');
+    const sb = Object.create(SourceBuffer.prototype);
+    hide(sb, '_ms', this); hide(sb, '_type', String(type)); hide(sb, '_up', false); hide(sb, '_bytes', 0); hide(sb, '_rg', []); hide(sb, '_ts', 0); hide(sb, '_mode', /webm/i.test(type) ? 'segments' : 'segments'); hide(sb, '_off', 0); hide(sb, '_aws', 0); hide(sb, '_awe', Infinity);
+    this._sbs._a.push(sb); this._act._a.push(sb); sbListSync(this._sbs); sbListSync(this._act);
+    setTimeout(() => fire(this._sbs, 'addsourcebuffer'), 0); return sb;
+  },
+  removeSourceBuffer(sb) {
+    if (!(sb instanceof SourceBuffer)) throw new TypeError("Failed to execute 'removeSourceBuffer' on 'MediaSource': parameter 1 is not of type 'SourceBuffer'.");
+    const i = this._sbs._a.indexOf(sb); if (i < 0) throw mseErr("Failed to execute 'removeSourceBuffer' on 'MediaSource': The SourceBuffer provided is not contained in this MediaSource.", 'NotFoundError');
+    if (sb._up) { sb._up = false; fire(sb, 'abort'); fire(sb, 'updateend'); }
+    this._sbs._a.splice(i, 1); const j = this._act._a.indexOf(sb); if (j >= 0) this._act._a.splice(j, 1);
+    sb._ms = null; sb._rg = []; sbListSync(this._sbs); sbListSync(this._act);
+    setTimeout(() => fire(this._sbs, 'removesourcebuffer'), 0);
+  },
+  endOfStream(err) {
+    if (this._rs !== 'open') throw mseErr("Failed to execute 'endOfStream' on 'MediaSource': The MediaSource's readyState is not 'open'.", 'InvalidStateError');
+    if (msUpdating(this)) throw mseErr("Failed to execute 'endOfStream' on 'MediaSource': The MediaSource's updating attribute is true.", 'InvalidStateError');
+    if (err !== undefined && err !== 'network' && err !== 'decode') throw new TypeError("Failed to execute 'endOfStream' on 'MediaSource': The provided value '" + err + "' is not a valid enum value of type EndOfStreamError.");
+    this._rs = 'ended';
+    if (err === undefined) { const e = msBuffered(this).reduce((m, x) => Math.max(m, x[1]), 0); if (e > 0 || this._d !== this._d) this._d = e || this._d; }
+    setTimeout(() => fire(this, 'sourceended'), 0);
+  },
+  setLiveSeekableRange(s, e) { if (this._rs !== 'open') throw mseErr("Failed to execute 'setLiveSeekableRange' on 'MediaSource': The MediaSource's readyState is not 'open'.", 'InvalidStateError'); },
+  clearLiveSeekableRange() { if (this._rs !== 'open') throw mseErr("Failed to execute 'clearLiveSeekableRange' on 'MediaSource': The MediaSource's readyState is not 'open'.", 'InvalidStateError'); },
+});
+const SourceBuffer = iface('SourceBuffer', EventTarget);
+onProps(SourceBuffer.prototype, ['updatestart', 'update', 'updateend', 'error', 'abort']);
+function sbCheck(sb, name) {
+  if (!sb._ms) throw mseErr("Failed to execute '" + name + "' on 'SourceBuffer': This SourceBuffer has been removed from the parent media source.", 'InvalidStateError');
+  if (sb._up) throw mseErr("Failed to execute '" + name + "' on 'SourceBuffer': This SourceBuffer is still processing an 'appendBuffer' or 'remove' operation.", 'InvalidStateError');
+}
+function sbReopen(sb) { const ms = sb._ms; if (ms._rs === 'ended') { ms._rs = 'open'; setTimeout(() => fire(ms, 'sourceopen'), 0); } }
+// операция асинхронна: updatestart, затем (после «разбора») update и updateend
+function sbRun(sb, work) {
+  sb._up = true;
+  setTimeout(() => { if (sb._up) fire(sb, 'updatestart'); }, 0);
+  setTimeout(() => { if (!sb._up) return; try { work(); } catch (e) { sb._up = false; fire(sb, 'error'); fire(sb, 'updateend'); return; } sb._up = false; fire(sb, 'update'); fire(sb, 'updateend'); }, 0);
+}
+def(SourceBuffer.prototype, {
+  get updating() { return this._up; }, get buffered() { if (!this._ms) throw mseErr("Failed to read the 'buffered' property from 'SourceBuffer': This SourceBuffer has been removed from the parent media source.", 'InvalidStateError'); return mkRanges(this._rg.map(x => x.slice())); },
+  get mode() { return this._mode; }, set mode(v) { v = String(v); if (v !== 'segments' && v !== 'sequence') return; if (!this._ms) throw mseErr("Failed to set the 'mode' property on 'SourceBuffer': This SourceBuffer has been removed from the parent media source.", 'InvalidStateError'); if (this._up) throw mseErr("Failed to set the 'mode' property on 'SourceBuffer': This SourceBuffer is still processing an 'appendBuffer' or 'remove' operation.", 'InvalidStateError'); this._mode = v; },
+  get timestampOffset() { return this._off; }, set timestampOffset(v) { v = Number(v); if (v !== v) throw new TypeError("Failed to set the 'timestampOffset' property on 'SourceBuffer': The provided double value is non-finite."); sbCheck(this, 'timestampOffset'); this._off = v; },
+  get appendWindowStart() { return this._aws; }, set appendWindowStart(v) { v = Number(v); sbCheck(this, 'appendWindowStart'); if (v < 0 || v >= this._awe) throw new TypeError("Failed to set the 'appendWindowStart' property on 'SourceBuffer': The provided value (" + v + ") is outside the range [0, " + this._awe + ")."); this._aws = v; },
+  get appendWindowEnd() { return this._awe; }, set appendWindowEnd(v) { v = Number(v); sbCheck(this, 'appendWindowEnd'); if (v !== v) throw new TypeError("Failed to set the 'appendWindowEnd' property on 'SourceBuffer': The provided value is non-finite."); if (v <= this._aws) throw new TypeError("Failed to set the 'appendWindowEnd' property on 'SourceBuffer': The provided value (" + v + ") is less than or equal to the append window start."); this._awe = v; },
+  appendBuffer(data) {
+    const u = toU8(data);
+    if (!u) throw new TypeError("Failed to execute 'appendBuffer' on 'SourceBuffer': The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.");
+    sbCheck(this, 'appendBuffer');
+    if (this._ms._rs === 'closed') throw mseErr("Failed to execute 'appendBuffer' on 'SourceBuffer': The MediaSource's readyState is not 'open' or 'ended'.", 'InvalidStateError');
+    if (this._bytes + u.length > MSE_QUOTA) throw mseErr("Failed to execute 'appendBuffer' on 'SourceBuffer': The SourceBuffer is full, and cannot free space to append additional buffers.", 'QuotaExceededError');
+    sbReopen(this);
+    const copy = u.slice(0, Math.min(u.length, 1 << 22)); this._bytes += u.length; const sb = this;
+    sbRun(this, () => { for (const r of mp4Scan(sb, copy)) sb._rg = rgAdd(sb._rg, r[0] + sb._off, r[1] + sb._off); });
+  },
+  remove(start, end) {
+    start = Number(start); end = Number(end);
+    sbCheck(this, 'remove');
+    if (this._ms._rs !== 'open' && this._ms._rs !== 'ended') throw mseErr("Failed to execute 'remove' on 'SourceBuffer': The MediaSource's readyState is not 'open' or 'ended'.", 'InvalidStateError');
+    const d = this._ms._d;
+    if (start !== start || start < 0 || start === Infinity || (d === d && start > d)) throw new TypeError("Failed to execute 'remove' on 'SourceBuffer': The start provided (" + start + ") is outside the range [0, " + d + "].");
+    if (end !== end || end <= start) throw new TypeError("Failed to execute 'remove' on 'SourceBuffer': The end provided (" + end + ") is less than or equal to start (" + start + ").");
+    sbReopen(this); const sb = this;
+    sbRun(this, () => { const was = sb._rg; sb._rg = rgSub(was, start, end); if (!sb._rg.length) sb._bytes = 0; });
+  },
+  abort() {
+    if (!this._ms || this._ms._rs !== 'open') throw mseErr("Failed to execute 'abort' on 'SourceBuffer': " + (this._ms ? "The parent media source's readyState is not 'open'." : 'This SourceBuffer has been removed from the parent media source.'), 'InvalidStateError');
+    if (this._up) { this._up = false; fire(this, 'abort'); fire(this, 'updateend'); }
+    this._aws = 0; this._awe = Infinity;
+  },
+  changeType(t) {
+    if (t === undefined || String(t) === '') throw new TypeError("Failed to execute 'changeType' on 'SourceBuffer': The type provided ('') is empty.");
+    if (!mseTypeOk(t)) throw mseErr("Failed to execute 'changeType' on 'SourceBuffer': The type provided ('" + t + "') is not supported.", 'NotSupportedError');
+    sbCheck(this, 'changeType'); this._type = String(t);
+  },
+});
+// привязка к элементу: адрес из URL.createObjectURL(mediaSource) в src запускает «sourceopen»
+function mediaAttach(el) {
+  const u = el.getAttribute('src'); const ms = u ? blobStore.get(new URLp(u, PAGE.url).href) : null;
+  const old = el._ms;
+  if (old && old !== ms) { old._rs = 'closed'; old._el = null; setTimeout(() => fire(old, 'sourceclose'), 0); for (const b of old._sbs._a) { b._ms = null; b._up = false; b._rg = []; } old._sbs._a.length = 0; old._act._a.length = 0; sbListSync(old._sbs); sbListSync(old._act); el._ms = null; }
+  if (ms instanceof MediaSource && ms !== old) {
+    if (ms._rs !== 'closed') { el.dispatchEvent && fire(el, 'error'); return; }
+    el._ms = ms; ms._el = el; setTimeout(() => { fire(el, 'loadstart'); if (ms._el === el && ms._rs === 'closed') msOpen(ms); }, 0);
+  }
+}
+{
+  const d = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+  Object.defineProperty(HTMLMediaElement.prototype, 'src', { get: d.get, set(v) { d.set.call(this, v); mediaAttach(this); }, configurable: true, enumerable: true });
+  const ld = HTMLMediaElement.prototype.load; HTMLMediaElement.prototype.load = function () { mediaAttach(this); return ld.call(this); };
+}
 G.ManagedMediaSource = undefined;
-iface('SourceBuffer', EventTarget); iface('MediaKeys', null); iface('MediaKeySession', EventTarget); iface('MediaKeySystemAccess', null); iface('TextTrack', EventTarget); iface('VTTCue', null, function VTTCue(s, e, t) { this.startTime = s; this.endTime = e; this.text = t; });
+iface('MediaKeys', null); iface('MediaKeySession', EventTarget); iface('MediaKeySystemAccess', null); iface('TextTrack', EventTarget); iface('VTTCue', null, function VTTCue(s, e, t) { this.startTime = s; this.endTime = e; this.text = t; });
 G.AudioContext = iface('AudioContext', EventTarget, function AudioContext() { this.state = 'suspended'; this.sampleRate = 48000; this.currentTime = 0; this.destination = {}; });
 def(G.AudioContext.prototype, { resume() { return Promise.resolve(); }, suspend() { return Promise.resolve(); }, close() { return Promise.resolve(); }, createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }, createMediaElementSource() { return { connect() {}, disconnect() {} }; }, createAnalyser() { return { connect() {}, disconnect() {}, getByteFrequencyData() {} }; }, createDynamicsCompressor() { return { connect() {}, disconnect() {} }; }, createOscillator() { return { connect() {}, start() {}, stop() {}, frequency: { value: 0 } }; }, createBuffer() { return {}; }, createBufferSource() { return { connect() {}, start() {} }; }, decodeAudioData() { return Promise.reject(domErr('', 'EncodingError')); } });
 G.webkitAudioContext = G.AudioContext; iface('OfflineAudioContext', G.AudioContext);
@@ -1958,7 +2738,7 @@ if (!G.atob) G.atob = function atob(s) { s = String(s).replace(/[\t\n\f\r ]/g, '
     visualViewport: Object.assign(Object.create(EventTarget.prototype), { width: VW, height: VH, scale: 1, offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0, onresize: null, onscroll: null }),
     locationbar: { visible: true }, menubar: { visible: true }, personalbar: { visible: true }, scrollbars: { visible: true }, statusbar: { visible: true }, toolbar: { visible: true },
     external: { AddSearchProvider() {}, IsSearchProviderInstalled() {} }, chrome: { app: { isInstalled: false, getDetails() { return null; }, getIsInstalled() { return false; }, InstallState: {}, RunningState: {} }, runtime: undefined, loadTimes() { return {}; }, csi() { return {}; } },
-    scheduler: { postTask(cb, o) { return new Promise((res, rej) => setTimeout(() => { try { res(cb()); } catch (e) { rej(e); } }, (o && o.delay) || 0)); }, yield() { return new Promise(r => setTimeout(r, 0)); } },
+    scheduler: theScheduler,
     navigation: undefined, launchQueue: undefined, cookieStore: undefined, sharedStorage: undefined,
   };
   for (const k in ownVals) G[k] = ownVals[k];
@@ -1966,7 +2746,7 @@ if (!G.atob) G.atob = function atob(s) { s = String(s).replace(/[\t\n\f\r ]/g, '
     scrollTo() {}, scrollBy() {}, scroll() {}, moveTo() {}, moveBy() {}, resizeTo() {}, resizeBy() {}, focus() {}, blur() {}, stop() {}, print() {}, close() {},
     alert(m) { console.log('[alert] ' + m); }, confirm(m) { console.log('[confirm] ' + m); return false; }, prompt(m) { console.log('[prompt] ' + m); return null; },
     open(u) { netLog.push('OPEN ' + u); return null; }, find() { return false; }, captureEvents() {}, releaseEvents() {},
-    postMessage(m, o) { const d = structuredClone(m); setTimeout(() => fire(G, 'message', { data: d, origin: PAGE.origin, source: G }, MessageEvent), 0); },
+    postMessage(m, o) { const d = structuredClone(m); postTask(() => fire(G, 'message', { data: d, origin: PAGE.origin, source: G }, MessageEvent)); },
     atob: G.atob, btoa: G.btoa, getScreenDetails() { return Promise.reject(domErr('', 'NotAllowedError')); }, queryLocalFonts() { return Promise.resolve([]); },
     showOpenFilePicker() { return Promise.reject(domErr('', 'AbortError')); }, showSaveFilePicker() { return Promise.reject(domErr('', 'AbortError')); }, showDirectoryPicker() { return Promise.reject(domErr('', 'AbortError')); },
     webkitRequestAnimationFrame: G.requestAnimationFrame, webkitCancelAnimationFrame: G.cancelAnimationFrame,
@@ -1975,22 +2755,114 @@ if (!G.atob) G.atob = function atob(s) { s = String(s).replace(/[\t\n\f\r ]/g, '
   Object.defineProperty(G, '__rej', { configurable: true, writable: true, value: function (type, promise, reason) { return fire(G, type, { promise, reason, cancelable: type === 'unhandledrejection' }, G.PromiseRejectionEvent); } });
   delete G.global;
 }
+// ---------- Performance Timeline: записи, mark/measure, PerformanceObserver ----------
+const PerformanceEntry = iface('PerformanceEntry', null);
+for (const k of ['name', 'entryType', 'startTime', 'duration']) Object.defineProperty(PerformanceEntry.prototype, k, { get() { return this._d[k]; }, enumerable: true, configurable: true });
+def(PerformanceEntry.prototype, { toJSON() { const o = {}; for (const k of ['name', 'entryType', 'startTime', 'duration']) o[k] = this._d[k]; if ('detail' in this._d) o.detail = this._d.detail; return o; } });
+const PerformanceMark = iface('PerformanceMark', PerformanceEntry, function PerformanceMark(name, o) {
+  if (arguments.length < 1) throw new TypeError("Failed to construct 'PerformanceMark': 1 argument required, but only 0 present.");
+  const m = perfMake(PerformanceMark.prototype, String(name), 'mark', o && o.startTime !== undefined ? Number(o.startTime) : performance.now(), 0, o && o.detail !== undefined ? structuredClone(o.detail) : null);
+  if (m.startTime < 0 || m.startTime !== m.startTime) throw new TypeError("Failed to construct 'PerformanceMark': '" + (o && o.startTime) + "' is an invalid startTime.");
+  return m;
+});
+Object.defineProperty(PerformanceMark.prototype, 'detail', { get() { return this._d.detail; }, enumerable: true, configurable: true });
+const PerformanceMeasure = iface('PerformanceMeasure', PerformanceEntry);
+Object.defineProperty(PerformanceMeasure.prototype, 'detail', { get() { return this._d.detail; }, enumerable: true, configurable: true });
+const PerformanceNavigationTiming = iface('PerformanceNavigationTiming', PerformanceEntry);
+for (const k of ['type', 'redirectCount', 'transferSize', 'encodedBodySize', 'decodedBodySize', 'initiatorType', 'nextHopProtocol', 'responseStatus']) Object.defineProperty(PerformanceNavigationTiming.prototype, k, { get() { return this._d[k]; }, enumerable: true, configurable: true });
+const PerformancePaintTiming = iface('PerformancePaintTiming', PerformanceEntry);
+function perfMake(proto, name, type, start, dur, detail) {
+  const e = Object.create(proto); hide(e, '_d', { name, entryType: type, startTime: start, duration: dur });
+  if (detail !== undefined) e._d.detail = detail; return e;
+}
+const perfBuf = [], perfObs = new Set(); let perfTaskT = false;
+function perfList(type, name) {
+  const nav = perfNav(); const all = nav ? [nav].concat(perfBuf) : perfBuf.slice();
+  return all.filter(e => (type === null || e._d.entryType === type) && (name === null || e._d.name === name)).sort((a, b) => a._d.startTime - b._d.startTime);
+}
+let perfNavEntry = null; function perfNav() { return perfNavEntry; }
+function perfPush(e) {
+  perfBuf.push(e);
+  for (const o of perfObs) if (o._types.has(e._d.entryType)) { o._q.push(e); if (!perfTaskT) { perfTaskT = true; postTask(perfDeliver); } }
+}
+function perfDeliver() {
+  perfTaskT = false;
+  for (const o of Array.from(perfObs)) { const q = o._q; if (!q.length) continue; o._q = []; const l = Object.create(PerformanceObserverEntryList.prototype); hide(l, '_l', q.sort((a, b) => a._d.startTime - b._d.startTime)); try { o._cb.call(o, l, o); } catch (e) { report(e); } }
+}
+const NAVTIMES = ['navigationStart', 'unloadEventStart', 'unloadEventEnd', 'redirectStart', 'redirectEnd', 'fetchStart', 'domainLookupStart', 'domainLookupEnd', 'connectStart', 'connectEnd', 'secureConnectionStart', 'requestStart', 'responseStart', 'responseEnd', 'domLoading', 'domInteractive', 'domContentLoadedEventStart', 'domContentLoadedEventEnd', 'domComplete', 'loadEventStart', 'loadEventEnd'];
+function perfMarkTime(x, fn) {
+  if (typeof x === 'number') { if (x < 0 || x !== x) throw new TypeError("Failed to execute '" + fn + "' on 'Performance': The provided timestamp is invalid."); return x; }
+  x = String(x);
+  for (let i = perfBuf.length - 1; i >= 0; i--) if (perfBuf[i]._d.entryType === 'mark' && perfBuf[i]._d.name === x) return perfBuf[i]._d.startTime;
+  if (NAVTIMES.indexOf(x) >= 0) { const v = performance.timing[x]; return v ? v - performance.timeOrigin : 0; }
+  throw domErr("Failed to execute '" + fn + "' on 'Performance': The mark '" + x + "' does not exist.", 'SyntaxError');
+}
+function perfMark(name, o) {
+  if (arguments.length < 1) throw new TypeError("Failed to execute 'mark' on 'Performance': 1 argument required, but only 0 present.");
+  if (NAVTIMES.indexOf(String(name)) >= 0) throw domErr("Failed to execute 'mark' on 'Performance': '" + name + "' is part of the PerformanceTiming interface, and cannot be used as a mark name.", 'SyntaxError');
+  const m = new PerformanceMark(name, o); perfPush(m); return m;
+}
+function perfMeasure(name, a, b) {
+  if (arguments.length < 1) throw new TypeError("Failed to execute 'measure' on 'Performance': 1 argument required, but only 0 present.");
+  let s, e, detail = null; const now = performance.now();
+  if (a !== null && typeof a === 'object') {
+    if (b !== undefined) throw new TypeError("Failed to execute 'measure' on 'Performance': The measure options cannot be used together with an end mark.");
+    if (a.duration !== undefined && a.start !== undefined && a.end !== undefined) throw new TypeError("Failed to execute 'measure' on 'Performance': The measure options cannot have all of start, end and duration.");
+    if (a.detail !== undefined) detail = structuredClone(a.detail);
+    if (a.start !== undefined) s = perfMarkTime(a.start, 'measure');
+    if (a.end !== undefined) e = perfMarkTime(a.end, 'measure');
+    if (a.duration !== undefined) { const d = Number(a.duration); if (s !== undefined && e === undefined) e = s + d; else if (e !== undefined && s === undefined) s = e - d; else if (s === undefined) { s = 0; e = d; } }
+    if (s === undefined) s = 0; if (e === undefined) e = now;
+  } else { s = a !== undefined ? perfMarkTime(a, 'measure') : 0; e = b !== undefined ? perfMarkTime(b, 'measure') : now; }
+  const m = perfMake(PerformanceMeasure.prototype, String(name), 'measure', s, e - s, detail); perfPush(m); return m;
+}
+function perfClear(type, n) { for (let i = perfBuf.length - 1; i >= 0; i--) if (perfBuf[i]._d.entryType === type && (n === undefined || perfBuf[i]._d.name === String(n))) perfBuf.splice(i, 1); }
+const PerformanceObserverEntryList = iface('PerformanceObserverEntryList', null);
+def(PerformanceObserverEntryList.prototype, {
+  getEntries() { return this._l.slice(); },
+  getEntriesByType(t) { return this._l.filter(e => e._d.entryType === String(t)); },
+  getEntriesByName(n, t) { return this._l.filter(e => e._d.name === String(n) && (t === undefined || e._d.entryType === String(t))); },
+});
+const PerformanceObserver = iface('PerformanceObserver', null, function PerformanceObserver(cb) {
+  if (arguments.length < 1) throw new TypeError("Failed to construct 'PerformanceObserver': 1 argument required, but only 0 present.");
+  if (typeof cb !== 'function') throw new TypeError("Failed to construct 'PerformanceObserver': The callback provided as parameter 1 is not a function.");
+  hide(this, '_cb', cb); hide(this, '_types', new Set()); hide(this, '_q', []); hide(this, '_mode', '');
+});
+PerformanceObserver.supportedEntryTypes = Object.freeze(['element', 'event', 'first-input', 'largest-contentful-paint', 'layout-shift', 'long-animation-frame', 'longtask', 'mark', 'measure', 'navigation', 'paint', 'resource', 'visibility-state']);
+def(PerformanceObserver.prototype, {
+  observe(o) {
+    if (o === null || typeof o !== 'object') throw new TypeError("Failed to execute 'observe' on 'PerformanceObserver': The options object must not be empty.");
+    const hasT = o.type !== undefined, hasE = o.entryTypes !== undefined;
+    if (!hasT && !hasE) throw new TypeError("Failed to execute 'observe' on 'PerformanceObserver': An observe() call must include either entryTypes or type.");
+    if (hasT && hasE) throw new TypeError("Failed to execute 'observe' on 'PerformanceObserver': An observe() call must not include both entryTypes and type.");
+    const sup = PerformanceObserver.supportedEntryTypes;
+    if (hasE) {
+      if (this._mode === 'type') throw domErr("Failed to execute 'observe' on 'PerformanceObserver': This PerformanceObserver has performed observe({type:...}, therefore it cannot perform observe({entryTypes:...})", 'InvalidModificationError');
+      this._mode = 'types'; this._types = new Set(Array.from(o.entryTypes, String).filter(t => sup.indexOf(t) >= 0));
+    } else {
+      if (this._mode === 'types') throw domErr("Failed to execute 'observe' on 'PerformanceObserver': This PerformanceObserver has performed observe({entryTypes:...}, therefore it cannot perform observe({type:...})", 'InvalidModificationError');
+      this._mode = 'type'; const t = String(o.type); if (sup.indexOf(t) < 0) return; this._types.add(t);
+      if (o.buffered) for (const e of perfList(t, null)) { this._q.push(e); if (!perfTaskT) { perfTaskT = true; postTask(perfDeliver); } }
+    }
+    perfObs.add(this);
+  },
+  disconnect() { perfObs.delete(this); this._types = new Set(); this._q = []; this._mode = ''; },
+  takeRecords() { const q = this._q; this._q = []; return q; },
+});
 // performance: добавляем то, чего нет в движке
 {
   const t0 = Date.now() - performance.now();
-  const marks = [];
-  const nav = { name: 'document', entryType: 'navigation', startTime: 0, duration: 0, type: 'navigate', redirectCount: 0, transferSize: 0, encodedBodySize: 0, decodedBodySize: 0, initiatorType: 'navigation', nextHopProtocol: 'h2', responseStatus: 200, toJSON() { return this; } };
+  perfNavEntry = perfMake(PerformanceNavigationTiming.prototype, 'document', 'navigation', 0, 0); Object.assign(perfNavEntry._d, { type: 'navigate', redirectCount: 0, transferSize: 0, encodedBodySize: 0, decodedBodySize: 0, initiatorType: 'navigation', nextHopProtocol: 'h2', responseStatus: 200 });
   def(performance, {
     timeOrigin: t0,
     timing: { navigationStart: t0, fetchStart: t0, domainLookupStart: t0, domainLookupEnd: t0, connectStart: t0, connectEnd: t0, secureConnectionStart: t0, requestStart: t0, responseStart: t0, responseEnd: t0, domLoading: t0, domInteractive: 0, domContentLoadedEventStart: 0, domContentLoadedEventEnd: 0, domComplete: 0, loadEventStart: 0, loadEventEnd: 0, unloadEventStart: 0, unloadEventEnd: 0, redirectStart: 0, redirectEnd: 0, toJSON() { return this; } },
     navigation: { type: 0, redirectCount: 0, TYPE_NAVIGATE: 0, TYPE_RELOAD: 1, TYPE_BACK_FORWARD: 2 },
     memory: { jsHeapSizeLimit: 4294705152, totalJSHeapSize: 30000000, usedJSHeapSize: 20000000 },
-    mark(name, o) { const m = { name: String(name), entryType: 'mark', startTime: o && o.startTime !== undefined ? o.startTime : performance.now(), duration: 0, detail: o && o.detail !== undefined ? o.detail : null, toJSON() { return this; } }; marks.push(m); return m; },
-    measure(name, a, b) { const f = (x) => { if (typeof x === 'number') return x; const m = marks.filter(y => y.name === x).pop(); return m ? m.startTime : 0; }; const s = typeof a === 'object' && a ? f(a.start || 0) : a !== undefined ? f(a) : 0; const e = typeof a === 'object' && a && a.end !== undefined ? f(a.end) : b !== undefined ? f(b) : performance.now(); const m = { name: String(name), entryType: 'measure', startTime: s, duration: e - s, detail: null, toJSON() { return this; } }; marks.push(m); return m; },
-    clearMarks(n) { for (let i = marks.length - 1; i >= 0; i--) if (marks[i].entryType === 'mark' && (n === undefined || marks[i].name === n)) marks.splice(i, 1); },
-    clearMeasures(n) { for (let i = marks.length - 1; i >= 0; i--) if (marks[i].entryType === 'measure' && (n === undefined || marks[i].name === n)) marks.splice(i, 1); },
+    mark(name, o) { return perfMark(name, o); },
+    measure(name, a, b) { return perfMeasure(name, a, b); },
+    clearMarks(n) { perfClear('mark', n); }, clearMeasures(n) { perfClear('measure', n); },
     clearResourceTimings() {}, setResourceTimingBufferSize() {},
-    getEntries() { return [nav].concat(marks); }, getEntriesByType(t) { return t === 'navigation' ? [nav] : marks.filter(m => m.entryType === t); }, getEntriesByName(n, t) { return marks.filter(m => m.name === n && (!t || m.entryType === t)); },
+    getEntries() { return perfList(null, null); }, getEntriesByType(t) { if (arguments.length < 1) throw new TypeError("Failed to execute 'getEntriesByType' on 'Performance': 1 argument required, but only 0 present."); return perfList(String(t), null); }, getEntriesByName(n, t) { if (arguments.length < 1) throw new TypeError("Failed to execute 'getEntriesByName' on 'Performance': 1 argument required, but only 0 present."); return perfList(t === undefined ? null : String(t), String(n)); },
     toJSON() { return { timeOrigin: t0, timing: this.timing, navigation: this.navigation }; },
     addEventListener() {}, removeEventListener() {}, eventCounts: new Map(), measureUserAgentSpecificMemory() { return Promise.reject(domErr('', 'SecurityError')); },
   });
@@ -2054,6 +2926,7 @@ function maybeLoad() {
   setTimeout(() => {
     document._ready = 'complete'; fire(document, 'readystatechange');
     const t = performance.now(); performance.timing.domComplete = performance.timeOrigin + t; performance.timing.loadEventStart = performance.timeOrigin + t;
+    { const pt = performance.now(); for (const n of ['first-paint', 'first-contentful-paint']) perfPush(perfMake(PerformancePaintTiming.prototype, n, 'paint', pt, 0)); }
     fire(G, 'load'); fire(G, 'pageshow', { persisted: false }, G.PageTransitionEvent);
     performance.timing.loadEventEnd = performance.timeOrigin + performance.now();
   }, 0);
@@ -2063,6 +2936,7 @@ function maybeLoad() {
 const document = newDocument(true);
 G.document = document;
 host.load = function (html, url) {
+  delete G.setImmediate; delete G.clearImmediate;
   PAGE.url = url; PAGE.origin = new URLp(url).origin; G.origin = PAGE.origin; hist.stack[0].url = url;
   document._ready = 'loading';
   const b = new TreeBuilder(document, null);

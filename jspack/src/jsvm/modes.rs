@@ -93,7 +93,7 @@ fn open_page(vm: &mut VM, mut cp: Comp, args: &Args, dir: &str, live: bool) {
     let ks = vm.ks("stringify"); let fs = vm.get_prop(&js, ks);
     vm.st.push(rep); vm.st.push(V::N); vm.st.push(V::F(1.0));
     let txt = vm.invoke(fs, js, 3); let txt = vm.to_str(&txt).to_string();
-    mem_dbg("end"); if *PROG_DBG.get_or_init(|| std::env::var("PROG_DBG").is_ok()) { eprintln!("MEM sizes: {}", vm.dbg_sizes()); }
+    mem_dbg("end"); if *PROG_DBG.get_or_init(|| std::env::var("PROG_DBG").is_ok()) { eprintln!("MEM sizes: {}", vm.dbg_sizes()); vm.census(); }
     print!("{}", vm.out);
     if let Some(p) = args.opt("--report") { std::fs::write(p, &txt).unwrap(); }
     eprintln!("страница: объекты браузера {:.0} мс, разбор и скрипты {:.0} мс, всего {:.0} мс; скриптов без ошибок {}, с ошибкой {}; задач из очереди {}; исходник {} байт, перевод {:.0} мс, выполнение {:.0} мс, сеть {:.0} мс за {} запросов",
