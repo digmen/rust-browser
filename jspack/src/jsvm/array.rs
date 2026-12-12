@@ -63,6 +63,25 @@ impl VM {
                 V::S(out.into())
             }
             Reverse => { arc.borrow_mut().reverse(); this.clone() }
+            // «копирующие» варианты (ES2023): работают над копией, исходный массив не меняется
+            ToReversed => { let mut v = arc.borrow().clone(); v.reverse(); arr(v) }
+            ToSorted | ToSpliced => {
+                let c = arr(arc.borrow().clone());
+                self.arr_native(if n == ToSorted { Sort } else { Splice }, &c, args);
+                c
+            }
+            ArrWith => {
+                let i = self.num(&a(0)); let i = if i < 0.0 { i + len as f64 } else { i };
+                if !(i >= 0.0 && (i as usize) < len) { return Some(self.throw_err(2, "Invalid index : out of range")); }
+                let mut v = arc.borrow().clone(); v[i as usize] = a(1); arr(v)
+            }
+            CopyWithin => {
+                let t = rel(args.first(), len, 0); let s = rel(args.get(1), len, 0); let e = rel(args.get(2), len, len);
+                let cnt = e.saturating_sub(s).min(len - t.min(len));
+                let mut v = arc.borrow_mut(); let src: Vec<V> = v[s..s + cnt].to_vec();
+                for (i, x) in src.into_iter().enumerate() { v[t + i] = x; }
+                drop(v); this.clone()
+            }
             Sort => {
                 let f = a(0); if !matches!(f, V::U) && !callable(&f) { return Some(self.throw_err(1, "The comparison function must be either a function or undefined")); }
                 let (v, hs): (Vec<V>, Vec<V>) = arc.borrow().iter().cloned().partition(|x| !matches!(x, V::H)); let mut v = self.msort(v, &f); if self.exc.is_some() { return Some(V::U); } v.extend(hs); *arc.borrow_mut() = v; this.clone()

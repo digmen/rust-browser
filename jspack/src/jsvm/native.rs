@@ -124,6 +124,18 @@ impl VM {
             OFreeze(l) => { if let V::O(o) = &a(0) { let mut ob = o.borrow_mut(); if !ob.hidden.contains(&NOEXT) { ob.hidden.push(NOEXT) } if l == 3 && !ob.hidden.contains(&FROZEN) { ob.hidden.push(FROZEN) } } a(0) }
             OIsFrozen(l) => { let r = match &a(0) { V::O(o) => { let ob = o.borrow(); let f = ob.hidden.contains(&FROZEN); let ne = ob.hidden.contains(&NOEXT); match l { 3 => f || (ne && ob.props.is_empty()), 2 => ne, _ => !ne } } _ => l != 1 }; V::B(r) }
             OIs => { let (x, y) = (a(0), a(1)); V::B(match (&x, &y) { (V::F(p), V::F(q)) => (p.is_nan() && q.is_nan()) || (p == q && p.is_sign_negative() == q.is_sign_negative()), _ => seq_eq(&x, &y) }) }
+            // Object.groupBy(items, f): объект без прототипа, ключ — результат f, значение — массив элементов
+            OGroupBy => {
+                let Some(items) = self.iterate(&a(0)) else { return V::U };
+                let f = a(1); if !callable(&f) { return self.throw_err(1, "callback is not a function"); }
+                let o = new_o(&V::N, Kind::Plain);
+                for (i, it) in items.into_iter().enumerate() {
+                    let Some(k) = self.call_fn(&f, V::U, vec![it.clone(), V::F(i as f64)]) else { return V::U };
+                    let k = self.prop_key(&k);
+                    match self.get_prop(&o, k) { V::A(g) => g.borrow_mut().push(it), _ => self.define_own(&o, k, arr(vec![it]), false) }
+                }
+                o
+            }
             OFromEntries => {
                 let Some(items) = self.iterate(&a(0)) else { return V::U };
                 let o = new_o(&self.pr.object, Kind::Plain);

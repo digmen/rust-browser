@@ -21,7 +21,8 @@ impl VM {
         meths(self, &pr.array, &[("push", Push), ("pop", Pop), ("shift", Shift), ("unshift", Unshift), ("slice", Slice), ("splice", Splice), ("concat", Concat), ("join", Join),
             ("reverse", Reverse), ("sort", Sort), ("indexOf", IndexOf), ("lastIndexOf", LastIndexOf), ("includes", Includes), ("forEach", ForEach), ("map", Map), ("filter", Filter),
             ("reduce", Reduce), ("reduceRight", ReduceRight), ("some", ASome), ("every", Every), ("find", Find), ("findIndex", FindIndex), ("findLast", FindLast), ("findLastIndex", FindLastIndex),
-            ("fill", Fill), ("keys", Keys), ("values", Values), ("entries", Entries), ("flat", Flat), ("flatMap", FlatMap), ("at", At), ("toString", ArrToString)]);
+            ("fill", Fill), ("keys", Keys), ("values", Values), ("entries", Entries), ("flat", Flat), ("flatMap", FlatMap), ("at", At), ("toString", ArrToString),
+            ("copyWithin", CopyWithin), ("toSorted", ToSorted), ("toReversed", ToReversed), ("toSpliced", ToSpliced), ("with", ArrWith)]);
         self.define_own(&pr.array, it, V::Nat(Values), true);
         meths(self, &pr.string, &[("charCodeAt", CharCodeAt), ("indexOf", IndexOf), ("lastIndexOf", LastIndexOf), ("slice", Slice), ("substring", Substring), ("substr", Substr),
             ("toLowerCase", ToLower), ("toUpperCase", ToUpper), ("toLocaleLowerCase", ToLower), ("toLocaleUpperCase", ToUpper), ("trim", Trim), ("trimStart", TrimStart), ("trimEnd", TrimEnd),
@@ -60,7 +61,7 @@ impl VM {
         let object = ctor(self, ObjectCtor, &pr.object);
         meths(self, &object, &[("keys", OKeys), ("values", OValues), ("entries", OEntries), ("assign", OAssign), ("create", OCreate), ("defineProperty", ODefProp), ("defineProperties", ODefProps),
             ("getOwnPropertyDescriptor", OGetDesc), ("getOwnPropertyDescriptors", OGetDescs), ("getOwnPropertyNames", OGetNames), ("getOwnPropertySymbols", OGetSyms), ("getPrototypeOf", OGetProto), ("setPrototypeOf", OSetProto),
-            ("freeze", OFreeze(3)), ("seal", OFreeze(2)), ("preventExtensions", OFreeze(1)), ("isFrozen", OIsFrozen(3)), ("isSealed", OIsFrozen(2)), ("isExtensible", OIsFrozen(1)), ("is", OIs), ("fromEntries", OFromEntries)]);
+            ("freeze", OFreeze(3)), ("seal", OFreeze(2)), ("preventExtensions", OFreeze(1)), ("isFrozen", OIsFrozen(3)), ("isSealed", OIsFrozen(2)), ("isExtensible", OIsFrozen(1)), ("is", OIs), ("fromEntries", OFromEntries), ("groupBy", OGroupBy)]);
         { let rf = new_o(&pr.object, Kind::Plain); let k = self.ks("Reflect"); let g = self.global.clone(); self.define_own(&g, k, rf.clone(), true);
           meths(self, &rf, &[("apply", RApply), ("construct", RConstruct), ("get", RGet), ("set", RSet), ("has", RHas), ("deleteProperty", RDelete), ("ownKeys", ROwnKeys), ("defineProperty", RDefProp),
             ("getOwnPropertyDescriptor", OGetDesc), ("getPrototypeOf", OGetProto), ("setPrototypeOf", OSetProto), ("isExtensible", OIsFrozen(1)), ("preventExtensions", OFreeze(1))]); }
