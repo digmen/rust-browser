@@ -110,13 +110,13 @@ impl Comp {
                     if ty(t) != "Identifier" { self.expr(&e["right"]); self.unsup("logical-assign-member"); return; }
                     let n = t["name"].as_str().unwrap(); let l = self.label();
                     self.load(n); self.e(jop, l);
-                    self.expr(&e["right"]); self.store(n, true); self.place(l); return;
+                    self.name_next(&e["right"], n); self.expr(&e["right"]); self.store(n, true); self.place(l); return;
                 }
                 let bin = if op == "=" { None } else { match opi(&op[..op.len() - 1]) { Some(b) if b < 19 || b == 41 => Some(b), _ => return self.bad(e, true) } };
                 match ty(t) {
                     "Identifier" => {
                         let n = t["name"].as_str().unwrap();
-                        if let Some(b) = bin { self.load(n); self.expr(&e["right"]); self.e(Op::Bin, b); } else { self.expr(&e["right"]); }
+                        if let Some(b) = bin { self.load(n); self.expr(&e["right"]); self.e(Op::Bin, b); } else { self.name_next(&e["right"], n); self.expr(&e["right"]); }
                         self.store(n, true);
                     }
                     "MemberExpression" => match self.member_obj_key(t) {
@@ -254,7 +254,7 @@ impl Comp {
                     let k = &p["key"];
                     if tru(&p["computed"]) {
                         self.expr(k); self.expr(&p["value"]);
-                        match p["kind"].as_str() { Some("get") => self.e(Op::InitAccE, 0), Some("set") => self.e(Op::InitAccE, 1), _ => self.e(Op::InitElem, 0) }
+                        match p["kind"].as_str() { Some("get") => self.e(Op::InitAccE, 0), Some("set") => self.e(Op::InitAccE, 1), _ => { let nm = p["kind"] == "init" && anon_fn(&p["value"]); self.e(Op::InitElem, nm as u32) } }
                         continue;
                     }
                     let key = match ty(k) {
@@ -262,7 +262,7 @@ impl Comp {
                         "Literal" => match &k["value"] { Value::String(s) => s.to_string(), Value::Number(n) => n.to_string(), _ => "?".into() },
                         _ => "?".into(),
                     };
-                    let kid = self.name(&key); if p["kind"] == "init" { self.name_next(&p["value"], &key) } self.expr(&p["value"]);
+                    let kid = self.name(&key); match p["kind"].as_str() { Some("init") => self.name_next(&p["value"], &key), Some("get") => self.fn_name = Some(format!("get {key}")), Some("set") => self.fn_name = Some(format!("set {key}")), _ => {} } self.expr(&p["value"]);
                     match p["kind"].as_str() {
                         Some("get") => self.f().code.push(Ins { op: Op::InitAcc, a: kid, b: 0 }),
                         Some("set") => self.f().code.push(Ins { op: Op::InitAcc, a: kid, b: 1 }),
@@ -274,8 +274,8 @@ impl Comp {
             " Def" => {
                 self.expr(&e["obj"]);
                 match self.class_key(&e["key"], tru(&e["computed"])) {
-                    Some(k) => { self.expr(&e["value"]); self.e(Op::InitProp, k) }
-                    None => { self.expr(&e["value"]); self.e(Op::InitElem, 0) }
+                    Some(k) => { let kn = self.strs[k as usize].trim_start_matches('\u{1}').to_string(); self.name_next(&e["value"], &kn); self.expr(&e["value"]); self.e(Op::InitProp, k) }
+                    None => { let nm = anon_fn(&e["value"]); self.expr(&e["value"]); self.e(Op::InitElem, nm as u32) }
                 }
             }
             "PrivateInExpression" => {
@@ -299,3 +299,5 @@ pub(super) fn has_super(v: &Value) -> bool {
         _ => false,
     }
 }
+
+pub(super) fn anon_fn(v: &Value) -> bool { (is_fn(ty(v)) || ty(v) == "ClassExpression") && v["id"].is_null() }

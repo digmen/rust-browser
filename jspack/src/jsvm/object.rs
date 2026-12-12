@@ -244,6 +244,18 @@ impl VM {
             if mb.props.pos(k).is_none() { mb.props.push((k, v)); mb.hidden.push(k); mb.set_flag(k, RO_BIT, true); }
         }
     }
+    // SetFunctionName для вычисляемого ключа: безымянной функции даём имя ключа
+    pub(super) fn set_fn_name(&mut self, v: &V, key: u32, pre: &str) {
+        if let V::C(c) = v {
+            if self.fns[c.fid as usize].name != u32::MAX { return; }
+            self.mat_fn(c);
+            let nm: Rc<str> = if self.sym_key(key) { let d = self.sym_desc(key); if d.is_empty() { "".into() } else { format!("[{d}]").into() } } else { self.keys[key as usize].clone() };
+            let nm: Rc<str> = if pre.is_empty() { nm } else { format!("{pre}{nm}").into() };
+            let m = self.fobj(c); let kn = self.kk.name;
+            let mut mb = m.borrow_mut();
+            if let Some(e) = mb.props.at_mut(kn) { e.1 = V::S(nm); }
+        }
+    }
     pub(super) fn nat_obj(&mut self, n: Nat) -> Rc<RefCell<Obj>> {
         if let Some(m) = self.nat_objs.get(&n) { return m.clone(); }
         let fp = self.pr.function.clone();

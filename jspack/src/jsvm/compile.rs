@@ -218,7 +218,7 @@ impl Comp {
                 }
                 self.e(Op::Pop, 0);
             }
-            "AssignmentPattern" => { let l = self.label(); self.e(Op::DefJ, l); self.expr(&p["right"]); self.place(l); self.bind(&p["left"]); }
+            "AssignmentPattern" => { let l = self.label(); self.e(Op::DefJ, l); if let Some(n) = p["left"]["name"].as_str() { self.name_next(&p["right"], n) } self.expr(&p["right"]); self.place(l); self.bind(&p["left"]); }
             "MemberExpression" => {
                 self.ncls += 1; let t = format!(" mt{}", self.ncls); self.declare(&t); self.store(&t, false);
                 self.expr(&p["object"]);

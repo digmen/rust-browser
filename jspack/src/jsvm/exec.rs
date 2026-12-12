@@ -257,7 +257,7 @@ impl VM {
                 Op::RetU => { sync!(); if !self.open_iters.is_empty() { self.close_frame(tok, None); reload!(); } return this_r.unwrap_or(V::U) }
                 Op::Closure => push!(V::C(Rc::new(Clo { fid: a, env: unsafe { me.unwrap_unchecked() }.clone(), obj: std::cell::OnceCell::new() }))),
                 Op::InitMeth | Op::InitMethE => {
-                    let fv = pop!(); let k = if op == Op::InitMethE { let kv = pop!(); sync!(); let k = self.prop_key(&kv); check!(); k } else { a };
+                    let fv = pop!(); let k = if op == Op::InitMethE { let kv = pop!(); sync!(); let k = self.prop_key(&kv); check!(); if op == Op::InitMethE { self.set_fn_name(&fv, k, ["", "get ", "set "][b as usize]) } k } else { a };
                     let o = last!().clone();
                     if b == 0 { self.define_own(&o, k, fv, true) } else { self.init_acc(&o, k, b - 1, fv); let o = if let V::C(c) = &o { V::O(self.fobj(c)) } else { o }; if let V::O(m) = &o { let mut mb = m.borrow_mut(); if !mb.hidden.contains(&k) { mb.hidden.push(k) } } }
                 }
@@ -297,9 +297,9 @@ impl VM {
                 }
                 Op::NewObj => push!(V::O(Rc::new(RefCell::new(Obj { props: Props { v: Vec::with_capacity(a as usize), idx: None }, proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Hidden::new() })))),
                 Op::InitProp => { let v = pop!(); let o = last!().clone(); if a == self.kk.proto { if let V::O(m) = &o { if matches!(v, V::O(_) | V::N | V::C(_)) { m.borrow_mut().proto = v; } } } else { self.define_own(&o, a, v, false) } }
-                Op::InitElem => { let v = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); self.define_own(&o, kid, v, false) }
+                Op::InitElem => { let v = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); if a == 1 { self.set_fn_name(&v, kid, "") } self.define_own(&o, kid, v, false) }
                 Op::InitAcc => { let fv = pop!(); let o = last!().clone(); self.init_acc(&o, a, b, fv) }
-                Op::InitAccE => { let fv = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); self.init_acc(&o, kid, a, fv) }
+                Op::InitAccE => { let fv = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); self.set_fn_name(&fv, kid, ["get ", "set "][a as usize & 1]); self.init_acc(&o, kid, a, fv) }
                 Op::This => push!(match &this_r { Some(t) => t.clone(), None => this.clone() }),
                 Op::GGet => { sync!(); let v = self.gget(a, b != 0); check!(); push!(v) }
                 Op::GSet => { let v = if b != 0 { last!().clone() } else { pop!() }; sync!(); self.gset(a, v); check!() }
