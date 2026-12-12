@@ -31,6 +31,30 @@ impl<'a> Dom<'a> {
         None
     }
 
+    /// Фильтры предков каждого узла: ключи самого узла и всех его предков.
+    pub fn bloom_chain(&self) -> Vec<Bloom> {
+        let mut out: Vec<Bloom> = Vec::with_capacity(self.n.len());
+        for (e, nd) in self.n.iter().enumerate() {
+            let mut b = if nd.parent == e { Bloom::default() } else { out[nd.parent] };
+            if nd.is_el() {
+                b.add_node(nd);
+            }
+            out.push(b);
+        }
+        out
+    }
+
+    /// Подходит ли правило элементу `e`; `chain` — результат `bloom_chain`. Сначала дешёвая проверка предков.
+    pub fn rule_matches(&self, r: &Rule, e: usize, chain: &[Bloom]) -> bool {
+        if !r.anc.is_empty() {
+            let p = self.n[e].parent;
+            if p != e && !chain[p].has_all(&r.anc) {
+                return false;
+            }
+        }
+        self.matches(&r.sel, e)
+    }
+
     pub fn matches(&self, cx: &Complex, e: usize) -> bool {
         self.match_from(cx, cx.parts.len() - 1, e)
     }

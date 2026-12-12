@@ -101,11 +101,14 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
     }
     let env = css::Env { vw, vh, dpr };
     let dom_full = style::with_pseudo(&p.dom, sheet);
+    let t_ps = t0.elapsed();
     let dom: &[crate::html::Node] = &dom_full;
     let st: Vec<Style> = style::compute_all(dom, sheet, &env);
+    let t_st = t0.elapsed();
     let mut l = L::new(dom, &st, fonts, vw, vh);
     l.base = p.url.clone();
     l.run();
+    let t_l = t0.elapsed();
     let n = dom.len();
     let big = Rect { x: -1e6, y: -1e6, w: 2e6, h: 2e6 };
     // для каждого узла: прозрачность, обрезка, «закреплён», слой
@@ -288,6 +291,9 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
         t0.elapsed().as_secs_f64() * 1000.0
     );
     hits.sort_by_key(|x| (x.0, x.1));
+    if std::env::var("SCENE_DBG").is_ok() {
+        eprintln!("  фазы: псевдо {:.1} каскад {:.1} раскладка {:.1} сцена {:.1} мс", t_ps.as_secs_f64()*1e3, (t_st-t_ps).as_secs_f64()*1e3, (t_l-t_st).as_secs_f64()*1e3, (t0.elapsed()-t_l).as_secs_f64()*1e3);
+    }
     Scene { items, texts, h, canvas: root_bg, hits }
 }
 

@@ -37,6 +37,7 @@ pub fn compute_all(dom: &[Node], sheet: &Sheet, env: &Env) -> Vec<Style> {
     let mut out: Vec<Style> = Vec::with_capacity(dom.len());
     let d = Dom { n: dom };
     let mut cand = vec![];
+    let chain = d.bloom_chain();
     let root = Style::initial();
     for e in 0..dom.len() {
         let nd = &dom[e];
@@ -52,7 +53,7 @@ pub fn compute_all(dom: &[Node], sheet: &Sheet, env: &Env) -> Vec<Style> {
         let mut hits: Vec<(u8, u8, u32, u32, usize, usize)> = vec![];
         for &ri in &cand {
             let r = &sheet.rules[ri as usize];
-            if r.pseudo == nd.pseudo && d.matches(&r.sel, subject) {
+            if r.pseudo == nd.pseudo && d.rule_matches(r, subject, &chain) {
                 for (di, dc) in r.decls.iter().enumerate() {
                     hits.push((dc.imp as u8, r.origin, r.spec, r.order, ri as usize, di));
                 }

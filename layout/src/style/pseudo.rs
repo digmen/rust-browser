@@ -21,6 +21,7 @@ pub fn expand<'a>(dom: &'a [Node], sheet: &Sheet) -> Cow<'a, [Node]> {
     }
     let d = Dom { n: dom };
     let mut cand = vec![];
+    let chain = d.bloom_chain();
     // (элемент, какой псевдоэлемент, текст)
     let mut add: Vec<(usize, u8, String)> = vec![];
     for (e, nd) in dom.iter().enumerate() {
@@ -33,7 +34,7 @@ pub fn expand<'a>(dom: &'a [Node], sheet: &Sheet) -> Cow<'a, [Node]> {
             let mut best: Option<((u8, u8, u32, u32), &str)> = None;
             for &ri in &cand {
                 let r = &sheet.rules[ri as usize];
-                if r.pseudo != pe || !d.matches(&r.sel, e) {
+                if r.pseudo != pe || !d.rule_matches(r, e, &chain) {
                     continue;
                 }
                 for dc in r.decls.iter().filter(|dc| dc.name == "content") {
