@@ -303,7 +303,7 @@ impl VM {
                 let weak = matches!(n, WMapCtor(_));
                 if !nt { return self.throw_err(1, "Constructor Map requires 'new'"); }
                 let o = if let V::O(_) = this { this } else { new_o(&self.pr.map, Kind::Plain) };
-                if let V::O(m) = &o { m.borrow_mut().kind = { let d = if weak { MapData::new_weak() } else { MapData::default() }; if set { Kind::Set(d) } else { Kind::Map(d) } }; }
+                if let V::O(m) = &o { m.borrow_mut().kind = { let d = Box::new(if weak { MapData::new_weak() } else { MapData::default() }); if set { Kind::Set(d) } else { Kind::Map(d) } }; }
                 if !matches!(a(0), V::U | V::N) {
                     let Some(items) = self.iterate(&a(0)) else { return V::U };
                     let V::O(m) = &o else { unreachable!() };
@@ -323,7 +323,7 @@ impl VM {
                     MSet | SAdd => { if set { d.set(a(0), V::U) } else { d.set(a(0), a(1)) } drop(mb); this }
                     MHas => V::B(d.get(&a(0)).is_some()),
                     MDelete => V::B(d.del(&a(0))),
-                    MClear => { *d = if d.weak.is_some() { MapData::new_weak() } else { MapData::default() }; V::U }
+                    MClear => { **d = if d.weak.is_some() { MapData::new_weak() } else { MapData::default() }; V::U }
                     MSize => V::F(d.live() as f64),
                     MKeys | MValues | MEntries => {
                         let items = d.items(); drop(mb);

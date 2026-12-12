@@ -218,10 +218,10 @@ impl VM {
     }
     // объект, в котором лежат свойства функции (создаётся при первой записи)
     pub(super) fn reobj(&self, r: &Rc<ReObj>) -> Rc<RefCell<Obj>> {
-        r.obj.get_or_init(|| Rc::new(RefCell::new(Obj { props: Props::default(), proto: self.pr.regexp.clone(), kind: Kind::Plain, hidden: Vec::new() }))).clone()
+        r.obj.get_or_init(|| Rc::new(RefCell::new(Obj { props: Props::default(), proto: self.pr.regexp.clone(), kind: Kind::Plain, hidden: Hidden::new() }))).clone()
     }
     pub(super) fn fobj(&self, c: &Rc<Clo>) -> Rc<RefCell<Obj>> {
-        c.obj.get_or_init(|| Rc::new(RefCell::new(Obj { props: Props::default(), proto: self.pr.function.clone(), kind: Kind::Plain, hidden: Vec::new() }))).clone()
+        c.obj.get_or_init(|| Rc::new(RefCell::new(Obj { props: Props::default(), proto: self.pr.function.clone(), kind: Kind::Plain, hidden: Hidden::new() }))).clone()
     }
     pub(super) fn fn_prototype(&mut self, c: &Rc<Clo>) -> V {
         let o = self.fobj(c); let kp = self.kk.prototype;

@@ -210,7 +210,7 @@ impl Comp {
                 self.e(Op::MkArr, xs.len() as u32);
             }
             "ObjectExpression" => {
-                self.e(Op::NewObj, 0);
+                self.e(Op::NewObj, e["properties"].as_array().map_or(0, |a| a.len().min(64)) as u32);
                 for p in e["properties"].as_array().unwrap() {
                     if ty(p) == "SpreadElement" { self.expr(&p["argument"]); self.e(Op::ObjSpread, 0); continue; }
                     let k = &p["key"];

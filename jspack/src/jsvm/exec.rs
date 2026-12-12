@@ -288,7 +288,7 @@ impl VM {
                     let li = raw.rfind('/').unwrap();
                     push!(V::Re(Rc::new(ReObj { pat: raw[1..li].into(), flags: raw[li + 1..].into(), comp: cell, last: std::cell::Cell::new(0), obj: Default::default() })))
                 }
-                Op::NewObj => push!(V::O(Rc::new(RefCell::new(Obj { props: Props::default(), proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Vec::new() })))),
+                Op::NewObj => push!(V::O(Rc::new(RefCell::new(Obj { props: Props { v: Vec::with_capacity(a as usize), idx: None }, proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Hidden::new() })))),
                 Op::InitProp => { let v = pop!(); let o = last!().clone(); if a == self.kk.proto { if let V::O(m) = &o { if matches!(v, V::O(_) | V::N | V::C(_)) { m.borrow_mut().proto = v; } } } else { self.define_own(&o, a, v, false) } }
                 Op::InitElem => { let v = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); self.define_own(&o, kid, v, false) }
                 Op::InitAcc => { let fv = pop!(); let o = last!().clone(); self.init_acc(&o, a, b, fv) }
