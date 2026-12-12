@@ -203,6 +203,58 @@ function abortSig(s, r) { if (s._aborted) return; s._aborted = true; s._reason =
 const AbortController = iface('AbortController', null, function AbortController() { hide(this, '_s', mkSignal()); });
 def(AbortController.prototype, { get signal() { return this._s; }, abort(r) { abortSig(this._s, r); } });
 
+// ---------- планировщик задач: scheduler.postTask, TaskController ----------
+const TaskPriorityChangeEvent = evClass('TaskPriorityChangeEvent', Event, { previousPriority: 'user-visible' });
+const TaskSignal = iface('TaskSignal', AbortSignal);
+onProps(TaskSignal.prototype, ['prioritychange']);
+Object.defineProperty(TaskSignal.prototype, 'priority', { get() { return this._p; }, enumerable: true, configurable: true });
+const PRIOS = ['user-blocking', 'user-visible', 'background'];
+function prioOf(p, fn, what) { if (p === undefined) return 'user-visible'; p = String(p); if (PRIOS.indexOf(p) < 0) throw new TypeError("Failed to construct '" + fn + "': The provided value '" + p + "' is not a valid enum value of type TaskPriority."); return p; }
+function mkTaskSignal(p) { const s = Object.create(TaskSignal.prototype); s._aborted = false; s._reason = undefined; hide(s, '_p', p); return s; }
+TaskSignal.any = (xs, o) => {
+  const src = Array.from(xs); let p = o && o.priority !== undefined ? prioOf(o.priority, 'TaskSignal') : null;
+  if (p === null) { const f = src.find(x => x instanceof TaskSignal); p = f ? f._p : 'user-visible'; }
+  const s = mkTaskSignal(p);
+  for (const x of src) { if (x.aborted) { abortSig(s, x.reason); break; } x.addEventListener('abort', () => abortSig(s, x.reason)); }
+  return s;
+};
+const TaskController = iface('TaskController', AbortController, function TaskController(o) { hide(this, '_s', mkTaskSignal(prioOf(o && o.priority, 'TaskController'))); });
+def(TaskController.prototype, {
+  setPriority(p) {
+    p = String(p); if (PRIOS.indexOf(p) < 0) throw new TypeError("Failed to execute 'setPriority' on 'TaskController': The provided value '" + p + "' is not a valid enum value of type TaskPriority.");
+    const old = this._s._p; if (old === p) return; this._s._p = p; fire(this._s, 'prioritychange', { previousPriority: old }, TaskPriorityChangeEvent);
+  },
+});
+// три очереди по важности; одна задача планировщика на один ход цикла событий
+const schQ = { 'user-blocking': [], 'user-visible': [], 'background': [] }; let schBusy = false;
+function schPump() { if (schBusy) return; schBusy = true; postTask(schRun); }
+function schRun() {
+  schBusy = false;
+  for (const p of PRIOS) { const q = schQ[p]; while (q.length) { const t = q.shift(); if (t.done) continue; t.run(); if (q.length || PRIOS.some(x => schQ[x].length)) schPump(); return; } }
+}
+function schEnqueue(t, p) { t.prio = p; schQ[p].push(t); schPump(); }
+function schPost(cb, o, n) {
+    if (n < 1) throw new TypeError("Failed to execute 'postTask' on 'Scheduler': 1 argument required, but only 0 present.");
+    if (typeof cb !== 'function') throw new TypeError("Failed to execute 'postTask' on 'Scheduler': The callback provided as parameter 1 is not a function.");
+    o = o || {}; const sig = o.signal; const dyn = sig instanceof TaskSignal && o.priority === undefined;
+    const p = o.priority !== undefined ? prioOf(o.priority, 'postTask') : sig instanceof TaskSignal ? sig._p : 'user-visible';
+    return new Promise((res, rej) => {
+      if (sig && sig.aborted) return rej(sig.reason);
+      const t = { done: false, prio: p, run() { t.done = true; try { res(cb()); } catch (e) { rej(e); } } };
+      if (sig) sig.addEventListener('abort', () => { if (t.done) return; t.done = true; const q = schQ[t.prio], i = q.indexOf(t); if (i >= 0) q.splice(i, 1); if (t.timer) clearTimeout(t.timer); rej(sig.reason); });
+      if (dyn) sig.addEventListener('prioritychange', () => { if (t.done || t.timer) return; const q = schQ[t.prio], i = q.indexOf(t); if (i >= 0) { q.splice(i, 1); schEnqueue(t, sig._p); } });
+      const d = Number(o.delay) || 0;
+      if (d > 0) t.timer = setTimeout(() => { t.timer = 0; schEnqueue(t, dyn ? sig._p : p); }, d); else schEnqueue(t, p);
+    });
+  
+}
+const Scheduler = iface('Scheduler', null);
+def(Scheduler.prototype, {
+  postTask(cb, o) { try { return schPost(cb, o, arguments.length); } catch (e) { return Promise.reject(e); } },
+  yield() { return new Promise(res => schEnqueue({ done: false, run() { res(); } }, 'user-visible')); },
+});
+const theScheduler = Object.create(Scheduler.prototype);
+
 // ---------- узлы ----------
 const Node = iface('Node', EventTarget);
 const consts = { ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, CDATA_SECTION_NODE: 4, PROCESSING_INSTRUCTION_NODE: 7, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11,
@@ -2676,7 +2728,7 @@ if (!G.atob) G.atob = function atob(s) { s = String(s).replace(/[\t\n\f\r ]/g, '
     visualViewport: Object.assign(Object.create(EventTarget.prototype), { width: VW, height: VH, scale: 1, offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0, onresize: null, onscroll: null }),
     locationbar: { visible: true }, menubar: { visible: true }, personalbar: { visible: true }, scrollbars: { visible: true }, statusbar: { visible: true }, toolbar: { visible: true },
     external: { AddSearchProvider() {}, IsSearchProviderInstalled() {} }, chrome: { app: { isInstalled: false, getDetails() { return null; }, getIsInstalled() { return false; }, InstallState: {}, RunningState: {} }, runtime: undefined, loadTimes() { return {}; }, csi() { return {}; } },
-    scheduler: { postTask(cb, o) { return new Promise((res, rej) => setTimeout(() => { try { res(cb()); } catch (e) { rej(e); } }, (o && o.delay) || 0)); }, yield() { return new Promise(r => setTimeout(r, 0)); } },
+    scheduler: theScheduler,
     navigation: undefined, launchQueue: undefined, cookieStore: undefined, sharedStorage: undefined,
   };
   for (const k in ownVals) G[k] = ownVals[k];
