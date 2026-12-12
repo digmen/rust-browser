@@ -10,6 +10,7 @@ mod grid;
 mod hints;
 mod pseudo;
 mod shadow;
+pub mod xform;
 mod shorthands;
 mod values;
 mod vars;
@@ -177,6 +178,7 @@ pub struct Style {
     pub line_clamp: u32,
     pub opacity: f32,
     pub shadows: Vec<Shadow>,
+    pub xform: Option<Rc<xform::XForm>>,
     pub z: i32,
     pub float: u8,
     /// сетка контейнера (`display: grid`); `None` — шаблона нет, одна неявная колонка
@@ -234,6 +236,7 @@ impl Style {
             line_clamp: 0,
             opacity: 1.0,
             shadows: vec![],
+            xform: None,
             z: 0,
             float: 0,
             grid: None,

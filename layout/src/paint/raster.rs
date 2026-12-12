@@ -2,6 +2,7 @@
 
 use super::image::{Images, Img};
 use super::scene::{rgb, Scene};
+use crate::style::xform::{apply, invert, mul, Mat};
 use crate::style::Shadow;
 use crate::layout::Rect;
 use ab_glyph::FontVec;
@@ -115,6 +116,60 @@ impl Canvas<'_> {
                     *p = if a >= 1.0 { c } else { blend(*p, c, a) };
                 }
             }
+        }
+    }
+
+    /// Как `ring`, но коробка повёрнута/растянута матрицей `m` (css-пиксели страницы → css-пиксели окна).
+    /// Каждая точка холста переводится обратно в координаты коробки, покрытие считается там же.
+    pub fn xring(&mut self, r: Rect, rad: [f32; 4], hole: Option<(Rect, [f32; 4])>, c: u32, alpha: f32, m: &Mat) {
+        let sc = self.sc;
+        let dev = mul(&[sc, 0.0, 0.0, sc, 0.0, 0.0], m);
+        let Some(inv) = invert(&dev) else { return };
+        // k — во сколько раз коробка растянута: сглаживание краёв берём в масштабе экрана
+        let k = (dev[0] * dev[3] - dev[1] * dev[2]).abs().sqrt();
+        let corners = [(r.x, r.y), (r.x + r.w, r.y), (r.x, r.y + r.h), (r.x + r.w, r.y + r.h)].map(|(x, y)| apply(&dev, x, y));
+        let minx = corners.iter().map(|p| p.0).fold(f32::MAX, f32::min);
+        let maxx = corners.iter().map(|p| p.0).fold(f32::MIN, f32::max);
+        let miny = corners.iter().map(|p| p.1).fold(f32::MAX, f32::min);
+        let maxy = corners.iter().map(|p| p.1).fold(f32::MIN, f32::max);
+        let (ix0, ix1) = (minx.floor().max(0.0) as i32, maxx.ceil().min(self.w as f32) as i32);
+        let (iy0, iy1) = (miny.floor().max(0.0) as i32, maxy.ceil().min(self.h as f32) as i32);
+        let half = |r: &Rect| (r.w * k / 2.0).min(r.h * k / 2.0).max(0.0);
+        let shape = |r: &Rect, rad: &[f32; 4]| ((r.x * k, r.y * k, (r.x + r.w) * k, (r.y + r.h) * k), rad.map(|v| (v * k).min(half(r)).max(0.0)));
+        let outer = shape(&r, &rad);
+        let hole = hole.map(|(h, hr)| shape(&h, &hr));
+        for y in iy0..iy1 {
+            for x in ix0..ix1 {
+                let (lx, ly) = apply(&inv, x as f32 + 0.5, y as f32 + 0.5);
+                let (fx, fy) = (lx * k, ly * k);
+                let ((x0, y0, x1, y1), rd) = &outer;
+                let mut a = rcov(fx, fy, *x0, *y0, *x1, *y1, rd);
+                if let Some(((hx0, hy0, hx1, hy1), hr)) = &hole {
+                    a *= 1.0 - rcov(fx, fy, *hx0, *hy0, *hx1, *hy1, hr);
+                }
+                let a = a * alpha;
+                if a > 0.0 {
+                    let p = &mut self.buf[(y * self.w + x) as usize];
+                    *p = if a >= 1.0 { c } else { blend(*p, c, a) };
+                }
+            }
+        }
+    }
+
+    /// Коробка под scale/rotate: фон и рамка рисуются через матрицу, картинка — в охватывающий прямоугольник.
+    fn draw_transformed(&mut self, it: &super::scene::Item, m: &Mat) {
+        if it.bg[3] > 0 {
+            self.xring(it.r, it.rad, None, rgb(it.bg), it.a * it.bg[3] as f32 / 255.0, m);
+        }
+        if it.b.iter().any(|&b| b > 0.0) && it.bc[3] > 0 {
+            let inner = Rect {
+                x: it.r.x + it.b[3],
+                y: it.r.y + it.b[0],
+                w: (it.r.w - it.b[1] - it.b[3]).max(0.0),
+                h: (it.r.h - it.b[0] - it.b[2]).max(0.0),
+            };
+            let hole = Some((inner, it.rad.map(|v| (v - it.b[0]).max(0.0))));
+            self.xring(it.r, it.rad, hole, rgb(it.bc), it.a * it.bc[3] as f32 / 255.0, m);
         }
     }
 
@@ -273,6 +328,11 @@ impl Canvas<'_> {
                 let it = &sc.items[ii].2;
                 ii += 1;
                 let dy = if it.fixed { 0.0 } else { scroll };
+                if let Some(m) = &it.m {
+                    nb += 1;
+                    self.draw_transformed(it, &[m[0], m[1], m[2], m[3], m[4], m[5] - dy]);
+                    continue;
+                }
                 if it.r.y - dy > vis_h || it.r.y + it.r.h - dy < 0.0 {
                     continue;
                 }

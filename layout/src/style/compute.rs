@@ -322,7 +322,13 @@ pub(super) fn compute(
         };
     }
     // transform: только сдвиги translate / translateX / translateY (проценты — от своей коробки)
-    if let Some(v) = map.get("transform") {
+    // scale / rotate / matrix рисуются матрицей при отрисовке; тогда сдвиг раскладкой не делаем
+    if let Some(xf) = map
+        .get("transform")
+        .and_then(|v| super::xform::parse(v, map.get("transform-origin").map(String::as_str), &c))
+    {
+        s.xform = Some(Rc::new(xf));
+    } else if let Some(v) = map.get("transform") {
         let (mut x, mut y) = (Val::Px(0.0), Val::Px(0.0));
         let mut any = false;
         for part in v.split(')') {

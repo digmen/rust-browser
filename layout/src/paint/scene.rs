@@ -2,9 +2,18 @@
 
 use super::image::Img;
 use crate::layout::{Fonts, Rect, L};
+use crate::style::xform::{mul, Mat};
 use crate::style::{Pos, Style};
 use crate::{css, style, Page};
 use std::time::Instant;
+
+/// Текст под преобразованием: переносим левый верхний угол и масштабируем кегль (поворот текста пока не рисуем).
+fn xform_text(m: &Option<Mat>, r: Rect, fs: f32) -> (Rect, f32) {
+    let Some(m) = m else { return (r, fs) };
+    let (x, y) = crate::style::xform::apply(m, r.x, r.y);
+    let k = (m[0] * m[3] - m[1] * m[2]).abs().sqrt();
+    (Rect { x, y, w: r.w * k, h: r.h * k }, fs * k)
+}
 
 pub struct Item {
     pub r: Rect,
@@ -19,6 +28,8 @@ pub struct Item {
     pub src: Option<String>,
     pub svg: Option<std::sync::Arc<Img>>,
     pub shadows: Vec<crate::style::Shadow>,
+    /// Преобразование (scale/rotate) в координатах страницы; `None` — коробка стоит как есть.
+    pub m: Option<Mat>,
 }
 pub struct Txt {
     pub r: Rect,
@@ -86,6 +97,8 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
     let mut clip = vec![big; n];
     let mut fixed = vec![false; n];
     let mut layer = vec![0i32; n];
+    // матрица преобразования узла в координатах страницы (scale/rotate предков и его собственные)
+    let mut xf: Vec<Option<Mat>> = vec![None; n];
     let mut items = vec![];
     // порядок рисования — по обходу дерева, а не по индексу узла
     let pos = tree_order(dom);
@@ -107,7 +120,12 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
             pl
         };
         clip[i] = pc;
+        xf[i] = if par == i || i == 0 { None } else { xf[par] };
         let Some(r) = l.rects[i] else { continue };
+        if let (Some(x), true) = (&s.xform, dom[i].is_el()) {
+            let own = mul(&[1.0, 0.0, 0.0, 1.0, r.x, r.y], &mul(&x.matrix(r.w, r.h), &[1.0, 0.0, 0.0, 1.0, -r.x, -r.y]));
+            xf[i] = Some(xf[i].map_or(own, |p| mul(&p, &own)));
+        }
         if !fixed[i] {
             h = h.max(r.y + r.h);
         }
@@ -157,6 +175,7 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
                 src,
                 svg,
                 shadows: s.shadows.clone(),
+                m: xf[i],
             },
         ));
     }
@@ -167,13 +186,14 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
             continue;
         }
         let p = dom[t.node].parent;
+        let tr = xform_text(&xf[p], Rect { x: t.x, y: t.y, w: t.w, h: t.h }, s.font_size);
         texts.push((
             layer[p],
             k,
             Txt {
-                r: Rect { x: t.x, y: t.y, w: t.w, h: t.h },
+                r: tr.0,
                 t: t.text.clone(),
-                fs: s.font_size,
+                fs: tr.1,
                 bold: s.bold,
                 c: s.color,
                 a: alpha[p] * s.color[3] as f32 / 255.0,
