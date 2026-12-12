@@ -71,7 +71,7 @@ impl VM {
         let number = ctor(self, NumberCtor, &pr.number);
         meths(self, &number, &[("isFinite", NIsFinite), ("isNaN", NIsNaN), ("isInteger", NIsInt), ("isSafeInteger", NIsSafe), ("parseInt", ParseInt), ("parseFloat", ParseFloat)]);
         for (k, v) in [("MAX_SAFE_INTEGER", 9007199254740991.0), ("MIN_SAFE_INTEGER", -9007199254740991.0), ("EPSILON", f64::EPSILON), ("MAX_VALUE", f64::MAX), ("MIN_VALUE", 5e-324),
-            ("POSITIVE_INFINITY", f64::INFINITY), ("NEGATIVE_INFINITY", f64::NEG_INFINITY), ("NaN", f64::NAN)] { val(self, &number, k, V::F(v)); }
+            ("POSITIVE_INFINITY", f64::INFINITY), ("NEGATIVE_INFINITY", f64::NEG_INFINITY), ("NaN", f64::NAN)] { val(self, &number, k, V::F(v)); if let V::O(m) = &number { let kid = self.ks(k); let mut mb = m.borrow_mut(); mb.set_flag(kid, RO_BIT, true); mb.set_flag(kid, NC_BIT, true); } }
         let boolean = ctor(self, BooleanCtor, &pr.boolean);
         let bigint = ctor(self, BigCtor, &pr.bigint); meths(self, &bigint, &[("asIntN", BigAsN(true)), ("asUintN", BigAsN(false))]);
         let proxy = { let pp = new_o(&pr.object, Kind::Plain); let c = ctor(self, ProxyCtor, &pp); meths(self, &c, &[("revocable", ProxyRevocable)]); let k = self.ks("prototype"); if let V::O(m) = &c { m.borrow_mut().props.remove_key(k); } c };
@@ -90,11 +90,12 @@ impl VM {
         let wset = { let p = new_o(&pr.set, Kind::Plain); ctor(self, WMapCtor(true), &p) };
         let date = ctor(self, DateCtor, &pr.date); meths(self, &date, &[("now", DateNow), ("UTC", DateM(30)), ("parse", DateM(31))]);
         let math = new_o(&pr.object, Kind::Plain);
-        let m1 = ["floor", "ceil", "round", "trunc", "sqrt", "abs", "sin", "cos", "tan", "atan", "exp", "log", "sign", "log2", "log10", "cbrt", "asin", "acos", "fround", "clz32", "sinh", "cosh", "tanh", "log1p", "expm1"];
+        let m1 = ["floor", "ceil", "round", "trunc", "sqrt", "abs", "sin", "cos", "tan", "atan", "exp", "log", "sign", "log2", "log10", "cbrt", "asin", "acos", "fround", "clz32", "sinh", "cosh", "tanh", "log1p", "expm1", "asinh", "acosh", "atanh"];
         for (i, nm) in m1.iter().enumerate() { meths(self, &math, &[(*nm, M1(i as u8))]); }
         meths(self, &math, &[("max", Max), ("min", Min), ("pow", Pow), ("random", Random), ("imul", Imul), ("atan2", Atan2), ("hypot", Hypot)]);
         for (k, v) in [("PI", std::f64::consts::PI), ("E", std::f64::consts::E), ("LN2", std::f64::consts::LN_2), ("LN10", std::f64::consts::LN_10), ("LOG2E", std::f64::consts::LOG2_E),
-            ("LOG10E", std::f64::consts::LOG10_E), ("SQRT2", std::f64::consts::SQRT_2), ("SQRT1_2", std::f64::consts::FRAC_1_SQRT_2)] { val(self, &math, k, V::F(v)); }
+            ("LOG10E", std::f64::consts::LOG10_E), ("SQRT2", std::f64::consts::SQRT_2), ("SQRT1_2", std::f64::consts::FRAC_1_SQRT_2)] { val(self, &math, k, V::F(v)); if let V::O(m) = &math { let kid = self.ks(k); let mut mb = m.borrow_mut(); mb.set_flag(kid, RO_BIT, true); mb.set_flag(kid, NC_BIT, true); } }
+        { let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&math, tt, V::S("Math".into()), true); if let V::O(m) = &math { let mut mb = m.borrow_mut(); mb.set_flag(tt, RO_BIT, true); } }
         let json = new_o(&pr.object, Kind::Plain); meths(self, &json, &[("parse", JParse), ("stringify", JStringify)]);
         let promise = ctor(self, PromiseCtor, &pr.promise);
         meths(self, &pr.promise, &[("then", PThen), ("catch", PCatch), ("finally", PFinally)]);

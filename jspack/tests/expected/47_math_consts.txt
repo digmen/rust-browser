@@ -1,0 +1,7 @@
+0 NaN 0 -0 0 Infinity -Infinity NaN
+0.8813735870 1.3169578969 0.5493061443
+3.141592653589793 false 3.141592653589793
+false false false
+[object Math] Math
+false false true
+false false

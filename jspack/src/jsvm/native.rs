@@ -91,6 +91,7 @@ impl VM {
                     6 => x.sin(), 7 => x.cos(), 8 => x.tan(), 9 => x.atan(), 10 => x.exp(), 11 => x.ln(), 12 => if x.is_nan() || x == 0.0 { x } else { x.signum() },
                     13 => x.log2(), 14 => x.log10(), 15 => x.cbrt(), 16 => x.asin(), 17 => x.acos(), 18 => x as f32 as f64,
                     19 => (i32_(&V::F(x)) as u32).leading_zeros() as f64, 20 => x.sinh(), 21 => x.cosh(), 22 => x.tanh(), 23 => x.ln_1p(), 24 => x.exp_m1(),
+                    25 => if x == 0.0 || !x.is_finite() { x } else { x.asinh() }, 26 => x.acosh(), 27 => if x == 0.0 { x } else { x.atanh() },
                     _ => f64::NAN,
                 })
             }
