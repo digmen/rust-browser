@@ -1,0 +1,67 @@
+// Состояние машины и общие мелочи: ключи свойств, ошибки, вызов функции.
+use super::*;
+use corosensei::{Yielder, stack::DefaultStack};
+
+pub(super) struct FnRt { pub(super) seg: u32, pub(super) start: u32, pub(super) nslots: u32, pub(super) nparams: u32, pub(super) labels: Vec<u32>, pub(super) leaf: bool, pub(super) args_slot: u32, pub(super) sloppy: bool, pub(super) rest: bool, pub(super) name: u32, pub(super) kind: u8, pub(super) lazy: bool }
+
+pub(super) struct VM {
+    pub(super) segs: Vec<Box<Code>>, pub(super) fns: Vec<Box<FnRt>>, pub(super) consts: Vec<V>, pub(super) gcache: Vec<u32>, pub(super) scripts: Vec<Rc<Frame>>,
+    pub(super) keys: Vec<Rc<str>>, pub(super) key_id: FxHashMap<Rc<str>, u32>, pub(super) k_length: u32,
+    pub(super) st: Vec<V>, pub(super) out: String, pub(super) steps: u64, pub(super) exc: Option<V>, pub(super) pool: Vec<Vec<V>>, pub(super) re_lit: Vec<Option<ReCell>>,
+    pub(super) pr: Protos, pub(super) kk: KK, pub(super) global: V, pub(super) arr_props: FxHashMap<usize, (Weak<RefCell<Vec<V>>>, Vec<(u32, V)>)>, pub(super) arr_props_gc: usize,
+    pub(super) n_setters: usize, pub(super) new_target: bool, pub(super) rng: u64, pub(super) sym_n: u32, pub(super) lp: Loop, pub(super) cur_data: Option<Rc<Vec<V>>>,
+    pub(super) host: Host, pub(super) last_exc: Option<V>, pub(super) dbg_key: u32, pub(super) dbg_fn: Vec<u32>, pub(super) dbg_on: bool, pub(super) nat_names: std::collections::HashMap<Nat, u32>,
+    pub(super) ylds: Vec<*const Yielder<GIn, V>>, pub(super) gen_bypass: bool, pub(super) gen_ret: Option<V>, pub(super) costacks: Vec<DefaultStack>, pub(super) genstacks: Vec<Vec<V>>, pub(super) tpl: FxHashMap<u32, V>, pub(super) cur_nt: V, pub(super) stk_lo: usize, pub(super) scache: Option<(Rc<str>, Option<Rc<[u16]>>)>,
+}
+impl VM {
+    pub(super) fn ks(&mut self, s: &str) -> u32 {
+        if let Some(&i) = self.key_id.get(s) { return i; }
+        self.key(s.into())
+    }
+    pub(super) fn sym_key(&self, k: u32) -> bool { self.keys[k as usize].starts_with('\u{1}') }
+    pub(super) fn throw_err(&mut self, kind: u8, msg: &str) -> V {
+        let e = self.make_err(kind, msg); self.exc = Some(e); V::U
+    }
+    pub(super) fn make_err(&mut self, kind: u8, msg: &str) -> V {
+        let p = self.pr.errs[kind as usize].clone();
+        let e = new_o(&p, Kind::Err);
+        let km = self.kk.message; let kst = self.ks("stack");
+        let name = to_s(&self.get_prop(&p, self.kk.name));
+        if let V::O(o) = &e { let mut o = o.borrow_mut(); o.props.push((km, V::S(msg.into()))); o.props.push((kst, V::S(format!("{}: {}\n    at <jsvm>", name, msg).into()))); o.hidden.push(km); o.hidden.push(kst); }
+        e
+    }
+    pub(super) fn call_fn(&mut self, f: &V, this: V, args: Vec<V>) -> Option<V> {
+        let n = args.len(); self.st.extend(args);
+        let r = self.invoke(f.clone(), this, n);
+        if self.exc.is_some() { None } else { Some(r) }
+    }
+    pub(super) fn sym_desc(&self, k: u32) -> String { let s = &self.keys[k as usize][1..]; match s.find(':') { Some(i) if !s.starts_with("Symbol.") => s[i + 1..].to_string(), _ => s.to_string() } }
+    pub(super) fn key(&mut self, s: Rc<str>) -> u32 {
+        if let Some(&i) = self.key_id.get(&s) { return i; }
+        let i = self.keys.len() as u32; self.keys.push(s.clone()); self.key_id.insert(s, i); i
+    }
+    pub(super) fn dbg_ctx(&self, prev: u32) -> String {
+        let names: Vec<String> = self.dbg_fn.iter().rev().take(8).map(|&i| { let n = self.fns[i as usize].name; format!("{}#{}", if (n as usize) < self.keys.len() { &*self.keys[n as usize] } else { "?" }, i) }).collect();
+        format!(" [до этого читали {:?}; стек {}]", &*self.keys[prev as usize], names.join(" < "))
+    }
+    pub(super) fn key_disp(&self, k: u32) -> String { if self.sym_key(k) { format!("Symbol({})", self.sym_desc(k)) } else { self.keys[k as usize].to_string() } }
+}
+pub(super) fn new_vm() -> VM {
+    let objp = new_o(&V::N, Kind::Plain);
+    let mk = |k: Kind| new_o(&objp, k);
+    let errs0 = mk(Kind::Plain);
+    let pr = Protos { object: objp.clone(), function: mk(Kind::Fn(Nat::Noop)), array: mk(Kind::Plain), string: mk(Kind::Prim(V::S("".into()))), number: mk(Kind::Prim(V::F(0.0))),
+        boolean: mk(Kind::Prim(V::B(false))), bigint: mk(Kind::Plain), regexp: mk(Kind::Plain), symbol: mk(Kind::Plain), map: mk(Kind::Plain), set: mk(Kind::Plain), iter: mk(Kind::Plain), date: mk(Kind::Plain), promise: mk(Kind::Plain), genp: mk(Kind::Plain),
+        errs: { let mut v = vec![errs0.clone()]; for _ in 1..7 { v.push(new_o(&errs0, Kind::Plain)); } v }, typed: Vec::new() };
+    let global = mk(Kind::Plain);
+    let mut vm = VM { segs: Vec::new(), fns: Vec::new(), consts: Vec::new(), gcache: Vec::new(), scripts: Vec::new(), keys: Vec::new(), key_id: FxHashMap::default(), k_length: 0,
+        st: Vec::with_capacity(1 << 21), out: String::new(), steps: 0, exc: None, pool: Vec::new(), re_lit: Vec::new(),
+        pr, kk: KK::default(), global, arr_props: FxHashMap::default(), arr_props_gc: 1024, n_setters: 0, new_target: false, rng: 0x2545F4914F6CDD1D, sym_n: 0, lp: Loop::default(), cur_data: None, host: Host::default(), last_exc: None, dbg_key: 0, dbg_fn: Vec::new(), dbg_on: std::env::var("JSVM_TRACE").is_ok(), nat_names: Default::default(), ylds: Vec::new(), gen_bypass: false, gen_ret: None, costacks: Vec::new(), genstacks: Vec::new(), tpl: FxHashMap::default(), cur_nt: V::U, stk_lo: { let p = 0u8; (&p as *const u8 as usize).saturating_sub(STACK_MAIN - (32 << 20)) }, scache: None };
+    let _ = vm.steps;
+    vm.k_length = vm.ks("length");
+    vm.kk = KK { message: vm.ks("message"), name: vm.ks("name"), prototype: vm.ks("prototype"), constructor: vm.ks("constructor"), tostring: vm.ks("toString"), valueof: vm.ks("valueOf"),
+        iter: vm.ks("\u{1}Symbol.iterator"), next: vm.ks("next"), value: vm.ks("value"), done: vm.ks("done"), get: vm.ks("get"), set: vm.ks("set"), enumerable: vm.ks("enumerable"),
+        configurable: vm.ks("configurable"), writable: vm.ks("writable"), tojson: vm.ks("toJSON"), tostringtag: vm.ks("\u{1}Symbol.toStringTag"), proto: vm.ks("__proto__") };
+    vm.setup();
+    vm
+}

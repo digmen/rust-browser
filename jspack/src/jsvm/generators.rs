@@ -1,29 +1,28 @@
-// Генераторы и async-функции: тело выполняется на своём стеке (сопрограмма corosensei),
-// yield и await приостанавливают его прямо посреди интерпретатора.
-// Подключается в jsvm.rs через include!.
+// Генераторы и async-функции: тело работает на своём стеке (сопрограмма corosensei).
+use super::*;
 
 use corosensei::{Coroutine, CoroutineResult, Yielder};
 use corosensei::stack::DefaultStack;
 
-enum GIn { Next(V), Throw(V), Ret(V) }
-type GCo = Coroutine<GIn, V, Result<V, V>, DefaultStack>;
+pub(super) enum GIn { Next(V), Throw(V), Ret(V) }
+pub(super) type GCo = Coroutine<GIn, V, Result<V, V>, DefaultStack>;
 // state: 0 ещё не запускался, 1 приостановлен на yield, 2 выполняется, 3 закончен
-struct GenSt { co: Option<GCo>, stack: Vec<V>, yld: *const Yielder<GIn, V>, state: u8, kind: u8, promise: V, lo: usize,
-    start: Option<(Rc<Clo>, V, Vec<V>)> }
-enum GStep { Yielded(V), Done(V) }
+pub(super) struct GenSt { pub(super) co: Option<GCo>, pub(super) stack: Vec<V>, pub(super) yld: *const Yielder<GIn, V>, pub(super) state: u8, pub(super) kind: u8, pub(super) promise: V, pub(super) lo: usize,
+    pub(super) start: Option<(Rc<Clo>, V, Vec<V>)> }
+pub(super) enum GStep { Yielded(V), Done(V) }
 
-const GEN_STACK: usize = 65536 + 196608;
-const CO_STACK: usize = 64 << 20;
+pub(super) const GEN_STACK: usize = 65536 + 196608;
+pub(super) const CO_STACK: usize = 64 << 20;
 // особое значение-исключение: так generator.return() разматывает тело через finally
-const GEN_RET_MARK: u32 = u32::MAX - 7;
+pub(super) const GEN_RET_MARK: u32 = u32::MAX - 7;
 
-fn gen_of(v: &V) -> Option<Rc<RefCell<GenSt>>> {
+pub(super) fn gen_of(v: &V) -> Option<Rc<RefCell<GenSt>>> {
     if let V::O(o) = v { if let Kind::Gen(g) = &o.borrow().kind { return Some(g.clone()); } }
     None
 }
 
 impl VM {
-    fn gen_make(&mut self, clo: Rc<Clo>, this: V, args: Vec<V>, kind: u8) -> V {
+    pub(super) fn gen_make(&mut self, clo: Rc<Clo>, this: V, args: Vec<V>, kind: u8) -> V {
         let st = GenSt { co: None, stack: Vec::new(), yld: std::ptr::null(), state: 0, kind, promise: V::U, lo: 0, start: Some((clo, this, args)) };
         let g = Rc::new(RefCell::new(st));
         if kind == 2 {
@@ -36,7 +35,7 @@ impl VM {
         new_o(&self.pr.genp, Kind::Gen(g))
     }
 
-    fn gen_resume(&mut self, gv: &V, inp: GIn) -> Result<GStep, V> {
+    pub(super) fn gen_resume(&mut self, gv: &V, inp: GIn) -> Result<GStep, V> {
         let Some(g) = gen_of(gv) else { let e = self.make_err(1, "next method called on incompatible receiver"); return Err(e) };
         let state = g.borrow().state;
         if state == 2 { let e = self.make_err(1, "Generator is already running"); return Err(e); }
@@ -89,13 +88,13 @@ impl VM {
     }
 
     // вызывается из тела генератора: отдать значение наружу и ждать продолжения
-    fn gen_suspend(&mut self, v: V) -> GIn {
+    pub(super) fn gen_suspend(&mut self, v: V) -> GIn {
         let Some(&y) = self.ylds.last() else { let e = self.make_err(3, "yield/await вне генератора"); return GIn::Throw(e) };
         unsafe { (*y).suspend(v) }
     }
 
     // yield* — перебор вложенного итератора с передачей next/throw/return
-    fn yield_star(&mut self, src: V) -> GIn {
+    pub(super) fn yield_star(&mut self, src: V) -> GIn {
         if let Some(g) = gen_of(&src) { if g.borrow().kind == 1 {
                 let mut inp = GIn::Next(V::U);
                 loop {
@@ -128,7 +127,7 @@ impl VM {
         }
     }
 
-    fn async_step(&mut self, gv: &V, inp: GIn) {
+    pub(super) fn async_step(&mut self, gv: &V, inp: GIn) {
         let p = gen_of(gv).map(|g| g.borrow().promise.clone()).unwrap_or(V::U);
         match self.gen_resume(gv, inp) {
             Ok(GStep::Yielded(v)) => {
@@ -142,7 +141,7 @@ impl VM {
         }
     }
 
-    fn gen_native(&mut self, n: Nat, this: V, args: &[V]) -> V {
+    pub(super) fn gen_native(&mut self, n: Nat, this: V, args: &[V]) -> V {
         let a0 = args.first().cloned().unwrap_or(V::U);
         match n {
             Nat::GenNext(m) => {

@@ -1,0 +1,130 @@
+// Приведение типов по правилам JS: число, строка, равенство.
+use super::*;
+
+pub(super) fn truthy(v: &V) -> bool { match v { V::U | V::H | V::N => false, V::B(b) => *b, V::F(f) => *f != 0.0 && !f.is_nan(), V::S(s) => !s.is_empty(), V::Big(b) => **b != 0, _ => true } }
+// число в строку по правилам JS (кратчайшие цифры, экспонента вне 1e-7..1e21)
+pub(super) fn num_str(f: f64) -> String {
+    if f.is_nan() { return "NaN".into(); } if f.is_infinite() { return if f > 0.0 { "Infinity".into() } else { "-Infinity".into() }; }
+    if f == 0.0 { return "0".into(); }
+    if f == f.trunc() && f.abs() < 1e15 { return format!("{}", f as i64); }
+    let e = format!("{:e}", f.abs()); let (m, ex) = e.split_once('e').unwrap();
+    let digits: String = m.chars().filter(|c| *c != '.').collect(); let k = digits.len() as i32; let n = ex.parse::<i32>().unwrap() + 1;
+    let body = if k <= n && n <= 21 { format!("{}{}", digits, "0".repeat((n - k) as usize)) }
+        else if 0 < n && n <= 21 { format!("{}.{}", &digits[..n as usize], &digits[n as usize..]) }
+        else if -6 < n && n <= 0 { format!("0.{}{}", "0".repeat((-n) as usize), digits) }
+        else { let x = n - 1; format!("{}{}e{}{}", &digits[..1], if k > 1 { format!(".{}", &digits[1..]) } else { String::new() }, if x < 0 { "-" } else { "+" }, x.abs()) };
+    if f < 0.0 { format!("-{}", body) } else { body }
+}
+pub(super) fn push_s(out: &mut String, v: &V) {
+    use std::fmt::Write;
+    match v {
+        V::S(s) => out.push_str(s),
+        V::F(f) if *f == f.trunc() && f.abs() < 1e15 => { let _ = write!(out, "{}", *f as i64); }
+        _ => out.push_str(&to_s(v)),
+    }
+}
+pub(super) fn to_s(v: &V) -> Rc<str> {
+    match v {
+        V::S(s) => s.clone(), V::F(f) => num_str(*f).into(), V::U | V::H => "undefined".into(), V::N => "null".into(),
+        V::B(b) => (if *b { "true" } else { "false" }).into(),
+        V::A(a) => a.borrow().iter().map(|x| match x { V::U | V::H | V::N => "".to_string(), x => to_s(x).to_string() }).collect::<Vec<_>>().join(",").into(),
+        V::Big(b) => b.to_string().into(), V::O(_) => "[object Object]".into(), V::Re(r) => format!("/{}/{}", r.pat, r.flags).into(), V::Sym(_) => "Symbol()".into(), _ => "function".into(),
+    }
+}
+pub(super) fn to_n(v: &V) -> f64 {
+    match v { V::F(f) => *f, V::B(b) => if *b { 1.0 } else { 0.0 }, V::N => 0.0, V::S(s) => str_to_num(s), V::A(_) => str_to_num(&to_s(v)), V::Big(b) => **b as f64, _ => f64::NAN }
+}
+pub(super) fn i32_(v: &V) -> i32 { let f = to_n(v); if !f.is_finite() { 0 } else { (f.trunc() as i64 as u64 & 0xffff_ffff) as u32 as i32 } }
+// == между примитивами (объекты сюда приходят уже приведёнными)
+pub(super) fn loose_eq(a: &V, b: &V) -> bool {
+    match (a, b) {
+        (V::U | V::N, V::U | V::N) => true, (V::U | V::N, _) | (_, V::U | V::N) => false,
+        (V::B(_), _) => loose_eq(&V::F(to_n(a)), b), (_, V::B(_)) => loose_eq(a, &V::F(to_n(b))),
+        (V::F(_), V::S(_)) | (V::S(_), V::F(_)) => to_n(a) == to_n(b),
+        (V::Big(x), V::F(y)) | (V::F(y), V::Big(x)) => **x as f64 == *y,
+        (V::Big(x), V::S(y)) | (V::S(y), V::Big(x)) => big_parse(y.trim()).map_or(false, |v| v == **x),
+        _ => seq_eq(a, b),
+    }
+}
+pub(super) fn seq_eq(a: &V, b: &V) -> bool {
+    match (a, b) {
+        (V::U, V::U) | (V::N, V::N) => true, (V::B(x), V::B(y)) => x == y, (V::F(x), V::F(y)) => x == y,
+        (V::S(x), V::S(y)) => x == y, (V::A(x), V::A(y)) => Rc::ptr_eq(x, y), (V::O(x), V::O(y)) => Rc::ptr_eq(x, y),
+        (V::C(x), V::C(y)) => Rc::ptr_eq(x, y), (V::Re(x), V::Re(y)) => Rc::ptr_eq(x, y), (V::Nat(x), V::Nat(y)) => x == y, (V::Sym(x), V::Sym(y)) => x == y, (V::Big(x), V::Big(y)) => x == y, _ => false,
+    }
+}
+pub(super) fn str_to_num(s: &str) -> f64 {
+    let t = s.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    if t.is_empty() { return 0.0; }
+    let b = t.as_bytes();
+    if b.len() > 2 && b[0] == b'0' {
+        let r = match b[1] | 0x20 { b'x' => 16, b'o' => 8, b'b' => 2, _ => 0 };
+        if r > 0 { return t[2..].chars().try_fold(0f64, |acc, c| c.to_digit(r).map(|d| acc * r as f64 + d as f64)).unwrap_or(f64::NAN); }
+    }
+    match t { "Infinity" | "+Infinity" => return f64::INFINITY, "-Infinity" => return f64::NEG_INFINITY, _ => {} }
+    if t.bytes().any(|c| !matches!(c, b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-')) { return f64::NAN; }
+    t.parse().unwrap_or(f64::NAN)
+}
+pub(super) fn radix_str(f: f64, r: u32) -> String {
+    if r == 10 || !f.is_finite() { return num_str(f); }
+    let neg = f < 0.0; let x = f.abs(); let mut ip = x.trunc(); let mut fp = x - ip;
+    let dig = |d: u32| std::char::from_digit(d, r).unwrap();
+    let mut s = Vec::new();
+    if ip == 0.0 { s.push('0'); }
+    while ip >= 1.0 { let d = (ip % r as f64) as u32; s.push(dig(d)); ip = (ip / r as f64).trunc(); }
+    s.reverse();
+    let mut out: String = s.into_iter().collect();
+    if fp > 0.0 { out.push('.'); let mut n = 0; while fp > 0.0 && n < 52 { fp *= r as f64; let d = fp.trunc(); out.push(dig(d as u32)); fp -= d; n += 1; } }
+    if neg { format!("-{}", out) } else { out }
+}
+pub(super) fn to_fixed(x: f64, d: usize) -> String {
+    if !x.is_finite() || x.abs() >= 1e21 { return num_str(x); }
+    if x < 0.0 { return format!("-{}", to_fixed(-x, d)); }
+    let y = x * 10f64.powi(d as i32);
+    if y.fract() == 0.5 && y < 4.0e15 { let n = (y.trunc() + 1.0) as u64; let s = format!("{:0w$}", n, w = d + 1); return if d == 0 { s } else { format!("{}.{}", &s[..s.len() - d], &s[s.len() - d..]) }; }
+    format!("{:.*}", d, x)
+}
+impl VM {
+    pub(super) fn to_prim(&mut self, v: &V, string: bool) -> V {
+        match v {
+            V::O(o) => {
+                match &o.borrow().kind { Kind::Date(t) if !string => return V::F(*t), Kind::Prim(p) => return p.clone(), _ => {} }
+                let order = if string { [self.kk.tostring, self.kk.valueof] } else { [self.kk.valueof, self.kk.tostring] };
+                for k in order {
+                    let f = self.get_prop(v, k);
+                    if self.exc.is_some() { return V::U; }
+                    if callable(&f) {
+                        match self.call_fn(&f, v.clone(), vec![]) { None => return V::U, Some(r) if !matches!(r, V::O(_) | V::C(_)) => return r, _ => {} }
+                    }
+                }
+                self.throw_err(1, "Cannot convert object to primitive value")
+            }
+            V::C(_) => V::S("function () { [native code] }".into()),
+            V::A(_) => V::S(self.to_str(v)),
+            V::Re(_) => V::S(to_s(v)),
+            _ => v.clone(),
+        }
+    }
+    // строка латиницей → None, иначе её единицы UTF-16; для длинной строки ответ запоминается (одна запись)
+    pub(super) fn wide_of(&mut self, st: &Rc<str>) -> Option<Rc<[u16]>> {
+        if st.len() < 256 { return if st.is_ascii() { None } else { Some(st.encode_utf16().collect::<Vec<u16>>().into()) }; }
+        if let Some((k, w)) = &self.scache { if Rc::ptr_eq(k, st) { return w.clone(); } }
+        let w: Option<Rc<[u16]>> = if st.is_ascii() { None } else { Some(st.encode_utf16().collect::<Vec<u16>>().into()) };
+        self.scache = Some((st.clone(), w.clone()));
+        w
+    }
+    pub(super) fn to_str(&mut self, v: &V) -> Rc<str> {
+        match v {
+            V::S(s) => s.clone(),
+            V::O(_) => { let p = self.to_prim(v, true); to_s(&p) }
+            V::A(a) => {
+                let items = a.borrow().clone(); let mut out = String::new();
+                for (i, x) in items.iter().enumerate() { if i > 0 { out.push(',') } match x { V::U | V::H | V::N => {} x => out.push_str(&self.to_str(x)) } }
+                out.into()
+            }
+            V::Sym(k) => format!("Symbol({})", self.sym_desc(*k)).into(),
+            v => to_s(v),
+        }
+    }
+    pub(super) fn num(&mut self, v: &V) -> f64 { match v { V::O(_) => { let p = self.to_prim(v, false); to_n(&p) } V::A(_) => { let s = self.to_str(v); str_to_num(&s) } v => to_n(v) } }
+}

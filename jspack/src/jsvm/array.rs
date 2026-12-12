@@ -1,0 +1,124 @@
+// Методы Array.
+use super::*;
+
+impl VM {
+    pub(super) fn cmpv(&mut self, f: &V, a: &V, b: &V) -> std::cmp::Ordering {
+        use std::cmp::Ordering::*;
+        if self.exc.is_some() { return Equal; }
+        match (a, b) { (V::U, V::U) => return Equal, (V::U, _) => return Greater, (_, V::U) => return Less, _ => {} }
+        if matches!(f, V::U) {
+            if let (V::F(x), V::F(y)) = (a, b) { if x == y { return Equal; } }
+            let (x, y) = (self.to_str(a), self.to_str(b));
+            return x.encode_utf16().cmp(y.encode_utf16());
+        }
+        let r = self.call_fn(f, V::U, vec![a.clone(), b.clone()]).map_or(0.0, |r| self.num(&r));
+        if r < 0.0 { Less } else if r > 0.0 { Greater } else { Equal }
+    }
+    pub(super) fn msort(&mut self, v: Vec<V>, f: &V) -> Vec<V> {
+        if v.len() <= 1 { return v; }
+        if v.len() <= 8 {
+            let mut v = v;
+            for i in 1..v.len() { let mut j = i; while j > 0 && self.cmpv(f, &v[j - 1], &v[j]) == std::cmp::Ordering::Greater { v.swap(j - 1, j); j -= 1; } }
+            return v;
+        }
+        let mut v = v; let right = v.split_off(v.len() / 2);
+        let (l, r) = (self.msort(v, f), self.msort(right, f));
+        let mut out = Vec::with_capacity(l.len() + r.len());
+        let (mut li, mut ri) = (l.into_iter().peekable(), r.into_iter().peekable());
+        loop {
+            match (li.peek(), ri.peek()) {
+                (Some(x), Some(y)) => { if self.cmpv(f, x, y) == std::cmp::Ordering::Greater { out.push(ri.next().unwrap()) } else { out.push(li.next().unwrap()) } }
+                (Some(_), None) => out.push(li.next().unwrap()), (None, Some(_)) => out.push(ri.next().unwrap()), (None, None) => break,
+            }
+        }
+        out
+    }
+    pub(super) fn flat_into(&self, xs: &[V], depth: f64, out: &mut Vec<V>) {
+        for x in xs { match x { V::A(a) if depth >= 1.0 => { let inner = a.borrow().clone(); self.flat_into(&inner, depth - 1.0, out) } x => out.push(x.clone()) } }
+    }
+    pub(super) fn arr_native(&mut self, n: Nat, this: &V, args: &[V]) -> Option<V> {
+        use Nat::*;
+        let V::A(arc) = this else { return None };
+        let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
+        let len = arc.borrow().len();
+        Some(match n {
+            Push => { let mut v = arc.borrow_mut(); v.extend_from_slice(args); V::F(v.len() as f64) }
+            Pop => arc.borrow_mut().pop().unwrap_or(V::U),
+            Shift => { let mut v = arc.borrow_mut(); if v.is_empty() { V::U } else { v.remove(0) } }
+            Unshift => { let mut v = arc.borrow_mut(); v.splice(0..0, args.iter().cloned()); V::F(v.len() as f64) }
+            Slice => { let v = arc.borrow(); let (b, e) = (rel(args.first(), len, 0), rel(args.get(1), len, len)); arr(if b < e { v[b..e].to_vec() } else { vec![] }) }
+            Splice => {
+                let st = rel(args.first(), len, 0);
+                let dc = match args.len() { 0 => 0, 1 => len - st, _ => { let f = self.num(&args[1]); if f.is_nan() || f < 0.0 { 0 } else { (f as usize).min(len - st) } } };
+                let removed: Vec<V> = arc.borrow_mut().splice(st..st + dc, args.iter().skip(2).cloned()).collect(); arr(removed)
+            }
+            Concat => { let mut v = arc.borrow().clone(); for x in args { match x { V::A(y) => v.extend(y.borrow().iter().cloned()), x => v.push(x.clone()) } } arr(v) }
+            Join | ArrToString => {
+                let sep: Rc<str> = match (n, a(0)) { (Join, V::U) | (ArrToString, _) => ",".into(), (_, s) => self.to_str(&s) };
+                let items = arc.borrow().clone(); let mut out = String::new();
+                for (i, x) in items.iter().enumerate() {
+                    if i > 0 { out.push_str(&sep) }
+                    match x { V::U | V::H | V::N => {} V::S(s) => out.push_str(s), V::F(_) | V::B(_) => push_s(&mut out, x), x => { let s = self.to_str(x); if self.exc.is_some() { return Some(V::U); } out.push_str(&s) } }
+                }
+                V::S(out.into())
+            }
+            Reverse => { arc.borrow_mut().reverse(); this.clone() }
+            Sort => {
+                let f = a(0); if !matches!(f, V::U) && !callable(&f) { return Some(self.throw_err(1, "The comparison function must be either a function or undefined")); }
+                let (v, hs): (Vec<V>, Vec<V>) = arc.borrow().iter().cloned().partition(|x| !matches!(x, V::H)); let mut v = self.msort(v, &f); if self.exc.is_some() { return Some(V::U); } v.extend(hs); *arc.borrow_mut() = v; this.clone()
+            }
+            IndexOf => { let from = rel(args.get(1), len, 0); V::F(arc.borrow().iter().skip(from).position(|x| !matches!(x, V::H) && seq_eq(x, &a(0))).map_or(-1.0, |i| (i + from) as f64)) }
+            LastIndexOf => {
+                if len == 0 { return Some(V::F(-1.0)); }
+                let from = match args.get(1) { None => len as f64 - 1.0, Some(v) => { let f = to_n(v).trunc(); if f < 0.0 { len as f64 + f } else { f.min(len as f64 - 1.0) } } };
+                if from < 0.0 { return Some(V::F(-1.0)); }
+                V::F(arc.borrow()[..=from as usize].iter().rposition(|x| seq_eq(x, &a(0))).map_or(-1.0, |i| i as f64))
+            }
+            Includes => { let from = rel(args.get(1), len, 0); let t = a(0); V::B(arc.borrow().iter().skip(from).map(unh).any(|x| seq_eq(&x, &t) || matches!((x, &t), (V::F(p), V::F(q)) if p.is_nan() && q.is_nan()))) }
+            At => { let i = to_n(&a(0)); let i = if i.is_nan() { 0.0 } else { i.trunc() }; let i = if i < 0.0 { i + len as f64 } else { i }; if i >= 0.0 && (i as usize) < len { arc.borrow()[i as usize].clone() } else { V::U } }
+            Fill => { let (b, e) = (rel(args.get(1), len, 0), rel(args.get(2), len, len)); let v = a(0); for x in arc.borrow_mut()[b.min(e)..e].iter_mut() { *x = v.clone(); } this.clone() }
+            Keys => self.mk_iter((0..len).map(|i| V::F(i as f64)).collect()),
+            Values => self.mk_iter(arc.borrow().iter().map(unh).collect()),
+            Entries => self.mk_iter(arc.borrow().iter().enumerate().map(|(i, x)| arr(vec![V::F(i as f64), unh(x)])).collect()),
+            Flat => { let d = match a(0) { V::U => 1.0, v => to_n(&v) }; let items = arc.borrow().clone(); let mut out = Vec::new(); self.flat_into(&items, d, &mut out); arr(out) }
+            ForEach | Map | Filter | ASome | Every | Find | FindIndex | FindLast | FindLastIndex | FlatMap => {
+                let f = a(0); if !callable(&f) { return Some(self.throw_err(1, &format!("{} is not a function", to_s(&f)))); }
+                let th = a(1); let mut out = Vec::new();
+                let rev = matches!(n, FindLast | FindLastIndex);
+                for j in 0..len {
+                    let i = if rev { len - 1 - j } else { j };
+                    let got = arc.borrow().get(i).cloned();
+                    let fnd = matches!(n, Find | FindIndex | FindLast | FindLastIndex);
+                    let got = match got { Some(V::H) if fnd => Some(V::U), Some(V::H) => { if n == Map { out.push(V::H); } continue } g => g };
+                    let Some(x) = got.or_else(|| if matches!(n, Find | FindIndex | FindLast | FindLastIndex) { Option::Some(V::U) } else { None }) else { continue };
+                    let Some(r) = self.call_fn(&f, th.clone(), vec![x.clone(), V::F(i as f64), this.clone()]) else { return Some(V::U) };
+                    match n {
+                        Map => out.push(r),
+                        FlatMap => match r { V::A(y) => out.extend(y.borrow().iter().cloned()), r => out.push(r) },
+                        Filter => if truthy(&r) { out.push(x) },
+                        ASome => if truthy(&r) { return Some(V::B(true)) },
+                        Every => if !truthy(&r) { return Some(V::B(false)) },
+                        Find | FindLast => if truthy(&r) { return Some(x) },
+                        FindIndex | FindLastIndex => if truthy(&r) { return Some(V::F(i as f64)) },
+                        _ => {}
+                    }
+                }
+                match n { Map | Filter | FlatMap => arr(out), ASome => V::B(false), Every => V::B(true), FindIndex | FindLastIndex => V::F(-1.0), _ => V::U }
+            }
+            Reduce | ReduceRight => {
+                let f = a(0); if !callable(&f) { return Some(self.throw_err(1, "reduce callback is not a function")); }
+                let idx: Vec<usize> = if n == Reduce { (0..len).collect() } else { (0..len).rev().collect() };
+                let it = idx.into_iter();
+                let mut it = it.filter(|&i| !matches!(arc.borrow().get(i), Some(V::H))).collect::<Vec<_>>().into_iter();
+                let mut acc = if args.len() > 1 { a(1) } else { match it.next() { Some(i) => arc.borrow()[i].clone(), None => return Some(self.throw_err(1, "Reduce of empty array with no initial value")) } };
+                for i in it {
+                    let Some(x) = arc.borrow().get(i).cloned() else { continue };
+                    let Some(r) = self.call_fn(&f, V::U, vec![acc, x, V::F(i as f64), this.clone()]) else { return Some(V::U) };
+                    acc = r;
+                }
+                acc
+            }
+            _ => return None,
+        })
+    }
+}

@@ -1,19 +1,19 @@
-// Двоичные данные для jsvm: ArrayBuffer, типизированные массивы, DataView, TextEncoder/TextDecoder, atob/btoa.
-// Подключается в jsvm.rs через include!.
+// Двоичные данные: ArrayBuffer, типизированные массивы, DataView, TextEncoder/TextDecoder, atob/btoa.
+use super::*;
 
 // вид элемента: 0 Int8, 1 Uint8, 2 Uint8Clamped, 3 Int16, 4 Uint16, 5 Int32, 6 Uint32, 7 Float32, 8 Float64
-const TA_NAMES: [&str; 9] = ["Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float32Array", "Float64Array"];
-const TA_SIZE: [usize; 9] = [1, 1, 1, 2, 2, 4, 4, 4, 8];
+pub(super) const TA_NAMES: [&str; 9] = ["Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float32Array", "Float64Array"];
+pub(super) const TA_SIZE: [usize; 9] = [1, 1, 1, 2, 2, 4, 4, 4, 8];
 // индексы в pr.typed после девяти массивов
-const P_ABUF: usize = 9; const P_DVIEW: usize = 10; const P_TENC: usize = 11; const P_TDEC: usize = 12;
+pub(super) const P_ABUF: usize = 9; pub(super) const P_DVIEW: usize = 10; pub(super) const P_TENC: usize = 11; pub(super) const P_TDEC: usize = 12;
 
-type Bytes = Rc<RefCell<Vec<u8>>>;
+pub(super) type Bytes = Rc<RefCell<Vec<u8>>>;
 // окно в буфер: off в байтах, len в элементах (у DataView — в байтах)
 #[derive(Clone)]
-struct TA { buf: Bytes, off: usize, len: usize, t: u8 }
+pub(super) struct TA { pub(super) buf: Bytes, pub(super) off: usize, pub(super) len: usize, pub(super) t: u8 }
 
-fn to_i32w(f: f64) -> i32 { if !f.is_finite() { 0 } else { (f.trunc().rem_euclid(4294967296.0)) as u64 as u32 as i32 } }
-fn ta_read(b: &[u8], t: u8, p: usize) -> f64 {
+pub(super) fn to_i32w(f: f64) -> i32 { if !f.is_finite() { 0 } else { (f.trunc().rem_euclid(4294967296.0)) as u64 as u32 as i32 } }
+pub(super) fn ta_read(b: &[u8], t: u8, p: usize) -> f64 {
     match t {
         0 => b[p] as i8 as f64, 1 | 2 => b[p] as f64,
         3 => i16::from_le_bytes([b[p], b[p + 1]]) as f64, 4 => u16::from_le_bytes([b[p], b[p + 1]]) as f64,
@@ -21,7 +21,7 @@ fn ta_read(b: &[u8], t: u8, p: usize) -> f64 {
         7 => f32::from_le_bytes(b[p..p + 4].try_into().unwrap()) as f64, _ => f64::from_le_bytes(b[p..p + 8].try_into().unwrap()),
     }
 }
-fn ta_write(b: &mut [u8], t: u8, p: usize, x: f64) {
+pub(super) fn ta_write(b: &mut [u8], t: u8, p: usize, x: f64) {
     match t {
         0 | 1 => b[p] = to_i32w(x) as u8,
         2 => b[p] = if x.is_nan() { 0 } else if x <= 0.0 { 0 } else if x >= 255.0 { 255 } else { let r = x.round(); (if (x - x.trunc()) == 0.5 && r as u32 % 2 == 1 { r - 1.0 } else { r }) as u8 },
@@ -32,31 +32,31 @@ fn ta_write(b: &mut [u8], t: u8, p: usize, x: f64) {
     }
 }
 impl TA {
-    fn get(&self, i: usize) -> V { if i >= self.len { return V::U; } let b = self.buf.borrow(); let s = TA_SIZE[self.t as usize]; if self.off + (i + 1) * s > b.len() { return V::U; } V::F(ta_read(&b, self.t, self.off + i * s)) }
-    fn set(&self, i: usize, x: f64) { if i >= self.len { return; } let mut b = self.buf.borrow_mut(); let s = TA_SIZE[self.t as usize]; if self.off + (i + 1) * s > b.len() { return; } ta_write(&mut b, self.t, self.off + i * s, x) }
-    fn values(&self) -> Vec<f64> { let b = self.buf.borrow(); let s = TA_SIZE[self.t as usize]; (0..self.len).map(|i| ta_read(&b, self.t, self.off + i * s)).collect() }
+    pub(super) fn get(&self, i: usize) -> V { if i >= self.len { return V::U; } let b = self.buf.borrow(); let s = TA_SIZE[self.t as usize]; if self.off + (i + 1) * s > b.len() { return V::U; } V::F(ta_read(&b, self.t, self.off + i * s)) }
+    pub(super) fn set(&self, i: usize, x: f64) { if i >= self.len { return; } let mut b = self.buf.borrow_mut(); let s = TA_SIZE[self.t as usize]; if self.off + (i + 1) * s > b.len() { return; } ta_write(&mut b, self.t, self.off + i * s, x) }
+    pub(super) fn values(&self) -> Vec<f64> { let b = self.buf.borrow(); let s = TA_SIZE[self.t as usize]; (0..self.len).map(|i| ta_read(&b, self.t, self.off + i * s)).collect() }
 }
-fn ta_of(v: &V) -> Option<TA> { if let V::O(o) = v { if let Kind::Typed(t) = &o.borrow().kind { return Some(t.clone()); } } None }
-fn buf_of(v: &V) -> Option<Bytes> { if let V::O(o) = v { if let Kind::Buf(b) = &o.borrow().kind { return Some(b.clone()); } } None }
-fn dv_of(v: &V) -> Option<TA> { if let V::O(o) = v { if let Kind::DView(t) = &o.borrow().kind { return Some(t.clone()); } } None }
+pub(super) fn ta_of(v: &V) -> Option<TA> { if let V::O(o) = v { if let Kind::Typed(t) = &o.borrow().kind { return Some(t.clone()); } } None }
+pub(super) fn buf_of(v: &V) -> Option<Bytes> { if let V::O(o) = v { if let Kind::Buf(b) = &o.borrow().kind { return Some(b.clone()); } } None }
+pub(super) fn dv_of(v: &V) -> Option<TA> { if let V::O(o) = v { if let Kind::DView(t) = &o.borrow().kind { return Some(t.clone()); } } None }
 
-const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+pub(super) const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 impl VM {
     // ошибка браузерного вида (DOMException): обычная Error с другим именем
-    fn throw_named(&mut self, name: &str, msg: &str) -> V {
+    pub(super) fn throw_named(&mut self, name: &str, msg: &str) -> V {
         self.throw_err(0, msg);
         if let Some(e) = self.exc.clone() { let kn = self.kk.name; self.define_own(&e, kn, V::S(name.into()), true); }
         V::U
     }
-    fn new_buf(&self, bytes: Vec<u8>) -> V { new_o(&self.pr.typed[P_ABUF], Kind::Buf(Rc::new(RefCell::new(bytes)))) }
-    fn new_ta(&self, t: u8, buf: Bytes, off: usize, len: usize) -> V { new_o(&self.pr.typed[t as usize], Kind::Typed(TA { buf, off, len, t })) }
-    fn ta_from_vals(&self, t: u8, xs: &[f64]) -> V {
+    pub(super) fn new_buf(&self, bytes: Vec<u8>) -> V { new_o(&self.pr.typed[P_ABUF], Kind::Buf(Rc::new(RefCell::new(bytes)))) }
+    pub(super) fn new_ta(&self, t: u8, buf: Bytes, off: usize, len: usize) -> V { new_o(&self.pr.typed[t as usize], Kind::Typed(TA { buf, off, len, t })) }
+    pub(super) fn ta_from_vals(&self, t: u8, xs: &[f64]) -> V {
         let s = TA_SIZE[t as usize]; let mut b = vec![0u8; xs.len() * s];
         for (i, x) in xs.iter().enumerate() { ta_write(&mut b, t, i * s, *x); }
         self.new_ta(t, Rc::new(RefCell::new(b)), 0, xs.len())
     }
-    fn typed_native(&mut self, n: Nat, this: V, args: &[V], nt: bool) -> V {
+    pub(super) fn typed_native(&mut self, n: Nat, this: V, args: &[V], nt: bool) -> V {
         use Nat::*;
         let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
         let idx = |vm: &mut VM, v: &V| -> f64 { let f = vm.num(v); if f.is_nan() { 0.0 } else { f.trunc() } };
@@ -194,7 +194,7 @@ impl VM {
         }
     }
     // методы массивов на типизированном массиве: через временный обычный массив
-    fn ta_arr_method(&mut self, n: Nat, this: &V, ta: TA, args: &[V]) -> Option<V> {
+    pub(super) fn ta_arr_method(&mut self, n: Nat, this: &V, ta: TA, args: &[V]) -> Option<V> {
         use Nat::*;
         if n == Sort && !args.first().map_or(false, callable) {
             let mut xs = ta.values(); xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(if a.is_nan() { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Less }));
@@ -219,7 +219,7 @@ impl VM {
             _ => Some(r),
         }
     }
-    fn setup_typed(&mut self, g: &mut Vec<(String, V)>) {
+    pub(super) fn setup_typed(&mut self, g: &mut Vec<(String, V)>) {
         use Nat::*;
         let op = self.pr.object.clone(); let fp = self.pr.function.clone();
         let tt = self.ks("\u{1}Symbol.toStringTag"); let it = self.kk.iter;

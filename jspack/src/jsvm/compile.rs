@@ -1,0 +1,209 @@
+// Переводчик дерева в команды: таблицы строк и констант, области имён, функции.
+use super::*;
+
+// область имён функции: общая, чтобы лениво переводимые вложенные функции видели её имена и после выхода из объемлющей
+pub(super) struct Scope { pub(super) names: RefCell<FxHashMap<u32, u32>>, pub(super) strict: bool, pub(super) arrow: bool, pub(super) parent: Option<Rc<Scope>> }
+// отложенная функция: где её текст и в каких областях имён он переводится
+pub(super) struct LazyInfo { pub(super) src: Rc<str>, pub(super) start: u32, pub(super) end: u32, pub(super) async_: bool, pub(super) gen_: bool, pub(super) arrow: bool, pub(super) scope: Rc<Scope> }
+pub(super) struct FnC { pub(super) sc: Rc<Scope>, pub(super) nslots: u32, pub(super) nparams: u32, pub(super) code: Vec<Ins>, pub(super) labels: Vec<Option<u32>>,
+    pub(super) loops: Vec<(Option<String>, u32, u32)>, pub(super) tries: Vec<(bool, Value, usize)>, pub(super) pending: Vec<String>, pub(super) args_slot: u32, pub(super) strict: bool, pub(super) arrow: bool, pub(super) rest: bool, pub(super) kind: u8 }
+pub(super) struct FnOut { pub(super) nslots: u32, pub(super) nparams: u32, pub(super) code: Vec<Ins>, pub(super) labels: Vec<u32>, pub(super) args_slot: u32, pub(super) sloppy: bool, pub(super) rest: bool, pub(super) name: u32, pub(super) kind: u8 }
+// тело функции обращается к arguments (вложенные обычные функции не считаются, стрелочные — считаются)
+// есть ли в теле стрелочная функция, обращающаяся к this (this у стрелки берётся из внешней функции)
+// один проход вместо трёх: 1 = arguments, 2 = new.target, 4 = this внутри стрелки (или тела цикла)
+pub(super) fn scan_fn(v: &Value, in_arrow: bool, need: u8) -> u8 {
+    match v {
+        Value::Object(m) => {
+            let t = m.get("type").and_then(|t| t.as_str()).unwrap_or("");
+            match t {
+                "FunctionExpression" | "FunctionDeclaration" => return 0,
+                "ArrowFunctionExpression" if lz_mark(v).is_some() => return lz_mark(v).unwrap() & need,
+                "ThisExpression" | "Super" => return if in_arrow { 4 & need } else { 0 },
+                "Identifier" => return if m.get("name").and_then(|n| n.as_str()) == Some("arguments") { 1 & need } else { 0 },
+                "MetaProperty" if v["meta"]["name"] == "new" => return 2 & need,
+                _ => {}
+            }
+            let ia = in_arrow || matches!(t, "ArrowFunctionExpression" | "ForStatement" | "WhileStatement" | "DoWhileStatement" | "ForInStatement" | "ForOfStatement");
+            let mut got = 0;
+            for x in m.values() { if matches!(x, Value::Object(_) | Value::Array(_)) { got |= scan_fn(x, ia, need & !got); if got == need { break; } } }
+            got
+        }
+        Value::Array(xs) => { let mut got = 0; for x in xs { got |= scan_fn(x, in_arrow, need & !got); if got == need { break; } } got }
+        _ => 0,
+    }
+}
+pub(super) fn has_use_strict(body: &Value) -> bool {
+    body["body"].as_array().map_or(false, |xs| xs.iter().take_while(|s| ty(s) == "ExpressionStatement" && s["expression"]["type"] == "Literal" && s["expression"]["value"].is_string())
+        .any(|s| s["expression"]["value"] == "use strict"))
+}
+
+pub(super) const NOC: u32 = u32::MAX;
+
+#[derive(Default)]
+pub(super) struct Comp { pub(super) strs: Vec<String>, pub(super) str_id: FxHashMap<String, u32>, pub(super) consts: Vec<K>, pub(super) const_id: FxHashMap<String, u32>,
+    pub(super) fns: Vec<FnOut>, pub(super) fs: Vec<FnC>, pub(super) lazies: Vec<(u32, LazyInfo)>, pub(super) cur_src: Option<Rc<str>>, pub(super) cur_shift: i64, pub(super) bad: FxHashMap<String, usize>, pub(super) bad_nodes: usize, pub(super) last_top: Vec<(u32, u32)>,
+    pub(super) unsup: FxHashMap<String, usize>, pub(super) unsup_nodes: usize, pub(super) chain: Vec<u32>, pub(super) tmp: u32, pub(super) regexes: Vec<String>,
+    pub(super) cls: Vec<(Option<String>, Option<String>, bool)>, pub(super) ncls: u32, pub(super) fn_name: Option<String> }
+impl Comp {
+    pub(super) fn name(&mut self, s: &str) -> u32 {
+        if let Some(&i) = self.str_id.get(s) { return i; }
+        let i = self.strs.len() as u32; self.strs.push(s.to_string()); self.str_id.insert(s.to_string(), i); i
+    }
+    pub(super) fn konst(&mut self, k: K) -> u32 {
+        let key = match &k { K::F(f) => format!("f{}", f.to_bits()), K::S(s) => format!("s{}", s), K::Big(b) => format!("n{}", b) };
+        if let Some(&i) = self.const_id.get(&key) { return i; }
+        let i = self.consts.len() as u32; self.consts.push(k); self.const_id.insert(key, i); i
+    }
+    pub(super) fn f(&mut self) -> &mut FnC { self.fs.last_mut().unwrap() }
+    pub(super) fn e(&mut self, op: Op, a: u32) { self.f().code.push(Ins { op, a, b: 0 }); }
+    pub(super) fn label(&mut self) -> u32 { let f = self.f(); f.labels.push(None); (f.labels.len() - 1) as u32 }
+    pub(super) fn place(&mut self, l: u32) { let f = self.f(); f.labels[l as usize] = Some(f.code.len() as u32); }
+    // поддерево совсем не переведено
+    pub(super) fn bad(&mut self, v: &Value, push: bool) {
+        *self.bad.entry(ty(v).to_string()).or_insert(0) += 1; self.bad_nodes += count_nodes(v);
+        let k = self.name(ty(v)); self.e(Op::Unsup, k); if !push { self.e(Op::Pop, 0); }
+    }
+    // узел переведён в команду, которую исполнитель пока не умеет
+    pub(super) fn unsup(&mut self, what: &str) {
+        *self.unsup.entry(what.to_string()).or_insert(0) += 1; self.unsup_nodes += 1;
+        let k = self.name(what); self.e(Op::Unsup, k);
+    }
+    pub(super) fn declare(&mut self, s: &str) -> u32 {
+        let id = self.name(s); let f = self.f();
+        if let Some(&x) = f.sc.names.borrow().get(&id) { return x; }
+        let x = f.nslots; f.nslots += 1; f.sc.names.borrow_mut().insert(id, x); x
+    }
+    pub(super) fn temp(&mut self) -> String { self.tmp += 1; format!(" t{}", self.tmp) }
+    // имя ищется в объемлющих функциях; не нашлось — это свойство глобального объекта (window)
+    pub(super) fn resolve(&mut self, s: &str) -> Option<(u32, u32)> {
+        let id = self.name(s); let n = self.fs.len();
+        for d in 0..n { if let Some(&x) = self.fs[n - 1 - d].sc.names.borrow().get(&id) { return Some((d as u32, x)); } }
+        None
+    }
+    pub(super) fn load(&mut self, s: &str) {
+        match self.resolve(s) { Some((0, x)) => self.e(Op::Load, x), Some((d, x)) => self.e(Op::LoadUp, d << 16 | x), None => { let k = self.name(s); self.f().code.push(Ins { op: Op::GGet, a: k, b: 0 }) } }
+    }
+    pub(super) fn store(&mut self, s: &str, keep: bool) {
+        let Some((d, x)) = self.resolve(s) else { let k = self.name(s); self.f().code.push(Ins { op: Op::GSet, a: k, b: keep as u32 }); return };
+        match (d, keep) { (0, false) => self.e(Op::Store, x), (0, true) => self.e(Op::Tee, x), (_, false) => self.e(Op::StoreUp, d << 16 | x), _ => self.e(Op::TeeUp, d << 16 | x) }
+    }
+    pub(super) fn hoist<'v>(&mut self, v: &'v Value, fd: &mut Vec<&'v Value>) {
+        match v {
+            Value::Object(m) => {
+                let t = ty(v);
+                if is_fn(t) {
+                    if t == "FunctionDeclaration" { if let Some(n) = m.get("id").and_then(|i| i.get("name")).and_then(|n| n.as_str()) { self.declare(n); fd.push(v); } }
+                    return;
+                }
+                if t == "ClassDeclaration" { if let Some(n) = m.get("id").and_then(|i| i.get("name")).and_then(|n| n.as_str()) { self.declare(n); } }
+                if t == "VariableDeclarator" { let mut ns = Vec::new(); pat_names(&m["id"], &mut ns); for n in ns { self.declare(n); } }
+                if t == "CatchClause" && !m["param"].is_null() { let mut ns = Vec::new(); pat_names(&m["param"], &mut ns); for n in ns { self.declare(n); } }
+                for x in m.values() { self.hoist(x, fd); }
+            }
+            Value::Array(xs) => for x in xs { self.hoist(x, fd); },
+            _ => {}
+        }
+    }
+    // значение на стеке раскладывается по образцу и снимается
+    pub(super) fn bind(&mut self, p: &Value) {
+        match ty(p) {
+            "Identifier" => self.store(p["name"].as_str().unwrap(), false),
+            "ObjectPattern" => {
+                for x in p["properties"].as_array().unwrap() {
+                    if ty(x) == "RestElement" {
+                        self.e(Op::Dup, 0);
+                        let mut n = 0;
+                        for y in p["properties"].as_array().unwrap() {
+                            if ty(y) == "RestElement" { break; }
+                            if tru(&y["computed"]) { self.expr(&y["key"]); }
+                            else { let k = match ty(&y["key"]) { "Identifier" => y["key"]["name"].as_str().unwrap().to_string(), _ => match &y["key"]["value"] { Value::String(s) => s.clone(), v => v.to_string() } }; let k = self.konst(K::S(k)); self.e(Op::Const, k); }
+                            n += 1;
+                        }
+                        self.e(Op::MkArr, n); self.e(Op::ObjRest, 0); self.bind(&x["argument"]); continue;
+                    }
+                    self.e(Op::Dup, 0);
+                    if tru(&x["computed"]) { self.expr(&x["key"]); self.e(Op::GetElem, 0); }
+                    else { let k = match ty(&x["key"]) { "Identifier" => x["key"]["name"].as_str().unwrap().to_string(), _ => match &x["key"]["value"] { Value::String(s) => s.clone(), v => v.to_string() } }; let k = self.name(&k); self.e(Op::GetProp, k); }
+                    self.bind(&x["value"]);
+                }
+                self.e(Op::Pop, 0);
+            }
+            "ArrayPattern" => {
+                self.e(Op::ArrRest, u32::MAX);
+                for (i, x) in p["elements"].as_array().unwrap().iter().enumerate() {
+                    if x.is_null() { continue; }
+                    self.e(Op::Dup, 0);
+                    if ty(x) == "RestElement" { self.e(Op::ArrRest, i as u32); self.bind(&x["argument"]); continue; }
+                    self.e(Op::Int, i as u32); self.e(Op::GetElem, 0); self.bind(x);
+                }
+                self.e(Op::Pop, 0);
+            }
+            "AssignmentPattern" => { let l = self.label(); self.e(Op::DefJ, l); self.expr(&p["right"]); self.place(l); self.bind(&p["left"]); }
+            "MemberExpression" => {
+                self.ncls += 1; let t = format!(" mt{}", self.ncls); self.declare(&t); self.store(&t, false);
+                self.expr(&p["object"]);
+                if tru(&p["computed"]) { self.expr(&p["property"]); self.load(&t); self.e(Op::SetElemP, 0); }
+                else { let k = p["property"]["name"].as_str().unwrap_or("").to_string(); let k = if ty(&p["property"]) == "PrivateIdentifier" { format!("\u{1}#{}", k) } else { k }; let k = self.name(&k); self.load(&t); self.e(Op::SetPropP, k); }
+            }
+            _ => { self.bad(p, false); self.e(Op::Pop, 0); }
+        }
+    }
+    // функция с вынесенным телом: переводится только заглушка (имя, число параметров), тело — при первом вызове
+    pub(super) fn func_lazy(&mut self, node: &Value) -> u32 {
+        let fname = node["id"]["name"].as_str().map(String::from).or_else(|| self.fn_name.take()); self.fn_name = None;
+        let fname = match fname { Some(n) => self.name(&n), None => u32::MAX };
+        let arrow = ty(node) == "ArrowFunctionExpression";
+        let strict = self.fs.last().map_or(false, |f| f.strict) || has_use_strict(&node["body"]);
+        let ps = node["params"].as_array().unwrap();
+        let mut seen: FxHashSet<&str> = FxHashSet::default(); let mut np = 0u32;
+        for p in ps { if ty(p) == "Identifier" { if seen.insert(p["name"].as_str().unwrap()) { np += 1 } } else { np += 1 } }
+        let rest = ps.last().map_or(false, |p| ty(p) == "RestElement");
+        let (gen_, async_) = (tru(&node["generator"]), tru(&node["async"]));
+        let src = self.cur_src.clone().expect("нет исходника для ленивой функции");
+        let st = (node["start"].as_i64().unwrap() + self.cur_shift) as u32; let en = (node["end"].as_i64().unwrap() + self.cur_shift) as u32;
+        self.fns.push(FnOut { nslots: 0, nparams: if rest { np - 1 } else { np }, code: vec![Ins { op: Op::RetU, a: 0, b: 0 }], labels: Vec::new(), args_slot: u32::MAX, sloppy: !strict && !arrow, rest, name: fname, kind: (gen_ as u8) | ((async_ as u8) << 1) });
+        let fid = (self.fns.len() - 1) as u32;
+        let scope = self.fs.last().unwrap().sc.clone();
+        self.lazies.push((fid, LazyInfo { src, start: st, end: en, async_, gen_, arrow, scope }));
+        fid
+    }
+    pub(super) fn func(&mut self, node: &Value, program: bool) -> u32 {
+        if !program && lz_mark(node).is_some() { return self.func_lazy(node); }
+        let fname = node["id"]["name"].as_str().map(String::from).or_else(|| self.fn_name.take()); self.fn_name = None;
+        let fname = match fname { Some(n) => self.name(&n), None => u32::MAX };
+        let body = if program { node } else { &node["body"] };
+        let arrow = ty(node) == "ArrowFunctionExpression";
+        let strict = self.fs.last().map_or(false, |f| f.strict) || (!tru(&node["expression"]) && has_use_strict(body));
+        self.fs.push(FnC { sc: Rc::new(Scope { names: RefCell::new(FxHashMap::default()), strict, arrow, parent: self.fs.last().map(|f| f.sc.clone()) }), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false, kind: if program { 0 } else { (tru(&node["generator"]) as u8) | ((tru(&node["async"]) as u8) << 1) } });
+        let mut pats = Vec::new();
+        if !program {
+            for (i, p) in node["params"].as_array().unwrap().iter().enumerate() {
+                if ty(p) == "Identifier" { self.declare(p["name"].as_str().unwrap()); }
+                else { self.declare(&format!(" p{}", i)); pats.push((i, p)); }
+            }
+            let np = self.f().nslots; self.f().nparams = np;
+            if node["params"].as_array().unwrap().last().map_or(false, |p| ty(p) == "RestElement") { self.f().nparams = np - 1; self.f().rest = true; }
+            for (_, p) in &pats { let mut ns = Vec::new(); pat_names(p, &mut ns); for n in ns { self.declare(n); } }
+        }
+        let flags = if arrow { 0 } else { scan_fn(body, false, if program { 4 } else { 7 }) };
+        if !arrow && !program && flags & 1 != 0 { let s = self.declare("arguments"); self.f().args_slot = s; }
+        if !arrow && !program && flags & 2 != 0 { let s = self.declare(" nt"); self.e(Op::NewTarget, 0); self.e(Op::Store, s); }
+        if !arrow && flags & 4 != 0 { let s = self.declare(" this"); self.e(Op::This, 0); self.e(Op::Store, s); }
+        if self.f().kind == 3 { self.unsup("async generator"); self.e(Op::Pop, 0); }
+        for (i, p) in pats {
+            if ty(p) == "RestElement" { self.load(&format!(" p{}", i)); self.bind(&p["argument"]); continue; }
+            self.load(&format!(" p{}", i)); self.bind(p);
+        }
+        let mut fd = Vec::new();
+        let exprbody = tru(&node["expression"]);
+        if !exprbody { self.hoist(body, &mut fd); }
+        for d in fd { let fid = self.func(d, false); self.e(Op::Closure, fid); let n = d["id"]["name"].as_str().unwrap(); self.store(n, false); }
+        if exprbody { self.expr(body); self.e(Op::Ret, 0); }
+        else { for s in body["body"].as_array().unwrap() { self.stmt(s); } }
+        self.e(Op::RetU, 0);
+        let f = self.fs.pop().unwrap();
+        if program { self.last_top = f.sc.names.borrow().iter().map(|(&k, &v)| (k, v)).collect(); }
+        self.fns.push(FnOut { nslots: f.nslots, nparams: f.nparams, code: f.code, labels: f.labels.into_iter().map(|l| l.unwrap()).collect(), args_slot: f.args_slot, sloppy: !f.strict && !f.arrow, rest: f.rest, name: fname, kind: f.kind });
+        (self.fns.len() - 1) as u32
+    }
+}
