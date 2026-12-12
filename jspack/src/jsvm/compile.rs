@@ -2,6 +2,7 @@
 use super::*;
 
 // область имён функции: общая, чтобы лениво переводимые вложенные функции видели её имена и после выхода из объемлющей
+pub(super) const SELF_BIT: u32 = 1 << 31;
 pub(super) struct Scope { pub(super) names: RefCell<FxHashMap<u32, u32>>, pub(super) consts: RefCell<FxHashSet<u32>>, pub(super) strict: bool, pub(super) arrow: bool, pub(super) parent: Option<Rc<Scope>> }
 // отложенная функция: где её текст и в каких областях имён он переводится
 pub(super) struct LazyInfo {
@@ -150,6 +151,15 @@ impl Comp {
     }
     pub(super) fn store(&mut self, s: &str, keep: bool) {
         let Some((d, x)) = self.resolve(s) else { let k = self.name(s); self.f().code.push(Ins { op: Op::GSet, a: k, b: keep as u32 }); return };
+        if !self.declaring && d > 0 {
+            // имя функции-выражения внутри неё неизменяемо: в обычном режиме запись молча игнорируется
+            let id = self.name(s); let lvl = self.fs.len() - 1 - d as usize;
+            if self.fs[lvl].sc.consts.borrow().contains(&(id | SELF_BIT)) {
+                if self.f().strict { self.e(Op::Pop, 0); self.throw_new("TypeError", "Assignment to constant variable."); }
+                else if !keep { self.e(Op::Pop, 0); }
+                return;
+            }
+        }
         if !self.declaring { let id = self.name(s); let lvl = self.fs.len() - 1 - d as usize; if self.is_const(lvl, id) { self.e(Op::Pop, 0); self.throw_new("TypeError", "Assignment to constant variable."); return; } }
         match (d, keep) { (0, false) => self.e(Op::Store, x), (0, true) => self.e(Op::Tee, x), (_, false) => self.e(Op::StoreUp, d << 16 | x), _ => self.e(Op::TeeUp, d << 16 | x) }
     }
@@ -239,6 +249,8 @@ impl Comp {
     }
     pub(super) fn func(&mut self, node: &Value, program: bool) -> u32 {
         if !program && lz_mark(node).is_some() { return self.func_lazy(node); }
+        let split;
+        let node = if !program { match split_param_scope(node) { Some(n) => { split = n; &split } None => node } } else { node };
         let fname = node["id"]["name"].as_str().map(String::from).or_else(|| self.fn_name.take()); self.fn_name = None;
         let fname = match fname { Some(n) => self.name(&n), None => u32::MAX };
         let body = if program { node } else { &node["body"] };
@@ -264,12 +276,19 @@ impl Comp {
         if !arrow && !program && flags & 1 != 0 { let s = self.declare("arguments"); self.f().args_slot = s; }
         if !arrow && !program && flags & 2 != 0 { let s = self.declare(" nt"); self.e(Op::NewTarget, 0); self.e(Op::Store, s); }
         if !arrow && flags & 4 != 0 { let s = self.declare(" this"); self.e(Op::This, 0); self.e(Op::Store, s); }
+        // параметры с образцами недоступны, пока не вычислены (f(a = b, b = 1) бросает ReferenceError)
+        let plvl = self.fs.len() - 1;
+        if pats.iter().any(|(_, p)| ty(p) == "AssignmentPattern") {
+            for (_, p) in &pats { let mut ns = Vec::new(); pat_names(p, &mut ns); for n in ns { let id = self.name(n); self.tdz.insert((plvl, id)); } }
+        }
         for (i, p) in pats {
-            if ty(p) == "RestElement" { self.load(&format!(" p{}", i)); self.bind(&p["argument"]); continue; }
-            self.load(&format!(" p{}", i)); self.bind(p);
+            if ty(p) == "RestElement" { self.load(&format!(" p{}", i)); self.bind(&p["argument"]); }
+            else { self.load(&format!(" p{}", i)); self.bind(p); }
+            if !self.tdz.is_empty() { let mut ns = Vec::new(); pat_names(p, &mut ns); self.tdz_done(&ns); }
         }
         let mut fd = Vec::new();
         if !exprbody { self.hoist(body, &mut fd); }
+        if let Some(n) = node.get(" selfn").and_then(|n| n.as_str()) { let id = self.name(n); self.f().sc.consts.borrow_mut().insert(id | SELF_BIT); }
         let top = lex_decls(stmts);
         let guard = self.enter_block(&top, false, true, true);
         // функции внутри блоков: только var-имя (undefined), сама функция создаётся при входе в блок (Annex B)
@@ -287,4 +306,34 @@ impl Comp {
         self.fns.push(FnOut { nslots: f.nslots, nparams: f.nparams, code: f.code, labels: f.labels.into_iter().map(|l| l.unwrap()).collect(), args_slot: f.args_slot, sloppy: !f.strict && !f.arrow, strict: f.strict, flen: if program { 0 } else { fn_len(node) }, rest: f.rest, name: fname, kind: f.kind });
         (self.fn_base + self.fns.len() - 1) as u32
     }
+}
+
+// у функции с выражениями в параметрах тело живёт в своей области: var из тела не затеняет имена в значениях по умолчанию,
+// а одноимённый параметр копируется. Тело оборачивается в стрелку, которой параметры, названные в теле, передаются по значению.
+fn split_param_scope(node: &Value) -> Option<Value> {
+    if ty(node) == "ArrowFunctionExpression" && tru(&node["expression"]) { return None; }
+    if tru(&node["async"]) || tru(&node["generator"]) { return None; }
+    let params = node["params"].as_array()?;
+    if !params.iter().any(|p| ty(p) == "AssignmentPattern") { return None; }
+    let stmts = node["body"]["body"].as_array()?;
+    let d = scan_decls(&[], stmts);
+    if d.fnl.is_empty() { return None; }
+    let mut pn: Vec<&str> = Vec::new();
+    for p in params { pat_names(p, &mut pn); }
+    fn mentions(v: &Value, ns: &FxHashSet<&str>) -> bool {
+        match v {
+            Value::Object(m) => (ty(v) == "Identifier" && m.get("name").and_then(|x| x.as_str()).map_or(false, |x| ns.contains(x))) || m.values().any(|x| mentions(x, ns)),
+            Value::Array(xs) => xs.iter().any(|x| mentions(x, ns)),
+            _ => false,
+        }
+    }
+    let ns: FxHashSet<&str> = d.fnl.iter().map(|s| s.as_str()).collect();
+    if !params.iter().any(|p| mentions(p, &ns)) { return None; }
+    let pass: Vec<&str> = pn.iter().copied().filter(|n| d.fnl.contains(*n)).collect();
+    let ids: Vec<Value> = pass.iter().map(|n| ident(n)).collect();
+    let arrow = json!({"type":"ArrowFunctionExpression","id":null,"params":ids.clone(),"body":node["body"].clone(),"expression":false,"async":false,"generator":false});
+    let call = json!({"type":"CallExpression","arguments":ids,"optional":false,"callee":arrow});
+    let mut out = node.clone();
+    out["body"] = json!({"type":"BlockStatement","body":[{"type":"ReturnStatement","argument":call}]});
+    Some(out)
 }

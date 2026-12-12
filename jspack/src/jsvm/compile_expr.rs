@@ -212,7 +212,7 @@ impl Comp {
             "FunctionExpression" if e["id"]["name"].is_string() && e.get(" selfb").is_none() && self_ref(e) => {
                 // имя функции-выражения видно внутри неё: (function(){ var f = function f(){..}; return f })()
                 let n = e["id"]["name"].clone(); let mut inner = e.clone(); inner[" selfb"] = json!(true);
-                let w = json!({"type":"CallExpression","arguments":[],"callee":{"type":"FunctionExpression","params":[],"body":{"type":"BlockStatement","body":[
+                let w = json!({"type":"CallExpression","arguments":[],"callee":{"type":"FunctionExpression"," selfn":n,"params":[],"body":{"type":"BlockStatement","body":[
                     {"type":"VariableDeclaration","kind":"var","declarations":[{"type":"VariableDeclarator","id":{"type":"Identifier","name":n},"init":inner}]},
                     {"type":"ReturnStatement","argument":{"type":"Identifier","name":n}}]}}});
                 self.expr(&w)
