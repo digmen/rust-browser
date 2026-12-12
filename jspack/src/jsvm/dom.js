@@ -1358,9 +1358,6 @@ for (const k of ['target', 'contentRect', 'borderBoxSize', 'contentBoxSize', 'de
 // по этим полям в прототипе страницы узнают «настоящий» IntersectionObserver и не ставят свою замену
 Object.defineProperty(G.IntersectionObserverEntry.prototype, 'isIntersecting', { get() { return this._i; }, configurable: true });
 Object.defineProperty(G.IntersectionObserverEntry.prototype, 'intersectionRatio', { get() { return this._i ? 1 : 0; }, configurable: true });
-const PerformanceObserver = iface('PerformanceObserver', null, function PerformanceObserver(cb) { this._cb = cb; });
-def(PerformanceObserver.prototype, { observe() {}, disconnect() {}, takeRecords() { return []; } });
-PerformanceObserver.supportedEntryTypes = ['element', 'event', 'first-input', 'largest-contentful-paint', 'layout-shift', 'long-animation-frame', 'longtask', 'mark', 'measure', 'navigation', 'paint', 'resource', 'visibility-state'];
 iface('ReportingObserver', null, function ReportingObserver() {}); G.ReportingObserver.prototype.observe = function () {}; G.ReportingObserver.prototype.disconnect = function () {};
 
 // ---------- стили страницы ----------
@@ -2696,22 +2693,114 @@ if (!G.atob) G.atob = function atob(s) { s = String(s).replace(/[\t\n\f\r ]/g, '
   Object.defineProperty(G, '__rej', { configurable: true, writable: true, value: function (type, promise, reason) { return fire(G, type, { promise, reason, cancelable: type === 'unhandledrejection' }, G.PromiseRejectionEvent); } });
   delete G.global;
 }
+// ---------- Performance Timeline: записи, mark/measure, PerformanceObserver ----------
+const PerformanceEntry = iface('PerformanceEntry', null);
+for (const k of ['name', 'entryType', 'startTime', 'duration']) Object.defineProperty(PerformanceEntry.prototype, k, { get() { return this._d[k]; }, enumerable: true, configurable: true });
+def(PerformanceEntry.prototype, { toJSON() { const o = {}; for (const k of ['name', 'entryType', 'startTime', 'duration']) o[k] = this._d[k]; if ('detail' in this._d) o.detail = this._d.detail; return o; } });
+const PerformanceMark = iface('PerformanceMark', PerformanceEntry, function PerformanceMark(name, o) {
+  if (arguments.length < 1) throw new TypeError("Failed to construct 'PerformanceMark': 1 argument required, but only 0 present.");
+  const m = perfMake(PerformanceMark.prototype, String(name), 'mark', o && o.startTime !== undefined ? Number(o.startTime) : performance.now(), 0, o && o.detail !== undefined ? structuredClone(o.detail) : null);
+  if (m.startTime < 0 || m.startTime !== m.startTime) throw new TypeError("Failed to construct 'PerformanceMark': '" + (o && o.startTime) + "' is an invalid startTime.");
+  return m;
+});
+Object.defineProperty(PerformanceMark.prototype, 'detail', { get() { return this._d.detail; }, enumerable: true, configurable: true });
+const PerformanceMeasure = iface('PerformanceMeasure', PerformanceEntry);
+Object.defineProperty(PerformanceMeasure.prototype, 'detail', { get() { return this._d.detail; }, enumerable: true, configurable: true });
+const PerformanceNavigationTiming = iface('PerformanceNavigationTiming', PerformanceEntry);
+for (const k of ['type', 'redirectCount', 'transferSize', 'encodedBodySize', 'decodedBodySize', 'initiatorType', 'nextHopProtocol', 'responseStatus']) Object.defineProperty(PerformanceNavigationTiming.prototype, k, { get() { return this._d[k]; }, enumerable: true, configurable: true });
+const PerformancePaintTiming = iface('PerformancePaintTiming', PerformanceEntry);
+function perfMake(proto, name, type, start, dur, detail) {
+  const e = Object.create(proto); hide(e, '_d', { name, entryType: type, startTime: start, duration: dur });
+  if (detail !== undefined) e._d.detail = detail; return e;
+}
+const perfBuf = [], perfObs = new Set(); let perfTaskT = false;
+function perfList(type, name) {
+  const nav = perfNav(); const all = nav ? [nav].concat(perfBuf) : perfBuf.slice();
+  return all.filter(e => (type === null || e._d.entryType === type) && (name === null || e._d.name === name)).sort((a, b) => a._d.startTime - b._d.startTime);
+}
+let perfNavEntry = null; function perfNav() { return perfNavEntry; }
+function perfPush(e) {
+  perfBuf.push(e);
+  for (const o of perfObs) if (o._types.has(e._d.entryType)) { o._q.push(e); if (!perfTaskT) { perfTaskT = true; postTask(perfDeliver); } }
+}
+function perfDeliver() {
+  perfTaskT = false;
+  for (const o of Array.from(perfObs)) { const q = o._q; if (!q.length) continue; o._q = []; const l = Object.create(PerformanceObserverEntryList.prototype); hide(l, '_l', q.sort((a, b) => a._d.startTime - b._d.startTime)); try { o._cb.call(o, l, o); } catch (e) { report(e); } }
+}
+const NAVTIMES = ['navigationStart', 'unloadEventStart', 'unloadEventEnd', 'redirectStart', 'redirectEnd', 'fetchStart', 'domainLookupStart', 'domainLookupEnd', 'connectStart', 'connectEnd', 'secureConnectionStart', 'requestStart', 'responseStart', 'responseEnd', 'domLoading', 'domInteractive', 'domContentLoadedEventStart', 'domContentLoadedEventEnd', 'domComplete', 'loadEventStart', 'loadEventEnd'];
+function perfMarkTime(x, fn) {
+  if (typeof x === 'number') { if (x < 0 || x !== x) throw new TypeError("Failed to execute '" + fn + "' on 'Performance': The provided timestamp is invalid."); return x; }
+  x = String(x);
+  for (let i = perfBuf.length - 1; i >= 0; i--) if (perfBuf[i]._d.entryType === 'mark' && perfBuf[i]._d.name === x) return perfBuf[i]._d.startTime;
+  if (NAVTIMES.indexOf(x) >= 0) { const v = performance.timing[x]; return v ? v - performance.timeOrigin : 0; }
+  throw domErr("Failed to execute '" + fn + "' on 'Performance': The mark '" + x + "' does not exist.", 'SyntaxError');
+}
+function perfMark(name, o) {
+  if (arguments.length < 1) throw new TypeError("Failed to execute 'mark' on 'Performance': 1 argument required, but only 0 present.");
+  if (NAVTIMES.indexOf(String(name)) >= 0) throw domErr("Failed to execute 'mark' on 'Performance': '" + name + "' is part of the PerformanceTiming interface, and cannot be used as a mark name.", 'SyntaxError');
+  const m = new PerformanceMark(name, o); perfPush(m); return m;
+}
+function perfMeasure(name, a, b) {
+  if (arguments.length < 1) throw new TypeError("Failed to execute 'measure' on 'Performance': 1 argument required, but only 0 present.");
+  let s, e, detail = null; const now = performance.now();
+  if (a !== null && typeof a === 'object') {
+    if (b !== undefined) throw new TypeError("Failed to execute 'measure' on 'Performance': The measure options cannot be used together with an end mark.");
+    if (a.duration !== undefined && a.start !== undefined && a.end !== undefined) throw new TypeError("Failed to execute 'measure' on 'Performance': The measure options cannot have all of start, end and duration.");
+    if (a.detail !== undefined) detail = structuredClone(a.detail);
+    if (a.start !== undefined) s = perfMarkTime(a.start, 'measure');
+    if (a.end !== undefined) e = perfMarkTime(a.end, 'measure');
+    if (a.duration !== undefined) { const d = Number(a.duration); if (s !== undefined && e === undefined) e = s + d; else if (e !== undefined && s === undefined) s = e - d; else if (s === undefined) { s = 0; e = d; } }
+    if (s === undefined) s = 0; if (e === undefined) e = now;
+  } else { s = a !== undefined ? perfMarkTime(a, 'measure') : 0; e = b !== undefined ? perfMarkTime(b, 'measure') : now; }
+  const m = perfMake(PerformanceMeasure.prototype, String(name), 'measure', s, e - s, detail); perfPush(m); return m;
+}
+function perfClear(type, n) { for (let i = perfBuf.length - 1; i >= 0; i--) if (perfBuf[i]._d.entryType === type && (n === undefined || perfBuf[i]._d.name === String(n))) perfBuf.splice(i, 1); }
+const PerformanceObserverEntryList = iface('PerformanceObserverEntryList', null);
+def(PerformanceObserverEntryList.prototype, {
+  getEntries() { return this._l.slice(); },
+  getEntriesByType(t) { return this._l.filter(e => e._d.entryType === String(t)); },
+  getEntriesByName(n, t) { return this._l.filter(e => e._d.name === String(n) && (t === undefined || e._d.entryType === String(t))); },
+});
+const PerformanceObserver = iface('PerformanceObserver', null, function PerformanceObserver(cb) {
+  if (arguments.length < 1) throw new TypeError("Failed to construct 'PerformanceObserver': 1 argument required, but only 0 present.");
+  if (typeof cb !== 'function') throw new TypeError("Failed to construct 'PerformanceObserver': The callback provided as parameter 1 is not a function.");
+  hide(this, '_cb', cb); hide(this, '_types', new Set()); hide(this, '_q', []); hide(this, '_mode', '');
+});
+PerformanceObserver.supportedEntryTypes = Object.freeze(['element', 'event', 'first-input', 'largest-contentful-paint', 'layout-shift', 'long-animation-frame', 'longtask', 'mark', 'measure', 'navigation', 'paint', 'resource', 'visibility-state']);
+def(PerformanceObserver.prototype, {
+  observe(o) {
+    if (o === null || typeof o !== 'object') throw new TypeError("Failed to execute 'observe' on 'PerformanceObserver': The options object must not be empty.");
+    const hasT = o.type !== undefined, hasE = o.entryTypes !== undefined;
+    if (!hasT && !hasE) throw new TypeError("Failed to execute 'observe' on 'PerformanceObserver': An observe() call must include either entryTypes or type.");
+    if (hasT && hasE) throw new TypeError("Failed to execute 'observe' on 'PerformanceObserver': An observe() call must not include both entryTypes and type.");
+    const sup = PerformanceObserver.supportedEntryTypes;
+    if (hasE) {
+      if (this._mode === 'type') throw domErr("Failed to execute 'observe' on 'PerformanceObserver': This PerformanceObserver has performed observe({type:...}, therefore it cannot perform observe({entryTypes:...})", 'InvalidModificationError');
+      this._mode = 'types'; this._types = new Set(Array.from(o.entryTypes, String).filter(t => sup.indexOf(t) >= 0));
+    } else {
+      if (this._mode === 'types') throw domErr("Failed to execute 'observe' on 'PerformanceObserver': This PerformanceObserver has performed observe({entryTypes:...}, therefore it cannot perform observe({type:...})", 'InvalidModificationError');
+      this._mode = 'type'; const t = String(o.type); if (sup.indexOf(t) < 0) return; this._types.add(t);
+      if (o.buffered) for (const e of perfList(t, null)) { this._q.push(e); if (!perfTaskT) { perfTaskT = true; postTask(perfDeliver); } }
+    }
+    perfObs.add(this);
+  },
+  disconnect() { perfObs.delete(this); this._types = new Set(); this._q = []; this._mode = ''; },
+  takeRecords() { const q = this._q; this._q = []; return q; },
+});
 // performance: добавляем то, чего нет в движке
 {
   const t0 = Date.now() - performance.now();
-  const marks = [];
-  const nav = { name: 'document', entryType: 'navigation', startTime: 0, duration: 0, type: 'navigate', redirectCount: 0, transferSize: 0, encodedBodySize: 0, decodedBodySize: 0, initiatorType: 'navigation', nextHopProtocol: 'h2', responseStatus: 200, toJSON() { return this; } };
+  perfNavEntry = perfMake(PerformanceNavigationTiming.prototype, 'document', 'navigation', 0, 0); Object.assign(perfNavEntry._d, { type: 'navigate', redirectCount: 0, transferSize: 0, encodedBodySize: 0, decodedBodySize: 0, initiatorType: 'navigation', nextHopProtocol: 'h2', responseStatus: 200 });
   def(performance, {
     timeOrigin: t0,
     timing: { navigationStart: t0, fetchStart: t0, domainLookupStart: t0, domainLookupEnd: t0, connectStart: t0, connectEnd: t0, secureConnectionStart: t0, requestStart: t0, responseStart: t0, responseEnd: t0, domLoading: t0, domInteractive: 0, domContentLoadedEventStart: 0, domContentLoadedEventEnd: 0, domComplete: 0, loadEventStart: 0, loadEventEnd: 0, unloadEventStart: 0, unloadEventEnd: 0, redirectStart: 0, redirectEnd: 0, toJSON() { return this; } },
     navigation: { type: 0, redirectCount: 0, TYPE_NAVIGATE: 0, TYPE_RELOAD: 1, TYPE_BACK_FORWARD: 2 },
     memory: { jsHeapSizeLimit: 4294705152, totalJSHeapSize: 30000000, usedJSHeapSize: 20000000 },
-    mark(name, o) { const m = { name: String(name), entryType: 'mark', startTime: o && o.startTime !== undefined ? o.startTime : performance.now(), duration: 0, detail: o && o.detail !== undefined ? o.detail : null, toJSON() { return this; } }; marks.push(m); return m; },
-    measure(name, a, b) { const f = (x) => { if (typeof x === 'number') return x; const m = marks.filter(y => y.name === x).pop(); return m ? m.startTime : 0; }; const s = typeof a === 'object' && a ? f(a.start || 0) : a !== undefined ? f(a) : 0; const e = typeof a === 'object' && a && a.end !== undefined ? f(a.end) : b !== undefined ? f(b) : performance.now(); const m = { name: String(name), entryType: 'measure', startTime: s, duration: e - s, detail: null, toJSON() { return this; } }; marks.push(m); return m; },
-    clearMarks(n) { for (let i = marks.length - 1; i >= 0; i--) if (marks[i].entryType === 'mark' && (n === undefined || marks[i].name === n)) marks.splice(i, 1); },
-    clearMeasures(n) { for (let i = marks.length - 1; i >= 0; i--) if (marks[i].entryType === 'measure' && (n === undefined || marks[i].name === n)) marks.splice(i, 1); },
+    mark(name, o) { return perfMark(name, o); },
+    measure(name, a, b) { return perfMeasure(name, a, b); },
+    clearMarks(n) { perfClear('mark', n); }, clearMeasures(n) { perfClear('measure', n); },
     clearResourceTimings() {}, setResourceTimingBufferSize() {},
-    getEntries() { return [nav].concat(marks); }, getEntriesByType(t) { return t === 'navigation' ? [nav] : marks.filter(m => m.entryType === t); }, getEntriesByName(n, t) { return marks.filter(m => m.name === n && (!t || m.entryType === t)); },
+    getEntries() { return perfList(null, null); }, getEntriesByType(t) { if (arguments.length < 1) throw new TypeError("Failed to execute 'getEntriesByType' on 'Performance': 1 argument required, but only 0 present."); return perfList(String(t), null); }, getEntriesByName(n, t) { if (arguments.length < 1) throw new TypeError("Failed to execute 'getEntriesByName' on 'Performance': 1 argument required, but only 0 present."); return perfList(t === undefined ? null : String(t), String(n)); },
     toJSON() { return { timeOrigin: t0, timing: this.timing, navigation: this.navigation }; },
     addEventListener() {}, removeEventListener() {}, eventCounts: new Map(), measureUserAgentSpecificMemory() { return Promise.reject(domErr('', 'SecurityError')); },
   });
@@ -2775,6 +2864,7 @@ function maybeLoad() {
   setTimeout(() => {
     document._ready = 'complete'; fire(document, 'readystatechange');
     const t = performance.now(); performance.timing.domComplete = performance.timeOrigin + t; performance.timing.loadEventStart = performance.timeOrigin + t;
+    { const pt = performance.now(); for (const n of ['first-paint', 'first-contentful-paint']) perfPush(perfMake(PerformancePaintTiming.prototype, n, 'paint', pt, 0)); }
     fire(G, 'load'); fire(G, 'pageshow', { persisted: false }, G.PageTransitionEvent);
     performance.timing.loadEventEnd = performance.timeOrigin + performance.now();
   }, 0);
