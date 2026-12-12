@@ -23,7 +23,7 @@ impl VM {
                     Kind::Map(m) => return Some(m.items().into_iter().map(|(k, v)| arr(vec![k, v])).collect()),
                     Kind::Set(m) => return Some(m.items().into_iter().map(|(k, _)| k).collect()),
                     Kind::Iter(xs, i) => { let r = xs[*i..].to_vec(); *i = xs.len(); return Some(r); }
-                    Kind::Typed(t) => return Some(t.values().into_iter().map(V::F).collect()),
+                    Kind::Typed(t) => return Some(t.vals_v()),
                     _ => {}
                 }
             }
@@ -47,7 +47,7 @@ impl VM {
     pub(super) fn arr_like(&mut self, v: &V) -> Option<Vec<V>> {
         match v {
             V::A(a) => Some(a.borrow().clone()),
-            V::O(_) if ta_of(v).is_some() => Some(ta_of(v).unwrap().values().into_iter().map(V::F).collect()),
+            V::O(_) if ta_of(v).is_some() => Some(ta_of(v).unwrap().vals_v()),
             V::O(_) => {
                 let l = self.get_prop(v, self.k_length); let n = self.num(&l); let n = if n.is_nan() { 0 } else { n as usize };
                 let mut out = Vec::with_capacity(n.min(1 << 20));

@@ -113,3 +113,29 @@ impl VM {
         self.num(v)
     }
 }
+
+// ---------- BigInt64Array / BigUint64Array ----------
+// В типизированных массивах значения ходят как f64; у видов 9 (BigInt64) и 10 (BigUint64) это «сырые» 64 бита (f64::from_bits),
+// настоящий BigInt получается только на границе: чтение элемента, итерация, запись из JS.
+pub(super) fn big_from_bits(bits: u64, t: u8) -> V {
+    V::Big(Rc::new(if t == 9 { Bi::from(bits as i64) } else { Bi::from(bits) }))
+}
+pub(super) fn big_wrap64(x: &Bi) -> u64 { (x & Bi::from(u64::MAX)).to_u64().unwrap_or(0) }
+impl VM {
+    // значение, которое пойдёт в ta_write для вида t
+    pub(super) fn ta_conv(&mut self, t: u8, v: &V) -> f64 {
+        if t < 9 { return self.num(v); }
+        let v = if matches!(v, V::O(_) | V::A(_)) { let p = self.to_prim(v, false); if self.exc.is_some() { return 0.0; } p } else { v.clone() };
+        let r = match &v {
+            V::Big(b) => Some((**b).clone()), V::B(b) => Some(Bi::from(*b as u8)),
+            V::S(s) => match bi_parse(s) { Some(b) => Some(b), None => { self.throw_err(3, &format!("Cannot convert {} to a BigInt", s)); return 0.0; } },
+            _ => None,
+        };
+        match r { Some(b) => f64::from_bits(big_wrap64(&b)), None => { let s = to_s(&v); self.throw_err(1, &format!("Cannot convert {} to a BigInt", s)); 0.0 } }
+    }
+    pub(super) fn ta_big_sort(&mut self, ta: &TA) {
+        let mut xs = ta.vals_v();
+        xs.sort_by(|a, b| match (a, b) { (V::Big(x), V::Big(y)) => x.cmp(y), _ => Ordering::Equal });
+        for (i, v) in xs.iter().enumerate() { let f = self.ta_conv(ta.t, v); ta.set(i, f); }
+    }
+}

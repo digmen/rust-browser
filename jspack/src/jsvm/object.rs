@@ -161,7 +161,7 @@ impl VM {
     pub(super) fn set_elem(&mut self, o: &V, k: &V, v: V) {
         match (o, self.elem_key(k)) {
             (V::A(a), Ok(i)) => { let cur = a.borrow().len(); if i >= cur && !arr_grow_ok(cur, i.saturating_add(1)) { return; } let mut a = a.borrow_mut(); if i >= a.len() { a.resize(i + 1, V::H); } a[i] = v; }
-            (V::O(m), Ok(i)) if matches!(m.borrow().kind, Kind::Typed(_)) => { let t = if let Kind::Typed(t) = &m.borrow().kind { t.clone() } else { unreachable!() }; let x = self.num(&v); t.set(i, x); }
+            (V::O(m), Ok(i)) if matches!(m.borrow().kind, Kind::Typed(_)) => { let t = if let Kind::Typed(t) = &m.borrow().kind { t.clone() } else { unreachable!() }; let x = self.ta_conv(t.t, &v); t.set(i, x); }
             (_, Ok(i)) => { let k = self.key(i.to_string().into()); self.set_prop(o, k, v) }
             (_, Err(k)) => self.set_prop(o, k, v),
         }
