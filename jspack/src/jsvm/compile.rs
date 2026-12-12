@@ -24,6 +24,7 @@ pub(super) struct FnOut {
     pub(super) args_slot: u32,
     pub(super) sloppy: bool,
     pub(super) strict: bool,
+    pub(super) flen: u32,
     pub(super) rest: bool,
     pub(super) name: u32,
     pub(super) kind: u8,
@@ -52,6 +53,8 @@ pub(super) fn scan_fn(v: &Value, in_arrow: bool, need: u8) -> u8 {
         _ => 0,
     }
 }
+// значение свойства length у функции: параметры до первого со значением по умолчанию или rest
+pub(super) fn fn_len(node: &Value) -> u32 { node["params"].as_array().map_or(0, |ps| ps.iter().take_while(|p| !matches!(ty(p), "AssignmentPattern" | "RestElement")).count() as u32) }
 pub(super) fn has_use_strict(body: &Value) -> bool {
     body["body"].as_array().map_or(false, |xs| xs.iter().take_while(|s| ty(s) == "ExpressionStatement" && s["expression"]["type"] == "Literal" && s["expression"]["value"].is_string())
         .any(|s| s["expression"]["value"] == "use strict"))
@@ -228,7 +231,7 @@ impl Comp {
         let st = (node["start"].as_i64().unwrap() + self.cur_shift) as u32; let en = (node["end"].as_i64().unwrap() + self.cur_shift) as u32;
         // верхний уровень скрипта: у каждой отложенной функции свой срез текста, целый исходник после перевода освобождается
         let (src, st, en): (Rc<str>, u32, u32) = if self.slice { let t: Rc<str> = Rc::from(&src[st as usize..en as usize]); (t, 0, en - st) } else { (src, st, en) };
-        self.fns.push(FnOut { nslots: 0, nparams: if rest { np - 1 } else { np }, code: vec![Ins { op: Op::RetU, a: 0, b: 0 }], labels: Vec::new(), args_slot: u32::MAX, sloppy: !strict && !arrow, strict, rest, name: fname, kind: (gen_ as u8) | ((async_ as u8) << 1) });
+        self.fns.push(FnOut { nslots: 0, nparams: if rest { np - 1 } else { np }, code: vec![Ins { op: Op::RetU, a: 0, b: 0 }], labels: Vec::new(), args_slot: u32::MAX, sloppy: !strict && !arrow, strict, flen: fn_len(node), rest, name: fname, kind: (gen_ as u8) | ((async_ as u8) << 1) });
         let fid = (self.fn_base + self.fns.len() - 1) as u32;
         let scope = if self.ovl > 0 { self.snap_scope() } else { self.fs.last().unwrap().sc.clone() };
         self.lazies.push((fid, LazyInfo { src, start: st, end: en, async_, gen_, arrow, scope, strict }));
@@ -281,7 +284,7 @@ impl Comp {
         self.tdz.retain(|k| k.0 < lvl); self.tdz_hits.retain(|k| k.0 < lvl);
         let f = self.fs.pop().unwrap();
         if program { self.last_top = f.sc.names.borrow().iter().map(|(&k, &v)| (k, v)).collect(); }
-        self.fns.push(FnOut { nslots: f.nslots, nparams: f.nparams, code: f.code, labels: f.labels.into_iter().map(|l| l.unwrap()).collect(), args_slot: f.args_slot, sloppy: !f.strict && !f.arrow, strict: f.strict, rest: f.rest, name: fname, kind: f.kind });
+        self.fns.push(FnOut { nslots: f.nslots, nparams: f.nparams, code: f.code, labels: f.labels.into_iter().map(|l| l.unwrap()).collect(), args_slot: f.args_slot, sloppy: !f.strict && !f.arrow, strict: f.strict, flen: if program { 0 } else { fn_len(node) }, rest: f.rest, name: fname, kind: f.kind });
         (self.fn_base + self.fns.len() - 1) as u32
     }
 }

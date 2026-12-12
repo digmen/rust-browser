@@ -12,6 +12,7 @@ pub(super) struct FnRt {
     pub(super) args_slot: u32,
     pub(super) sloppy: bool,
     pub(super) strict: bool,
+    pub(super) flen: u32,
     pub(super) rest: bool,
     pub(super) name: u32,
     pub(super) kind: u8,

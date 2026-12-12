@@ -35,10 +35,10 @@ impl VM {
         install(self, &mut cp, f0, false, false, &mut stat);
         self.host.stat = stat;
         let nf = &self.fns[nfid as usize];
-        let (seg, start, nslots, nparams, leaf, args_slot, sloppy, rest, kind) = (nf.seg, nf.start, nf.nslots, nf.nparams, nf.leaf, nf.args_slot, nf.sloppy, nf.rest, nf.kind); let strict = nf.strict;
+        let (seg, start, nslots, nparams, leaf, args_slot, sloppy, rest, kind) = (nf.seg, nf.start, nf.nslots, nf.nparams, nf.leaf, nf.args_slot, nf.sloppy, nf.rest, nf.kind); let (strict, flen) = (nf.strict, nf.flen);
         let labels = nf.labels.clone();
         let old = &mut self.fns[fid as usize];
-        *old = Box::new(FnRt { seg, start, nslots, nparams, labels, leaf, args_slot, sloppy, strict, rest, name: old.name, kind, lazy: false });
+        *old = Box::new(FnRt { seg, start, nslots, nparams, labels, leaf, args_slot, sloppy, strict, flen, rest, name: old.name, kind, lazy: false });
         self.host.comp = Some(cp);
     }
     pub(super) fn invoke(&mut self, f: V, this: V, n: usize) -> V {

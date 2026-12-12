@@ -50,7 +50,7 @@ impl VM {
                 if k == self.kk.prototype { return self.fn_prototype(c); }
                 let p = match c.obj.get() { Some(m) => V::O(m.clone()), None => self.pr.function.clone() };
                 let r = self.lookup(p, k, o);
-                if matches!(r, V::U) && k == self.k_length { return V::F(self.fns[c.fid as usize].nparams as f64); }
+                if matches!(r, V::U) && k == self.k_length { return V::F(self.fns[c.fid as usize].flen as f64); }
                 if k == self.kk.name && c.obj.get().map_or(true, |m| !m.borrow().props.pos(k).is_some()) { let n = self.fns[c.fid as usize].name; return V::S(if n == u32::MAX { "".into() } else { self.keys[n as usize].clone() }); }
                 r
             }
@@ -130,7 +130,7 @@ impl VM {
     }
     // delete: false, если свойство нельзя настроить (заморожен/запечатан/defineProperty без configurable)
     pub(super) fn delete_key(&mut self, o: &V, kid: u32) -> bool {
-        let m = match o { V::O(m) => m.clone(), V::C(c) => match c.obj.get() { Some(m) => m.clone(), None => return true }, V::Re(r) => match r.obj.get() { Some(m) => m.clone(), None => return true }, _ => return true };
+        let m = match o { V::O(m) => m.clone(), V::C(c) => match c.obj.get() { Some(m) => m.clone(), None => return true }, V::Re(r) => match r.obj.get() { Some(m) => m.clone(), None => return true }, V::A(_) | V::S(_) => return kid != self.k_length, _ => return true };
         let mut mb = m.borrow_mut();
         if mb.props.pos(kid).is_none() { return true; }
         if mb.is_nc(kid) { return false; }
