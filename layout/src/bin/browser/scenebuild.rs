@@ -4,7 +4,8 @@
 //! останавливал прокрутку и реакцию на мышь. Теперь окно отправляет задание и продолжает
 //! показывать прежнюю сцену, пока не придёт новая.
 use layout::layout::Fonts;
-use layout::paint::{build, Scene};
+use layout::paint::{build_cached, Scene};
+use layout::StyleCache;
 use layout::Page;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
@@ -36,13 +37,15 @@ impl SceneBuilder {
         let (tx, rx) = channel::<Job>();
         std::thread::spawn(move || {
             let metrics = Fonts::from_files(&fonts.0, &fonts.1);
+            // разобранные стили живут между кадрами: пока css и размер окна те же, заново их не разбираем
+            let mut cache = StyleCache::new();
             while let Ok(mut job) = rx.recv() {
                 // пока строили прошлое, могли прийти новые задания: нужно только последнее
                 while let Ok(next) = rx.try_recv() {
                     job = next;
                 }
                 let t = Instant::now();
-                let scene = build(&job.page, &metrics, job.vw, job.vh, job.sc);
+                let scene = build_cached(&job.page, &metrics, job.vw, job.vh, job.sc, &mut cache);
                 on_built(Built {
                     seq: job.seq,
                     page: job.page,

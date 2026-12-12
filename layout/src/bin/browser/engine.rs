@@ -198,20 +198,6 @@ impl Drop for PipeSource {
     }
 }
 
-/// Тот же перевод `:hover` для стилей, записанных прямо в странице (`<style>`).
-fn shim_inline_styles(dom: &mut [layout::html::Node]) {
-    // текст стиля лежит в дочерних текстовых узлах, а иногда в самом узле
-    let holders: Vec<usize> = (0..dom.len()).filter(|&i| dom[i].tag == "style").collect();
-    for i in holders {
-        let targets: Vec<usize> = dom[i].kids.iter().copied().chain([i]).collect();
-        for k in targets {
-            if dom[k].text.contains(":hover") {
-                dom[k].text = css_fetch::hover_shim(&dom[k].text);
-            }
-        }
-    }
-}
-
 fn digest(f: &crate::protocol::RawFrame) -> u64 {
     let mut h = DefaultHasher::new();
     (&f.url, &f.title, &f.html).hash(&mut h);
@@ -234,11 +220,10 @@ fn read_loop(out: ChildStdout, sink: impl Fn(Event)) {
                     continue;
                 }
                 last = Some(d);
-                let mut dom = layout::html::parse(&f.html);
-                shim_inline_styles(&mut dom);
+                let dom = layout::html::parse(&f.html);
                 let list = css_fetch::stylesheets(&dom, &f.url, &mut css);
                 sink(Event::Frame(Frame {
-                    page: Page { dom, list },
+                    page: Page { dom, list, url: f.url.clone() },
                     title: f.title,
                     url: f.url,
                     nav: f.nav,
