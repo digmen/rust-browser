@@ -179,6 +179,11 @@ impl VM {
         }
     }
     pub(super) fn op_instanceof(&mut self, v: &V, f: &V) -> V {
+        if matches!(f, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) {
+            let hk = self.ks("\u{1}Symbol.hasInstance");
+            let h = self.get_prop(f, hk);
+            if callable(&h) { return match self.call_fn(&h, f.clone(), vec![v.clone()]) { Some(r) => V::B(truthy(&r)), None => V::U }; }
+        }
         if !callable(f) { return self.throw_err(1, "Right-hand side of 'instanceof' is not callable"); }
         let f = match f { V::O(o) => match &o.borrow().kind { Kind::Bound(b) => b.0.clone(), _ => f.clone() }, _ => f.clone() };
         let p = self.get_prop(&f, self.kk.prototype);

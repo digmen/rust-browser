@@ -1962,6 +1962,7 @@ if (!G.atob) G.atob = function atob(s) { s = String(s).replace(/[\t\n\f\r ]/g, '
     webkitRequestAnimationFrame: G.requestAnimationFrame, webkitCancelAnimationFrame: G.cancelAnimationFrame,
   });
   G.top = G; G.parent = G; G.frames = G; G.self = G; G.window = G;
+  Object.defineProperty(G, '__rej', { configurable: true, writable: true, value: function (type, promise, reason) { return fire(G, type, { promise, reason, cancelable: type === 'unhandledrejection' }, G.PromiseRejectionEvent); } });
   delete G.global;
 }
 // performance: добавляем то, чего нет в движке
