@@ -13,7 +13,7 @@ impl Comp {
         for a in args { self.expr(a) }
     }
     // имя для безымянной функции/класса из места, куда её кладут (const f = () => …, { m: function(){} })
-    pub(super) fn name_next(&mut self, v: &Value, n: &str) { if is_fn(ty(v)) || ty(v) == "ClassExpression" { self.fn_name = Some(n.to_string()) } }
+    pub(super) fn name_next(&mut self, v: &Value, n: &str) { let mut v = v; while ty(v) == "ParenthesizedExpression" { v = &v["expression"] } if is_fn(ty(v)) || ty(v) == "ClassExpression" { self.fn_name = Some(n.to_string()) } }
     pub(super) fn has_spread(xs: &[Value]) -> bool { xs.iter().any(|x| ty(x) == "SpreadElement") }
     pub(super) fn spread_list(&mut self, xs: &[Value]) {
         self.e(Op::MkArr, 0);
@@ -300,4 +300,4 @@ pub(super) fn has_super(v: &Value) -> bool {
     }
 }
 
-pub(super) fn anon_fn(v: &Value) -> bool { (is_fn(ty(v)) || ty(v) == "ClassExpression") && v["id"].is_null() }
+pub(super) fn anon_fn(v: &Value) -> bool { let mut v = v; while ty(v) == "ParenthesizedExpression" { v = &v["expression"] } (is_fn(ty(v)) || ty(v) == "ClassExpression") && v["id"].is_null() }
