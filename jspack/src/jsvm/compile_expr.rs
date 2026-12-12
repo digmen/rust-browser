@@ -50,7 +50,10 @@ impl Comp {
                 let cooked = |q: &Value| q["value"]["cooked"].as_str().unwrap_or("").replace('\u{F8FF}', "\\u");
                 let k = self.konst(K::S(cooked(&qs[0]))); self.e(Op::Const, k);
                 for (i, x) in xs.iter().enumerate() {
-                    self.expr(x); self.e(Op::Bin, 0);
+                    // ${x}: строковое приведение (toString раньше valueOf), а не «+»
+                    if matches!(ty(x), "Literal" | "TemplateLiteral") { self.expr(x); }
+                    else { self.expr(&json!({"type":"CallExpression","callee":{"type":"Identifier","name":" tostr"},"arguments":[x.clone()],"optional":false})); }
+                    self.e(Op::Bin, 0);
                     let s = cooked(&qs[i + 1]); if !s.is_empty() { let k = self.konst(K::S(s)); self.e(Op::Const, k); self.e(Op::Bin, 0); }
                 }
             }
@@ -158,6 +161,7 @@ impl Comp {
                         self.e(Op::False, 0); self.e(Op::Bin, 12);
                     }
                     else if ty(a) == "MemberExpression" { match self.member_obj_key(a) { Some(k) => self.e(Op::DelProp, k), None => self.e(Op::DelElem, 0) } }
+                    else if ty(a) == "Identifier" && self.resolve(a["name"].as_str().unwrap()).is_some() { self.e(Op::False, 0); }
                     else { self.expr(a); self.e(Op::Pop, 0); self.e(Op::True, 0); }
                 }
                 "typeof" if ty(&e["argument"]) == "Identifier" && self.resolve(e["argument"]["name"].as_str().unwrap()).is_none() && e["argument"]["name"] != "undefined" => {
