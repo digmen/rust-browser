@@ -52,7 +52,27 @@ impl VM {
                 let dc = match args.len() { 0 => 0, 1 => len - st, _ => { let f = self.num(&args[1]); if f.is_nan() || f < 0.0 { 0 } else { (f as usize).min(len - st) } } };
                 let removed: Vec<V> = arc.borrow_mut().splice(st..st + dc, args.iter().skip(2).cloned()).collect(); arr(removed)
             }
-            Concat => { let mut v = arc.borrow().clone(); for x in args { match x { V::A(y) => v.extend(y.borrow().iter().cloned()), x => v.push(x.clone()) } } arr(v) }
+            Concat => {
+                let mut v = arc.borrow().clone();
+                let cs = self.ks("\u{1}Symbol.isConcatSpreadable");
+                for x in args {
+                    if let V::O(_) | V::A(_) = x {
+                        let f = self.get_prop(x, cs);
+                        if !matches!(f, V::U) {
+                            if truthy(&f) {
+                                match x {
+                                    V::A(y) => v.extend(y.borrow().iter().cloned()),
+                                    _ => { let ln = self.get_prop(x, self.k_length); let ln = self.num(&ln); let ln = if ln.is_nan() || ln < 0.0 { 0 } else { (ln as usize).min(super::object::MAX_DENSE) };
+                                        for i in 0..ln { let ik = self.ks(&i.to_string()); let e = self.get_prop(x, ik); v.push(e); } }
+                                }
+                            } else { v.push(x.clone()); }
+                            continue;
+                        }
+                    }
+                    match x { V::A(y) => v.extend(y.borrow().iter().cloned()), x => v.push(x.clone()) }
+                }
+                arr(v)
+            }
             Join | ArrToString => {
                 let sep: Rc<str> = match (n, a(0)) { (Join, V::U) | (ArrToString, _) => ",".into(), (_, s) => self.to_str(&s) };
                 let items = arc.borrow().clone(); let mut out = String::new();

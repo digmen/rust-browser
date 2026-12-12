@@ -41,7 +41,7 @@ impl VM {
                     Some(w) => str_native::<u16>(n, &w, &st, args),
                 }
             }
-            StrIter => { let s = self.to_str(&this); let xs = s.chars().map(|c| V::S(c.to_string().into())).collect(); self.mk_iter(xs) }
+            StrIter => { let s = self.to_str(&this); let xs = s.chars().map(|c| V::S(c.to_string().into())).collect(); self.mk_iter_t(xs, 1) }
             LogErr => { let mut s = String::new(); for (i, x) in args.iter().enumerate() { if i > 0 { s.push(' ') } let t = self.to_str(x); s.push_str(&t); } eprintln!("{}", s); V::U }
             Log => { let mut s = String::new(); for (i, x) in args.iter().enumerate() { if i > 0 { s.push(' ') } let t = self.to_str(x); s.push_str(&t); } self.out.push_str(&s); self.out.push('\n'); V::U }
             M1(c) => {
@@ -327,7 +327,7 @@ impl VM {
                     MKeys | MValues | MEntries => {
                         let items = d.items(); drop(mb);
                         let xs = items.into_iter().map(|(k, v)| match (n, set) { (MKeys, _) | (MValues, true) => k, (MValues, false) => v, (_, true) => arr(vec![k.clone(), k]), _ => arr(vec![k, v]) }).collect();
-                        self.mk_iter(xs)
+                        self.mk_iter_t(xs, if set { 3 } else { 2 })
                     }
                     MForEach => {
                         let items = d.items(); drop(mb); let f = a(0);

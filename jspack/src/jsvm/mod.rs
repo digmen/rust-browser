@@ -40,6 +40,7 @@ use value::*;
 use convert::*;
 use arith::*;
 use vm::*;
+use iter::*;
 use nat::*;
 use setup::*;
 use strings::*;

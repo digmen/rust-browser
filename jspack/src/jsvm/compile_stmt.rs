@@ -103,6 +103,7 @@ impl Comp {
                 if ty(l) == "VariableDeclaration" { self.bind(&l["declarations"][0]["id"]) } else { self.bind(l) }
                 self.loop_push(lx, lt); self.stmt(&s["body"]); self.f().loops.pop();
                 self.e(Op::Jmp, lt); self.place(lx);
+                if ty(s) == "ForOfStatement" { self.load(&tmp); self.e(Op::IterEnd, 0); }
             }
             "SwitchStatement" => {
                 let tmp = self.temp(); self.declare(&tmp);
