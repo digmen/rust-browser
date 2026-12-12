@@ -69,7 +69,79 @@ fn prog(stage: &str, a: usize, b: usize) {
 }
 static PT: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
 fn pt_add(i: usize, t: Instant) { PT[i].fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed); }
-fn parse_tree(src: &str) -> Option<Value> {
+fn parse_tree(src: &str) -> Option<Value> { parse_tree_opt(src, 0, false) }
+// порог выноса тел: JSVM_LAZY=1 — все функции (для проверки), 0 — выключено, иначе только скрипты от 20 КБ, функции от 48 байт
+fn lazy_thr(len: usize) -> u32 {
+    match std::env::var("JSVM_LAZY").as_deref() { Ok("1") => 1, Ok("0") => 0, _ => if len >= 20_000 { 48 } else { 0 } }
+}
+
+// ---- ленивые функции ----
+// Тела больших функций не переводятся в дерево сразу: от них остаётся заглушка (параметры, имя, границы в исходнике),
+// а само тело разбирается заново при первом вызове. Метка лежит в границах тела: старший бит конца и три бита флагов в начале.
+const LZ_BIT: u32 = 1 << 31;
+// метка заглушки: Some(флаги this/arguments/new.target как у scan_fn)
+fn lz_mark(node: &Value) -> Option<u8> {
+    let b = node.get("body")?; let e = b.get("end")?.as_u64()?;
+    if e & LZ_BIT as u64 == 0 { return None; }
+    Some(((b.get("start")?.as_u64()? >> 28) & 7) as u8)
+}
+// что тело берёт у внешней функции (this, arguments, new.target) и есть ли в нём super
+#[derive(Default)]
+struct Fl { f: u8, sup: bool }
+impl<'a> oxc::ast_visit::VisitMut<'a> for Fl {
+    fn visit_function(&mut self, _: &mut oxc::ast::ast::Function<'a>, _: oxc::syntax::scope::ScopeFlags) {}
+    fn visit_this_expression(&mut self, _: &mut oxc::ast::ast::ThisExpression) { self.f |= 4 }
+    fn visit_super(&mut self, _: &mut oxc::ast::ast::Super) { self.f |= 4; self.sup = true }
+    fn visit_identifier_reference(&mut self, it: &mut oxc::ast::ast::IdentifierReference<'a>) { if it.name.as_str() == "arguments" { self.f |= 1 } }
+    fn visit_new_target(&mut self, _: &mut oxc::ast::ast::NewTarget) { self.f |= 2 }
+}
+struct Stubber { thr: u32, no_stub: u32, skip_next: bool }
+fn fnlike(e: &oxc::ast::ast::Expression) -> bool {
+    use oxc::ast::ast::Expression as E;
+    match e { E::FunctionExpression(_) | E::ArrowFunctionExpression(_) => true, E::ParenthesizedExpression(p) => fnlike(&p.expression),
+        E::StaticMemberExpression(m) => fnlike(&m.object), _ => false }
+}
+impl Stubber {
+    // вынести тело, если оно достаточно большое
+    fn cut(&self, b: &mut oxc::ast::ast::FunctionBody) -> Option<u8> {
+        if b.span.end - b.span.start < self.thr { return None; }
+        let mut c = Fl::default(); oxc::ast_visit::VisitMut::visit_function_body(&mut c, b);
+        if c.sup { return None; }
+        b.span.start |= (c.f as u32) << 28; b.span.end |= LZ_BIT; b.statements.clear();
+        Some(c.f)
+    }
+}
+impl<'a> oxc::ast_visit::VisitMut<'a> for Stubber {
+    fn visit_call_expression(&mut self, it: &mut oxc::ast::ast::CallExpression<'a>) {
+        // сразу вызываемая функция выполнится тут же — откладывать нечего
+        if fnlike(&it.callee) { self.skip_next = true; }
+        oxc::ast_visit::walk_mut::walk_call_expression(self, it);
+    }
+    fn visit_function(&mut self, it: &mut oxc::ast::ast::Function<'a>, fl: oxc::syntax::scope::ScopeFlags) {
+        let skip = std::mem::take(&mut self.skip_next);
+        // у именованного выражения имя видно внутри (self_ref), внутри него ничего не откладываем
+        let named = it.r#type == oxc::ast::ast::FunctionType::FunctionExpression && it.id.is_some();
+        if !skip && self.no_stub == 0 && !named {
+            if let Some(b) = it.body.as_mut() { if self.cut(b).is_some() { return; } }
+        }
+        if named { self.no_stub += 1; }
+        oxc::ast_visit::walk_mut::walk_function(self, it, fl);
+        if named { self.no_stub -= 1; }
+    }
+    fn visit_arrow_function_expression(&mut self, it: &mut oxc::ast::ast::ArrowFunctionExpression<'a>) {
+        let skip = std::mem::take(&mut self.skip_next);
+        if !skip && self.no_stub == 0 {
+            if let oxc::ast::ast::ArrowFunctionBody::FunctionBody(b) = &mut it.body { if self.cut(b).is_some() { return; } }
+        }
+        oxc::ast_visit::walk_mut::walk_arrow_function_expression(self, it);
+    }
+    fn visit_class(&mut self, it: &mut oxc::ast::ast::Class<'a>) {
+        self.no_stub += 1; oxc::ast_visit::walk_mut::walk_class(self, it); self.no_stub -= 1;
+    }
+}
+
+// thr > 0: тела функций от thr байт выносятся (см. выше); root: самую первую функцию не выносить (её разбирают как раз ради тела)
+fn parse_tree_opt(src: &str, thr: u32, root: bool) -> Option<Value> {
     use serde::Deserialize;
     let t = Instant::now();
     let alloc = Allocator::default();
@@ -82,6 +154,10 @@ fn parse_tree(src: &str) -> Option<Value> {
     pt_add(0, t); let t = Instant::now();
     let dbg = src.len() > 1_000_000 && std::env::var("PROG_DBG").is_ok();
     if dbg { eprintln!("MEM parse {} байт: после oxc (арена {} МБ): {}", src.len(), alloc.used_bytes() / 1_000_000, mem_line()); }
+    if thr > 0 {
+        let mut s = Stubber { thr, no_stub: 0, skip_next: root };
+        oxc::ast_visit::VisitMut::visit_program(&mut s, &mut ret.program);
+    }
     let j = fix_surrogates(ret.program.to_estree_json(false, false));
     if dbg { eprintln!("MEM parse: JSON-строка {} МБ: {}", j.len() / 1_000_000, mem_line()); }
     pt_add(1, t); let t = Instant::now();
@@ -146,7 +222,11 @@ fn opi(s: &str) -> Option<u32> { OPS.iter().position(|o| *o == s).map(|i| i as u
 #[derive(Clone)]
 enum K { F(f64), S(String), Big(i128) }
 
-struct FnC { names: FxHashMap<u32, u32>, nslots: u32, nparams: u32, code: Vec<Ins>, labels: Vec<Option<u32>>,
+// область имён функции: общая, чтобы лениво переводимые вложенные функции видели её имена и после выхода из объемлющей
+struct Scope { names: RefCell<FxHashMap<u32, u32>>, strict: bool, arrow: bool, parent: Option<Rc<Scope>> }
+// отложенная функция: где её текст и в каких областях имён он переводится
+struct LazyInfo { src: Rc<str>, start: u32, end: u32, async_: bool, gen_: bool, arrow: bool, scope: Rc<Scope> }
+struct FnC { sc: Rc<Scope>, nslots: u32, nparams: u32, code: Vec<Ins>, labels: Vec<Option<u32>>,
     loops: Vec<(Option<String>, u32, u32)>, tries: Vec<(bool, Value, usize)>, pending: Vec<String>, args_slot: u32, strict: bool, arrow: bool, rest: bool, kind: u8 }
 struct FnOut { nslots: u32, nparams: u32, code: Vec<Ins>, labels: Vec<u32>, args_slot: u32, sloppy: bool, rest: bool, name: u32, kind: u8 }
 // тело функции обращается к arguments (вложенные обычные функции не считаются, стрелочные — считаются)
@@ -158,6 +238,7 @@ fn scan_fn(v: &Value, in_arrow: bool, need: u8) -> u8 {
             let t = m.get("type").and_then(|t| t.as_str()).unwrap_or("");
             match t {
                 "FunctionExpression" | "FunctionDeclaration" => return 0,
+                "ArrowFunctionExpression" if lz_mark(v).is_some() => return lz_mark(v).unwrap() & need,
                 "ThisExpression" | "Super" => return if in_arrow { 4 & need } else { 0 },
                 "Identifier" => return if m.get("name").and_then(|n| n.as_str()) == Some("arguments") { 1 & need } else { 0 },
                 "MetaProperty" if v["meta"]["name"] == "new" => return 2 & need,
@@ -215,7 +296,7 @@ const NOC: u32 = u32::MAX;
 
 #[derive(Default)]
 struct Comp { strs: Vec<String>, str_id: FxHashMap<String, u32>, consts: Vec<K>, const_id: FxHashMap<String, u32>,
-    fns: Vec<FnOut>, fs: Vec<FnC>, bad: FxHashMap<String, usize>, bad_nodes: usize, last_top: Vec<(u32, u32)>,
+    fns: Vec<FnOut>, fs: Vec<FnC>, lazies: Vec<(u32, LazyInfo)>, cur_src: Option<Rc<str>>, cur_shift: i64, bad: FxHashMap<String, usize>, bad_nodes: usize, last_top: Vec<(u32, u32)>,
     unsup: FxHashMap<String, usize>, unsup_nodes: usize, chain: Vec<u32>, tmp: u32, regexes: Vec<String>,
     cls: Vec<(Option<String>, Option<String>, bool)>, ncls: u32, fn_name: Option<String> }
 
@@ -330,14 +411,14 @@ impl Comp {
     }
     fn declare(&mut self, s: &str) -> u32 {
         let id = self.name(s); let f = self.f();
-        if let Some(&x) = f.names.get(&id) { return x; }
-        let x = f.nslots; f.nslots += 1; f.names.insert(id, x); x
+        if let Some(&x) = f.sc.names.borrow().get(&id) { return x; }
+        let x = f.nslots; f.nslots += 1; f.sc.names.borrow_mut().insert(id, x); x
     }
     fn temp(&mut self) -> String { self.tmp += 1; format!(" t{}", self.tmp) }
     // имя ищется в объемлющих функциях; не нашлось — это свойство глобального объекта (window)
     fn resolve(&mut self, s: &str) -> Option<(u32, u32)> {
         let id = self.name(s); let n = self.fs.len();
-        for d in 0..n { if let Some(&x) = self.fs[n - 1 - d].names.get(&id) { return Some((d as u32, x)); } }
+        for d in 0..n { if let Some(&x) = self.fs[n - 1 - d].sc.names.borrow().get(&id) { return Some((d as u32, x)); } }
         None
     }
     fn load(&mut self, s: &str) {
@@ -408,13 +489,33 @@ impl Comp {
             _ => { self.bad(p, false); self.e(Op::Pop, 0); }
         }
     }
+    // функция с вынесенным телом: переводится только заглушка (имя, число параметров), тело — при первом вызове
+    fn func_lazy(&mut self, node: &Value) -> u32 {
+        let fname = node["id"]["name"].as_str().map(String::from).or_else(|| self.fn_name.take()); self.fn_name = None;
+        let fname = match fname { Some(n) => self.name(&n), None => u32::MAX };
+        let arrow = ty(node) == "ArrowFunctionExpression";
+        let strict = self.fs.last().map_or(false, |f| f.strict) || has_use_strict(&node["body"]);
+        let ps = node["params"].as_array().unwrap();
+        let mut seen: FxHashSet<&str> = FxHashSet::default(); let mut np = 0u32;
+        for p in ps { if ty(p) == "Identifier" { if seen.insert(p["name"].as_str().unwrap()) { np += 1 } } else { np += 1 } }
+        let rest = ps.last().map_or(false, |p| ty(p) == "RestElement");
+        let (gen_, async_) = (tru(&node["generator"]), tru(&node["async"]));
+        let src = self.cur_src.clone().expect("нет исходника для ленивой функции");
+        let st = (node["start"].as_i64().unwrap() + self.cur_shift) as u32; let en = (node["end"].as_i64().unwrap() + self.cur_shift) as u32;
+        self.fns.push(FnOut { nslots: 0, nparams: if rest { np - 1 } else { np }, code: vec![Ins { op: Op::RetU, a: 0, b: 0 }], labels: Vec::new(), args_slot: u32::MAX, sloppy: !strict && !arrow, rest, name: fname, kind: (gen_ as u8) | ((async_ as u8) << 1) });
+        let fid = (self.fns.len() - 1) as u32;
+        let scope = self.fs.last().unwrap().sc.clone();
+        self.lazies.push((fid, LazyInfo { src, start: st, end: en, async_, gen_, arrow, scope }));
+        fid
+    }
     fn func(&mut self, node: &Value, program: bool) -> u32 {
+        if !program && lz_mark(node).is_some() { return self.func_lazy(node); }
         let fname = node["id"]["name"].as_str().map(String::from).or_else(|| self.fn_name.take()); self.fn_name = None;
         let fname = match fname { Some(n) => self.name(&n), None => u32::MAX };
         let body = if program { node } else { &node["body"] };
         let arrow = ty(node) == "ArrowFunctionExpression";
         let strict = self.fs.last().map_or(false, |f| f.strict) || (!tru(&node["expression"]) && has_use_strict(body));
-        self.fs.push(FnC { names: FxHashMap::default(), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false, kind: if program { 0 } else { (tru(&node["generator"]) as u8) | ((tru(&node["async"]) as u8) << 1) } });
+        self.fs.push(FnC { sc: Rc::new(Scope { names: RefCell::new(FxHashMap::default()), strict, arrow, parent: self.fs.last().map(|f| f.sc.clone()) }), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false, kind: if program { 0 } else { (tru(&node["generator"]) as u8) | ((tru(&node["async"]) as u8) << 1) } });
         let mut pats = Vec::new();
         if !program {
             for (i, p) in node["params"].as_array().unwrap().iter().enumerate() {
@@ -442,7 +543,7 @@ impl Comp {
         else { for s in body["body"].as_array().unwrap() { self.stmt(s); } }
         self.e(Op::RetU, 0);
         let f = self.fs.pop().unwrap();
-        if program { self.last_top = f.names.iter().map(|(&k, &v)| (k, v)).collect(); }
+        if program { self.last_top = f.sc.names.borrow().iter().map(|(&k, &v)| (k, v)).collect(); }
         self.fns.push(FnOut { nslots: f.nslots, nparams: f.nparams, code: f.code, labels: f.labels.into_iter().map(|l| l.unwrap()).collect(), args_slot: f.args_slot, sloppy: !f.strict && !f.arrow, rest: f.rest, name: fname, kind: f.kind });
         (self.fns.len() - 1) as u32
     }
@@ -946,7 +1047,7 @@ impl Comp {
                 let k = self.konst(K::S(format!("\u{1}#{}", e["left"]["name"].as_str().unwrap_or("?")))); self.e(Op::Const, k);
                 self.expr(&e["right"]); self.e(Op::Bin, opi("in").unwrap());
             }
-            "MetaProperty" if e["meta"]["name"] == "new" => { let id = self.name(" nt"); if self.fs.iter().any(|f| f.names.contains_key(&id)) { self.load(" nt") } else { self.e(Op::Undef, 0) } }
+            "MetaProperty" if e["meta"]["name"] == "new" => { let id = self.name(" nt"); if self.fs.iter().any(|f| f.sc.names.borrow().contains_key(&id)) { self.load(" nt") } else { self.e(Op::Undef, 0) } }
             "MetaProperty" | "Super" | "ImportExpression" => { self.e(Op::Undef, 0); self.unsup(ty(e).to_string().as_str()); }
             _ => self.bad(e, true),
         }
@@ -1165,7 +1266,7 @@ fn big_as_n(bits: f64, x: i128, signed: bool) -> i128 {
     if signed && n > 0 && (u >> (n - 1)) & 1 == 1 { u - (1i128 << n) } else { u }
 }
 
-struct FnRt { seg: u32, start: u32, nslots: u32, nparams: u32, labels: Vec<u32>, leaf: bool, args_slot: u32, sloppy: bool, rest: bool, name: u32, kind: u8 }
+struct FnRt { seg: u32, start: u32, nslots: u32, nparams: u32, labels: Vec<u32>, leaf: bool, args_slot: u32, sloppy: bool, rest: bool, name: u32, kind: u8, lazy: bool }
 
 struct VM {
     segs: Vec<Box<Code>>, fns: Vec<Box<FnRt>>, consts: Vec<V>, gcache: Vec<u32>, scripts: Vec<Rc<Frame>>,
@@ -1345,11 +1446,50 @@ impl VM {
             (_, Err(k)) => self.set_prop(o, k, v),
         }
     }
+    // перевести тело отложенной функции (первый вызов): текст разбирается заново, переводится в своих областях имён
+    #[cold]
+    fn compile_lazy(&mut self, fid: u32) {
+        let Some(info) = self.host.lazy.remove(&fid) else { return };
+        let Some(mut cp) = self.host.comp.take() else { return };
+        let text = &info.src[info.start as usize..info.end as usize];
+        let head = if info.arrow { "(" } else if text.starts_with('(') {
+            match (info.async_, info.gen_) { (false, false) => "(function", (false, true) => "(function*", (true, false) => "(async function", (true, true) => "(async function*" }
+        } else { "(" };
+        let w = format!("{}{})", head, text);
+        let thr = self.host.lazy_thr;
+        let tree = parse_tree_opt(&w, thr, true);
+        let mut node: Option<&Value> = tree.as_ref().and_then(|t| t["body"].get(0)).map(|s| &s["expression"]);
+        while let Some(n) = node { if ty(n) == "ParenthesizedExpression" { node = Some(&n["expression"]) } else { break } }
+        let Some(node) = node.filter(|n| is_fn(ty(n))) else { self.host.comp = Some(cp); return };
+        cp.cur_src = Some(info.src.clone());
+        cp.cur_shift = info.start as i64 - head.len() as i64;
+        // стек областей имён: от самой внешней к ближайшей
+        let mut chain = Vec::new(); let mut sc = Some(info.scope.clone());
+        while let Some(x) = sc { sc = x.parent.clone(); chain.push(x); }
+        let saved = std::mem::take(&mut cp.fs);
+        for x in chain.into_iter().rev() {
+            cp.fs.push(FnC { strict: x.strict, arrow: x.arrow, sc: x, nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, rest: false, kind: 0 });
+        }
+        for i in cp.strs.len()..self.keys.len() { let s = self.keys[i].to_string(); cp.str_id.insert(s.clone(), i as u32); cp.strs.push(s); }
+        let f0 = cp.fns.len();
+        let nfid = cp.func(node, false);
+        cp.fs = saved;
+        let mut stat = std::mem::take(&mut self.host.stat);
+        install(self, &mut cp, f0, false, false, &mut stat);
+        self.host.stat = stat;
+        let nf = &self.fns[nfid as usize];
+        let (seg, start, nslots, nparams, leaf, args_slot, sloppy, rest, kind) = (nf.seg, nf.start, nf.nslots, nf.nparams, nf.leaf, nf.args_slot, nf.sloppy, nf.rest, nf.kind);
+        let labels = nf.labels.clone();
+        let old = &mut self.fns[fid as usize];
+        *old = Box::new(FnRt { seg, start, nslots, nparams, labels, leaf, args_slot, sloppy, rest, name: old.name, kind, lazy: false });
+        self.host.comp = Some(cp);
+    }
     fn invoke(&mut self, f: V, this: V, n: usize) -> V {
         let base = self.st.len() - n;
         let nt = std::mem::replace(&mut self.new_target, false);
         match f {
             V::C(clo) => {
+                if unsafe { (**self.fns.as_ptr().add(clo.fid as usize)).lazy } { self.compile_lazy(clo.fid); }
                 let fr: &FnRt = unsafe { &**self.fns.as_ptr().add(clo.fid as usize) };
                 let np = fr.nparams as usize; let ns = fr.nslots as usize; let asl = fr.args_slot;
                 let this = if fr.sloppy && matches!(this, V::U | V::N) { self.global.clone() } else { this };
@@ -1888,6 +2028,12 @@ fn load_script(vm: &mut VM, cp: &mut Comp, tree: &Value, plain: bool, nofuse: bo
     let f0 = cp.fns.len();
     let t = Instant::now(); let pfid = cp.func(tree, true); pt_add(3, t);
     let top: Vec<(String, u32)> = cp.last_top.iter().map(|&(k, x)| (cp.strs[k as usize].clone(), x)).collect();
+    install(vm, cp, f0, plain, nofuse, st);
+    (pfid, top)
+}
+
+// подключить переведённые функции cp.fns[f0..] к исполнителю: общие таблицы, склейка, сжатие отдельным куском
+fn install(vm: &mut VM, cp: &mut Comp, f0: usize, plain: bool, nofuse: bool, st: &mut Stat) {
     for i in vm.keys.len()..cp.strs.len() { let k = vm.key(cp.strs[i].as_str().into()); debug_assert_eq!(k as usize, i); }
     for k in &cp.consts[vm.consts.len()..] { vm.consts.push(match k { K::F(f) => V::F(*f), K::S(s) => V::S(s.as_str().into()), K::Big(b) => V::Big(Rc::new(*b)) }); }
     vm.re_lit.resize(vm.consts.len(), None);
@@ -1912,7 +2058,7 @@ fn load_script(vm: &mut VM, cp: &mut Comp, tree: &Value, plain: bool, nofuse: bo
     for (p, &m) in mark.iter().enumerate() { if m != u32::MAX { pos_of.insert(m, p as u32); } }
     let seg = vm.segs.len() as u32;
     for (f, &s0) in cp.fns[f0..].iter().zip(&starts) {
-        vm.fns.push(Box::new(FnRt { seg, start: pos_of[&(s0 as u32)], nslots: f.nslots, nparams: f.nparams, leaf: !f.code.iter().any(|x| x.op == Op::Closure), args_slot: f.args_slot, sloppy: f.sloppy, rest: f.rest, name: f.name, kind: f.kind,
+        vm.fns.push(Box::new(FnRt { seg, start: pos_of[&(s0 as u32)], nslots: f.nslots, nparams: f.nparams, leaf: !f.code.iter().any(|x| x.op == Op::Closure), args_slot: f.args_slot, sloppy: f.sloppy, rest: f.rest, name: f.name, kind: f.kind, lazy: false,
             labels: f.labels.iter().map(|&l| pos_of[&((s0 + l as usize) as u32)]).collect() }));
         // команды уже лежат в сжатом куске; исходный список больше не нужен
     }
@@ -1928,7 +2074,7 @@ fn load_script(vm: &mut VM, cp: &mut Comp, tree: &Value, plain: bool, nofuse: bo
     }
     assert!(st.depth < 60, "правила слишком глубокие для курсора");
     vm.segs.push(Box::new(code));
-    (pfid, top)
+    for (fid, info) in cp.lazies.drain(..) { vm.fns[fid as usize].lazy = true; vm.host.lazy.insert(fid, info); }
 }
 
 // выполнить верхний уровень скрипта: его var и function становятся свойствами window, видимыми другим скриптам
@@ -2070,7 +2216,10 @@ fn run() {
     }
 
     let prog = &args[1];
-    let v = parse_tree(&std::fs::read_to_string(prog).unwrap()).expect("программа не разобралась");
+    let psrc = std::fs::read_to_string(prog).unwrap();
+    let lz = std::env::var("JSVM_LAZY").map_or(false, |v| v == "1");
+    if lz { vm.host.lazy_thr = 1; cp.cur_src = Some(Rc::from(psrc.as_str())); cp.cur_shift = 0; }
+    let v = parse_tree_opt(&psrc, if lz { 1 } else { 0 }, false).expect("программа не разобралась");
     let (pfid, top) = load_script(&mut vm, &mut cp, &v, plain, nofuse, &mut st);
     assert!(cp.bad.is_empty() && cp.unsup.is_empty(), "в программе есть неподдержанное: {:?} {:?}", cp.bad, cp.unsup);
     let (mut src_bytes, mut yt_nodes, mut yt_files) = (0usize, 0usize, 0usize);
@@ -2081,6 +2230,7 @@ fn run() {
         }
     }
     if let Some(p) = opt("--regex-dump") { std::fs::write(p, cp.regexes.join("\n")).unwrap(); }
+    if lz { vm.host.comp = Some(Box::new(std::mem::take(&mut cp))); }
     let mut best = f64::MAX;
     for _ in 0..reps {
         vm.out.clear();
