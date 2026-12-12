@@ -223,6 +223,7 @@ impl VM {
         let p = new_o(&self.pr.object, Kind::Plain);
         if let V::O(pm) = &p { let kc = self.kk.constructor; pm.borrow_mut().props.push((kc, V::C(c.clone()))); pm.borrow_mut().hidden.push(kc); }
         let mut ob = o.borrow_mut(); ob.props.push((kp, p.clone())); ob.hidden.push(kp);
+        drop(ob); self.note_ctor(c);
         p
     }
     pub(super) fn call_getter(&mut self, g: V, recv: &V) -> V { if matches!(g, V::U) { return V::U; } self.call_fn(&g, recv.clone(), vec![]).unwrap_or(V::U) }
