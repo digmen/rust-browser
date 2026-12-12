@@ -7,6 +7,8 @@
 // Пропущенная при обходе ссылка делает сборщик осторожнее (узел считается живым), но не опаснее.
 use super::*;
 
+// размер блока по классам mimalloc: до 64 Б кратно 8, дальше четыре класса на удвоение
+fn bin_sz(n: usize) -> usize { if n <= 64 { return (n + 7) & !7; } let p = 1usize << (usize::BITS - 1 - (n - 1).leading_zeros()); let st = p / 4; (n + st - 1) / st * st }
 static NOGC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 enum N { O(Rc<RefCell<Obj>>), C(Rc<Clo>), F(Rc<Frame>) }
 enum E<'a> { O(&'a Rc<RefCell<Obj>>), C(&'a Rc<Clo>), F(&'a Rc<Frame>) }
@@ -121,10 +123,17 @@ impl VM {
         }
         drop(tab); drop(stack); drop(rc); drop(busy);
         // разрыв: очищаем изменяемые места мусорных узлов; сами узлы освободятся, когда отпустим ptrs
-        let (mut go, mut gc, mut gf) = (0usize, 0usize, 0usize);
+        let (mut go, mut gc, mut gf, mut shrunk) = (0usize, 0usize, 0usize, 0usize);
         let mut trash: Vec<(Vec<(u32, V)>, V, Kind)> = Vec::new(); let mut trash_s: Vec<Vec<V>> = Vec::new();
         for (i, &t) in ptrs.iter().enumerate() {
-            if live[i] { continue; }
+            if live[i] {
+                // живой объект: свойства с большим запасом перекладываем в точный по размеру блок (shrink_to_fit у mimalloc блок до половины не уменьшает)
+                if t & TAG == 0 {
+                    let n = view(t);
+                    if let N::O(o) = &*n { if let Ok(mut b) = o.try_borrow_mut() { let (l, c) = (b.props.v.len(), b.props.v.capacity()); if l > 0 && c > l && bin_sz(l * 32) < bin_sz(c * 32) { let mut nv: Vec<(u32, V)> = Vec::with_capacity(l); nv.extend(b.props.v.drain(..)); b.props.v = nv; shrunk += 1; } } }
+                }
+                continue;
+            }
             let n = view(t);
             match &*n {
                 N::O(o) => { if let Ok(mut b) = o.try_borrow_mut() { go += 1; let props = std::mem::take(&mut b.props.v); b.props.idx = None; let pr = std::mem::replace(&mut b.proto, V::N); let k = std::mem::replace(&mut b.kind, Kind::Plain); trash.push((props, pr, k)); } }
@@ -139,6 +148,6 @@ impl VM {
         let live1 = LIVE.load(std::sync::atomic::Ordering::Relaxed);
         self.gc_next = (total / 2).max(100_000);
         self.gc_runs += 1; self.gc_freed += live0.saturating_sub(live1);
-        if dbg { eprintln!("GC циклов: узлов {} (мусор: объектов {} замыканий {} кадров {}); освобождено {:.1} МБ, {:.0} мс", total, go, gc, gf, live0.saturating_sub(live1) as f64 / 1e6, t0.elapsed().as_secs_f64() * 1000.0); }
+        if dbg { eprintln!("GC циклов: узлов {} (мусор: объектов {} замыканий {} кадров {}; ужато свойств у {} объектов); освобождено {:.1} МБ, {:.0} мс", total, go, gc, gf, shrunk, live0.saturating_sub(live1) as f64 / 1e6, t0.elapsed().as_secs_f64() * 1000.0); }
     }
 }
