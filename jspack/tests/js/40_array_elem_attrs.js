@@ -1,0 +1,13 @@
+var arr = [, 1, 2];
+Object.defineProperty(arr, "0", {get: function(){return 0}, configurable: true});
+console.log(arr[0], arr.length, Object.getOwnPropertyDescriptor(arr,'0').get !== undefined);
+var r = []; arr.forEach(function(v,i){ r.push(v) }); console.log(r.join());
+console.log(arr.reduce(function(a,b){return a+b}));
+var o = new RegExp(); o.length = 1; o[0] = 1;
+console.log(Array.prototype.reduce.call(o, function(p,c,i,ob){return ob instanceof RegExp}, 1));
+function foo() {} foo.prototype = [1]; var f = new foo(); console.log(f.reduce(function(){}));
+var x = [1,2,3]; Object.defineProperty(x, 1, {value: 9, writable: false}); x[1] = 5; console.log(x[1], JSON.stringify(Object.getOwnPropertyDescriptor(x,1)));
+var fo = function(){}; fo.value = 3; var q = {}; Object.defineProperty(q, 'p', fo); console.log(q.p);
+var x2 = [1,2,3]; Object.defineProperty(x, 1, {value: 9, writable: false}); x[1] = 5; console.log(x[1], JSON.stringify(Object.getOwnPropertyDescriptor(x,1)));
+Object.defineProperty(x, 0, {value: 9, enumerable: false}); console.log(Object.keys(x).join(), x.propertyIsEnumerable(0));
+Object.defineProperty(x, 2, {value: 7, configurable: false}); console.log(delete x[2], x[2]);

@@ -160,4 +160,91 @@ impl VM {
             _ => return None,
         })
     }
+
+    // Методы перебора по правилам спецификации для любых объектов (не плотных массивов): наличие, значение и this берутся у самого объекта
+    pub(super) fn arr_generic(&mut self, n: Nat, this: &V, args: &[V]) -> V {
+        use Nat::*;
+        let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
+        if matches!(this, V::U | V::N) { return self.throw_err(1, "Array.prototype method called on null or undefined"); }
+        let kl = self.k_length; let l = self.get_prop(this, kl); if self.exc.is_some() { return V::U; }
+        let l = self.num(&l); if self.exc.is_some() { return V::U; }
+        let len: f64 = if l.is_nan() || l <= 0.0 { 0.0 } else { l.trunc().min(9007199254740991.0) };
+        let reduce = matches!(n, Reduce | ReduceRight);
+        let f = a(0);
+        if !matches!(n, IndexOf | LastIndexOf) && !callable(&f) { return self.throw_err(1, &format!("{} is not a function", to_s(&f))); }
+        let th = a(1);
+        let mut out: Vec<V> = Vec::new();
+        match n {
+            IndexOf | LastIndexOf => {
+                if len == 0.0 { return V::F(-1.0); }
+                let fwd = n == IndexOf;
+                let start: f64 = if fwd {
+                    let r = if args.len() > 1 { let x = self.num(&a(1)); if x.is_nan() { 0.0 } else { x.trunc() } } else { 0.0 };
+                    if r >= 0.0 { r } else { (len + r).max(0.0) }
+                } else {
+                    let r = if args.len() > 1 { let x = self.num(&a(1)); if x.is_nan() { 0.0 } else { x.trunc() } } else { len - 1.0 };
+                    if r >= 0.0 { r.min(len - 1.0) } else { len + r }
+                };
+                if self.exc.is_some() { return V::U; }
+                let mut k = start;
+                let t = a(0);
+                while if fwd { k < len } else { k >= 0.0 } {
+                    let key = self.ks(&format!("{}", k as u64));
+                    if self.has_prop(this, key) { let v = self.get_prop(this, key); if self.exc.is_some() { return V::U; } if seq_eq(&v, &t) { return V::F(k); } }
+                    if self.exc.is_some() { return V::U; }
+                    if fwd { k += 1.0 } else { k -= 1.0 }
+                }
+                return V::F(-1.0);
+            }
+            Reduce | ReduceRight => {
+                let fwd = n == Reduce;
+                let mut k: f64 = if fwd { 0.0 } else { len - 1.0 };
+                let in_range = |k: f64| if fwd { k < len } else { k >= 0.0 };
+                let mut acc;
+                if args.len() > 1 { acc = a(1); } else {
+                    let mut found = None;
+                    while in_range(k) {
+                        let key = self.ks(&format!("{}", k as u64));
+                        let h = self.has_prop(this, key); if self.exc.is_some() { return V::U; }
+                        if h { let v = self.get_prop(this, key); if self.exc.is_some() { return V::U; } found = Some(v); }
+                        if fwd { k += 1.0 } else { k -= 1.0 }
+                        if found.is_some() { break; }
+                    }
+                    match found { Some(v) => acc = v, None => return self.throw_err(1, "Reduce of empty array with no initial value") }
+                }
+                while in_range(k) {
+                    let key = self.ks(&format!("{}", k as u64));
+                    let h = self.has_prop(this, key); if self.exc.is_some() { return V::U; }
+                    if h {
+                        let v = self.get_prop(this, key); if self.exc.is_some() { return V::U; }
+                        let Some(r) = self.call_fn(&f, V::U, vec![acc, v, V::F(k), this.clone()]) else { return V::U };
+                        acc = r;
+                    }
+                    if fwd { k += 1.0 } else { k -= 1.0 }
+                }
+                return acc;
+            }
+            _ => {}
+        }
+        let _ = reduce;
+        if n == Map { if len > 4.0e7 { return self.throw_err(2, "Invalid array length"); } out.resize(len as usize, V::H); }
+        let mut k = 0.0;
+        while k < len {
+            let key = self.ks(&format!("{}", k as u64));
+            let h = self.has_prop(this, key); if self.exc.is_some() { return V::U; }
+            if h {
+                let v = self.get_prop(this, key); if self.exc.is_some() { return V::U; }
+                let Some(r) = self.call_fn(&f, th.clone(), vec![v.clone(), V::F(k), this.clone()]) else { return V::U };
+                match n {
+                    Map => out[k as usize] = r,
+                    Filter => if truthy(&r) { out.push(v) },
+                    ASome => if truthy(&r) { return V::B(true) },
+                    Every => if !truthy(&r) { return V::B(false) },
+                    _ => {}
+                }
+            }
+            k += 1.0;
+        }
+        match n { Map | Filter => arr(out), ASome => V::B(false), Every => V::B(true), _ => V::U }
+    }
 }

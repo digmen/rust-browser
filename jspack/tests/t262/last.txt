@@ -1,112 +1,97 @@
-language/expressions          8658 / 10758   80.5%
-language/statements           7701 / 9412    81.8%
-language/types                 103 / 111     92.8%
-built-ins/Array               1898 / 3073    61.8%
-built-ins/Object              2547 / 3407    74.8%
-built-ins/String               793 / 1220    65.0%
-built-ins/Number               257 / 339     75.8%
-built-ins/Math                 187 / 327     57.2%
-built-ins/JSON                 100 / 143     69.9%
-built-ins/Map                  110 / 202     54.5%
-built-ins/Set                  182 / 381     47.8%
-built-ins/Promise              253 / 731     34.6%
-built-ins/Symbol                29 / 79      36.7%
-built-ins/Proxy                147 / 273     53.8%
-built-ins/Reflect               74 / 153     48.4%
-built-ins/RegExp               651 / 1871    34.8%
-built-ins/Date                 336 / 599     56.1%
-ИТОГО 24026 / 33079  72.6%
+built-ins/Array               2265 / 3073    73.7%
+built-ins/Object              2813 / 3407    82.6%
+ИТОГО 5078 / 6480  78.4%
 
 По подкаталогам (больше всего падающих):
-  built-ins/Array/prototype                     упало 1102 из 2804
-  language/statements/class                     упало  838 из 4443
-  language/expressions/class                    упало  716 из 4122
-  built-ins/RegExp/property-escapes             упало  609 из 613 
-  built-ins/String/prototype                    упало  394 из 1071
-  language/expressions/dynamic-import           упало  356 из 588 
-  built-ins/RegExp/prototype                    упало  350 из 477 
-  built-ins/Object/defineProperty               упало  310 из 1131
-  language/expressions/object                   упало  236 из 1185
-  built-ins/Date/prototype                      упало  236 из 492 
-  built-ins/Object/defineProperties             упало  192 из 632 
-  built-ins/Set/prototype                       упало  191 из 357 
-  language/expressions/async-generator          упало  181 из 630 
-  language/statements/with                      упало  152 из 181 
-  language/statements/for-of                    упало  135 из 749 
+  built-ins/Array/prototype                     упало  736 из 2804
+  built-ins/Object/defineProperty               упало  159 из 1131
   built-ins/Object/prototype                    упало  128 из 248 
-  built-ins/RegExp/unicodeSets                  упало  106 из 118 
-  language/expressions/generators               упало   94 из 293 
-  language/statements/generators                упало   94 из 270 
-  language/statements/function                  упало   91 из 456 
-  language/expressions/compound-assignment      упало   90 из 455 
-  language/statements/async-generator           упало   90 из 305 
-  language/expressions/assignment               упало   79 из 485 
-  built-ins/Map/prototype                       упало   78 из 156 
-  built-ins/Promise/allSettled                  упало   74 из 104 
-  built-ins/Promise/all                         упало   72 из 98  
-  built-ins/RegExp/regexp-modifiers             упало   70 из 70  
-  built-ins/Promise/any                         упало   67 из 94  
-  built-ins/Promise/race                        упало   64 из 94  
-  built-ins/Number/prototype                    упало   50 из 168 
-  built-ins/Promise/prototype                   упало   47 из 124 
-  language/statements/for                       упало   46 из 383 
+  built-ins/Object/defineProperties             упало  100 из 632 
   built-ins/Object/getOwnPropertyDescriptor     упало   44 из 310 
-  built-ins/Promise/allKeyed                    упало   44 из 45  
-  language/expressions/arrow-function           упало   43 из 348 
-  language/statements/await-using               упало   43 из 92  
-  built-ins/Promise/allSettledKeyed             упало   43 из 44  
-  language/expressions/function                 упало   42 из 269 
-  language/expressions/super                    упало   39 из 93  
-  built-ins/Object/create                       упало   36 из 320 
-  language/statements/for-await-of              упало   30 из 1234
-  language/statements/using                     упало   28 из 76  
-  language/statements/variable                  упало   26 из 178 
-  language/statements/let                       упало   25 из 145 
-  language/statements/switch                    упало   25 из 108 
-  language/statements/try                       упало   25 из 198 
-  language/expressions/delete                   упало   24 из 69  
-  built-ins/Symbol/prototype                    упало   24 из 35  
   built-ins/Object/assign                       упало   22 из 38  
-  built-ins/JSON/stringify                      упало   22 из 65  
+  built-ins/Array/fromAsync                     упало   21 из 95  
+  built-ins/Array/from                          упало   17 из 46  
+  built-ins/Object/create                       упало   14 из 320 
+  built-ins/Object/getOwnPropertyNames          упало   13 из 45  
+  built-ins/Object/fromEntries                  упало   12 из 25  
+  built-ins/Array/of                            упало   11 из 15  
+  built-ins/Array/length                        упало   10 из 33  
+  built-ins/Object/freeze                       упало   10 из 53  
+  built-ins/Object/getOwnPropertyDescriptors    упало   10 из 18  
+  built-ins/Object/getOwnPropertySymbols        упало    9 из 12  
+  built-ins/Object/getPrototypeOf               упало    9 из 39  
+  built-ins/Object/keys                         упало    9 из 59  
+  built-ins/Object/entries                      упало    8 из 21  
+  built-ins/Object/seal                         упало    7 из 91  
+  built-ins/Object/values                       упало    7 из 20  
+  built-ins/Object/hasOwn                       упало    6 из 62  
+  built-ins/Object/preventExtensions            упало    6 из 40  
+  built-ins/Array/isArray                       упало    5 из 29  
+  built-ins/Array/Symbol.species                упало    4 из 4   
+  built-ins/Object/setPrototypeOf               упало    4 из 12  
+  built-ins/Object/is                           упало    3 из 21  
+  built-ins/Object/isFrozen                     упало    3 из 59  
+  built-ins/Object/isSealed                     упало    3 из 33  
+  built-ins/Object/groupBy                      упало    2 из 14  
+  built-ins/Object/isExtensible                 упало    2 из 38  
+  built-ins/Array/S15.4.5.1_A1.2_T2.js          упало    1 из 1   
+  built-ins/Array/S15.4.5.2_A1_T1.js            упало    1 из 1   
+  built-ins/Array/S15.4.5.2_A3_T3.js            упало    1 из 1   
+  built-ins/Array/S15.4_A1.1_T10.js             упало    1 из 1   
+  built-ins/Object/S9.9_A3.js                   упало    1 из 1   
+  built-ins/Object/S9.9_A4.js                   упало    1 из 1   
+  built-ins/Object/property-order.js            упало    1 из 1   
+  built-ins/Object/subclass-object-arg.js       упало    1 из 1   
+  built-ins/Array/15.4.5-1.js                   упало    0 из 1   
+  built-ins/Array/15.4.5.1-5-1.js               упало    0 из 1   
+  built-ins/Array/15.4.5.1-5-2.js               упало    0 из 1   
+  built-ins/Array/S15.4.1_A1.1_T1.js            упало    0 из 1   
+  built-ins/Array/S15.4.1_A1.1_T2.js            упало    0 из 1   
+  built-ins/Array/S15.4.1_A1.1_T3.js            упало    0 из 1   
+  built-ins/Array/S15.4.1_A1.2_T1.js            упало    0 из 1   
+  built-ins/Array/S15.4.1_A1.3_T1.js            упало    0 из 1   
+  built-ins/Array/S15.4.1_A2.1_T1.js            упало    0 из 1   
+  built-ins/Array/S15.4.1_A2.2_T1.js            упало    0 из 1   
+  built-ins/Array/S15.4.1_A3.1_T1.js            упало    0 из 1   
 
 Самые массовые причины падения:
-    470  необработанное исключение: Test#Error: Expected a TypeError to be thrown but no exception was thrown at all
-    449  необработанное исключение: Test#Error: Expected a Test#Error to be thrown but no exception was thrown at all
-    401  необработанное исключение: TypeError: undefined is not a function
-    301  необработанное исключение: Test#Error: Expected a TypeError to be thrown but no exception was thrown at all
-    220  необработанное исключение: Test#Error: Expected a ReferenceError to be thrown but no exception was thrown at all
-    217  необработанное исключение: Test#Error: name descriptor should be configurable
-    214  необработанное исключение: SyntaxError: не поддержано: WithStatement
-    203  необработанное исключение: Test#Error: length descriptor should be configurable
-    191  ожидалась SyntaxError (parse); получено: необработанное исключение: Test#: This statement should not be evaluated.
-    160  необработанное исключение: TypeError: Cannot read properties of undefined (reading #)
-    113  необработанное исключение: Test#Error: Expected SameValue(«""», «"cover"») to be true
-    112  необработанное исключение: Test#Error: Expected SameValue(«""», «"arrow"») to be true
-    112  необработанное исключение: Test#Error: Expected SameValue(«""», «"cls"») to be true
-    112  необработанное исключение: Test#Error: Expected SameValue(«""», «"fn"») to be true
-    112  необработанное исключение: Test#Error: Expected SameValue(«""», «"gen"») to be true
-    110  необработанное исключение: Test#Error: Expected a Test#Error but got a TypeError
-    107  необработанное исключение: Test#Error: Expected SameValue(«#», «#») to be true
-    104  async: Test#:AsyncTestFailure:TypeError: Failed to fetch dynamically imported module: ./module-code_FIXTURE.js
-     99  необработанное исключение: Test#Error: testResult !== true
-     95  необработанное исключение: Test#Error: Expected a Test#Error to be thrown but no exception was thrown at all
-     91  необработанное исключение: TypeError: Property description must be an object
-     74  необработанное исключение: Test#Error: Expected SameValue(«true», «false») to be true
-     73  необработанное исключение: Test#Error: Expected TypeError, got Test#Error: Expected an exception.
-     58  необработанное исключение: Test#Error: Expected a SyntaxError to be thrown but no exception was thrown at all
-     55  необработанное исключение: Test#Error: Expected SameValue(«undefined», «#») to be true
-     55  таймаут
-     53  ошибка необработанный отказ обещания: TypeError: [object Object] is not iterable
-     51  необработанное исключение: Test#Error: Expected TypedArray index deletion to be ignored
-     49  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Expected SameValue(«""», «"cover"») to be true
-     48  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Expected SameValue(«""», «"arrow"») to be true
-     48  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Expected SameValue(«""», «"cls"») to be true
-     48  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Expected SameValue(«""», «"fn"») to be true
-     48  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Expected SameValue(«""», «"gen"») to be true
-     43  необработанное исключение: Test#Error: Expected SameValue(«"undefined"», «"function"») to be true
-     41  необработанное исключение: Test#Error: Expected a Test#Error but got a TypeError
-     39  необработанное исключение: TypeError: Object.defineProperty called on non-object
-     38  ошибка необработанный отказ обещания: TypeError: Failed to fetch dynamically imported module: ./empty_FIXTURE.js
-     37  async: Test#:AsyncTestFailure:TypeError: Failed to fetch dynamically imported module: ./dynamic-import-module_FIXTURE.js
-     36  необработанное исключение: Test#Error: newArr.length Expected SameValue(«#», «#») to be true
-     36  async: Test#:AsyncTestFailure:TypeError: undefined is not a function
+    115  необработанное исключение: Test#Error: Expected a TypeError to be thrown but no exception was thrown at all
+     82  необработанное исключение: TypeError: undefined is not a function
+     75  необработанное исключение: Test#Error: Expected TypedArray index deletion to be ignored
+     68  необработанное исключение: Test#Error: name descriptor should be configurable
+     54  необработанное исключение: Test#Error: length descriptor should be configurable
+     33  необработанное исключение: Test#Error: testResult !== true
+     31  необработанное исключение: Test#Error: desc.writable Expected SameValue(«true», «false») to be true
+     27  необработанное исключение: Test#Error: Expected a Test#Error but got a TypeError
+     24  необработанное исключение: Test#Error: Expected a Test#Error to be thrown but no exception was thrown at all
+     21  необработанное исключение: Test#Error: Expected TypeError, got Test#Error: Expected an exception.
+     17  необработанное исключение: RangeError: Invalid array length
+     17  необработанное исключение: TypeError: Cannot read properties of undefined (reading #)
+     17  необработанное исключение: Test#Error: Expected SameValue(«"undefined"», «"function"») to be true
+     15  необработанное исключение: Test#Error: Expected obj[genericProperty] to be writable, but was not.
+     14  необработанное исключение: TypeError: Splice called on incompatible receiver
+     13  необработанное исключение: Test#Error: Expected SameValue(«#», «#») to be true
+     12  необработанное исключение: Test#Error: result !== true
+     10  необработанное исключение: TypeError: Pop called on incompatible receiver
+     10  необработанное исключение: TypeError: Push called on incompatible receiver
+     10  необработанное исключение: Test#Error: Expected obj[property] to be writable, but was not.
+      9  таймаут
+      9  необработанное исключение: Test#Error: testResult[#] Expected SameValue(«false», «true») to be true
+      7  необработанное исключение: Test#Error: newArr.length Expected SameValue(«#», «#») to be true
+      7  необработанное исключение: TypeError: Reduce called on incompatible receiver
+      7  необработанное исключение: TypeError: ReduceRight called on incompatible receiver
+      7  необработанное исключение: TypeError: Shift called on incompatible receiver
+      7  необработанное исключение: Test#Error: Expected a RangeError but got a TypeError
+      7  необработанное исключение: TypeError: ToSpliced called on incompatible receiver
+      6  необработанное исключение: Test#Error: Expected true but got false
+      6  необработанное исключение: TypeError: Unshift called on incompatible receiver
+      6  необработанное исключение: Test#Error: length descriptor should not be writable
+      6  необработанное исключение: Test#Error: Expected obj[foo] to equal data, actually undefined
+      6  необработанное исключение: Test#Error: Expected obj[#] to equal data, actually undefined
+      6  необработанное исключение: Test#Error: result has # items Expected SameValue(«#», «#») to be true
+      6  необработанное исключение: Test#Error: Returns true if symbol own property found Expected SameValue(«false», «true») to be true
+      5  необработанное исключение: Test#Error: precondition: isConstructor(parseInt) must return false Expected SameValue(«true», «false») to be true
+      5  необработанное исключение: TypeError: Every called on incompatible receiver
+      5  необработанное исключение: Test#Error: newArr[#] Expected SameValue(«undefined», «#») to be true
+      5  необработанное исключение: TypeError: Filter called on incompatible receiver
+      5  необработанное исключение: Test#Error: null value Expected a TypeError to be thrown but no exception was thrown at all

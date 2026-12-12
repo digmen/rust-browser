@@ -22,6 +22,10 @@ impl VM {
         if matches!(n, ABufCtor | ABufLen | ABufSlice | ABufIsView | TACtor(_) | TAFrom(_) | TAOf(_) | TALen | TAByteLen | TAByteOff | TABuf | TASet | TASub | DVCtor | DVGet(_) | DVSet(_)
             | TEncCtor | TDecCtor | TEncode | TDecode | Btoa | Atob) { return self.typed_native(n, this, args, nt); }
         if let V::A(arc) = &this {
+            if self.guard_arrs != 0 && self.arr_special(arc) {
+                if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | IndexOf | LastIndexOf) { return self.arr_generic(n, &this, args); }
+                if !matches!(n, Push | Pop | Shift | Unshift | Splice | Reverse | Sort | Fill) { let vs = self.arr_values(arc); let t = arr(vs); if let Some(v) = self.arr_native(n, &t, args) { return v; } }
+            }
             if self.guard_arrs != 0 && matches!(n, Push | Pop | Shift | Unshift | Splice | Reverse | Sort | Fill) {
                 let st = self.arr_st(arc);
                 if st >= 3 || (st >= 1 && matches!(n, Push | Unshift) && !args.is_empty()) || (st >= 2 && matches!(n, Pop | Shift | Splice) && arc.borrow().len() > 0) {
@@ -33,6 +37,7 @@ impl VM {
         }
         else if n == Push && is_proxy(&this) { return self.px_push(&this, args); }
         if let Some(t) = ta_of(&this) { if let Some(v) = self.ta_arr_method(n, &this, t, args) { return v; } }
+        if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | IndexOf | LastIndexOf) && !matches!(this, V::A(_) | V::S(_)) && ta_of(&this).is_none() && !matches!(&this, V::O(o) if matches!(o.borrow().kind, Kind::Prim(_) | Kind::Map(_) | Kind::Set(_))) { return self.arr_generic(n, &this, args); }
         if let V::O(o) = &this {
             let plain = !matches!(o.borrow().kind, Kind::Prim(_) | Kind::Map(_) | Kind::Set(_));
             if plain && matches!(n, Slice | Join | IndexOf | LastIndexOf | Includes | ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | Find | FindIndex | At | Keys | Values | Entries) {

@@ -44,6 +44,8 @@ pub(super) struct VM {
     // состояние массивов: 1 — запрещено расширять, 2 — запечатан, 3 — заморожен
     pub(super) guard_arrs: usize,
     pub(super) arr_state: FxHashMap<usize, (Weak<RefCell<Vec<V>>>, u8)>,
+    pub(super) arr_guard_attr: bool,
+    pub(super) arr_attr: FxHashMap<usize, (Weak<RefCell<Vec<V>>>, Vec<(usize, u8)>)>,
     pub(super) ctors: Vec<Rc<Clo>>,
     pub(super) ctors_gc: usize,
     pub(super) n_setters: usize,
@@ -121,7 +123,7 @@ pub(super) fn new_vm() -> VM {
     let global = mk(Kind::Plain);
     let mut vm = VM { segs: Vec::new(), fns: Vec::new(), consts: Vec::new(), gcache: Vec::new(), scripts: Vec::new(), keys: Vec::new(), key_id: FxHashMap::default(), k_length: 0,
         st: Vec::with_capacity(1 << 21), out: String::new(), exc: None, pool: Vec::new(), re_lit: Vec::new(),
-        pr, kk: KK::default(), global, arr_props: FxHashMap::default(), arr_props_gc: 1024, ro_fail: None, guard_arrs: 0, arr_state: FxHashMap::default(), ctors: Vec::new(), ctors_gc: 4096, n_setters: 0, new_target: false, nt_next: V::U, rng: 0x2545F4914F6CDD1D, sym_n: 0, lp: Loop::default(), cur_data: None, host: Host::default(), last_exc: None, dbg_key: 0, dbg_fn: Vec::new(), dbg_on: std::env::var("JSVM_TRACE").is_ok(), nat_names: Default::default(), nat_len: Default::default(), nat_objs: Default::default(), ylds: Vec::new(), gen_bypass: false, gen_ret: None, costacks: Vec::new(), genstacks: Vec::new(), tpl: FxHashMap::default(), cur_nt: V::U, depth: 0, open_iters: Vec::new(), tok: 0, json_mark: 0, itp: Vec::new(), stk_lo: { let p = 0u8; (&p as *const u8 as usize).saturating_sub(STACK_MAIN - (32 << 20)) }, scache: None };
+        pr, kk: KK::default(), global, arr_props: FxHashMap::default(), arr_props_gc: 1024, ro_fail: None, guard_arrs: 0, arr_state: FxHashMap::default(), arr_attr: FxHashMap::default(), arr_guard_attr: false, ctors: Vec::new(), ctors_gc: 4096, n_setters: 0, new_target: false, nt_next: V::U, rng: 0x2545F4914F6CDD1D, sym_n: 0, lp: Loop::default(), cur_data: None, host: Host::default(), last_exc: None, dbg_key: 0, dbg_fn: Vec::new(), dbg_on: std::env::var("JSVM_TRACE").is_ok(), nat_names: Default::default(), nat_len: Default::default(), nat_objs: Default::default(), ylds: Vec::new(), gen_bypass: false, gen_ret: None, costacks: Vec::new(), genstacks: Vec::new(), tpl: FxHashMap::default(), cur_nt: V::U, depth: 0, open_iters: Vec::new(), tok: 0, json_mark: 0, itp: Vec::new(), stk_lo: { let p = 0u8; (&p as *const u8 as usize).saturating_sub(STACK_MAIN - (32 << 20)) }, scache: None };
     vm.k_length = vm.ks("length");
     vm.kk = KK { message: vm.ks("message"), name: vm.ks("name"), prototype: vm.ks("prototype"), constructor: vm.ks("constructor"), tostring: vm.ks("toString"), valueof: vm.ks("valueOf"),
         iter: vm.ks("\u{1}Symbol.iterator"), next: vm.ks("next"), value: vm.ks("value"), done: vm.ks("done"), get: vm.ks("get"), set: vm.ks("set"), enumerable: vm.ks("enumerable"),

@@ -1,0 +1,10 @@
+0 3 true
+0,1,2
+3
+true
+1
+9 {"value":9,"writable":false,"enumerable":true,"configurable":true}
+3
+9 {"value":9,"writable":false,"enumerable":true,"configurable":true}
+1,2 false
+false 7

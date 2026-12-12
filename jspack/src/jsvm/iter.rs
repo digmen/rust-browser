@@ -15,7 +15,7 @@ impl VM {
     // всё, что отдаёт перебор for-of / Array.from / spread
     pub(super) fn iterate(&mut self, v: &V) -> Option<Vec<V>> {
         match v {
-            V::A(a) => return Some(a.borrow().iter().map(unh).collect()),
+            V::A(a) => { if self.guard_arrs != 0 && self.arr_special(a) { let a = a.clone(); return Some(self.arr_values(&a)); } return Some(a.borrow().iter().map(unh).collect()) }
             V::S(s) => return Some(s.chars().map(|c| V::S(c.to_string().into())).collect()),
             V::O(o) => {
                 let mut ob = o.borrow_mut();
@@ -46,7 +46,7 @@ impl VM {
     }
     pub(super) fn arr_like(&mut self, v: &V) -> Option<Vec<V>> {
         match v {
-            V::A(a) => Some(a.borrow().clone()),
+            V::A(a) => { if self.guard_arrs != 0 && self.arr_special(a) { let a = a.clone(); return Some(self.arr_values(&a)); } Some(a.borrow().clone()) }
             V::O(_) if ta_of(v).is_some() => Some(ta_of(v).unwrap().vals_v()),
             V::O(_) => {
                 let l = self.get_prop(v, self.k_length); let n = self.num(&l); let n = if n.is_nan() { 0 } else { n as usize };

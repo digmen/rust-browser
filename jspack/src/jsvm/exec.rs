@@ -247,7 +247,7 @@ impl VM {
                     if let V::C(cl) = &tg { if unsafe { (**self.fns.as_ptr().add(cl.fid as usize)).lazy } { self.compile_lazy(cl.fid); } if self.fns[cl.fid as usize].kind != 0 { self.throw_err(1, "not a constructor"); check!(); } }
                     let proto = match &tg { V::C(cl) => self.fn_prototype(cl), V::O(_) if is_proxy(&tg) => V::U, V::O(_) => { let k = self.kk.prototype; self.get_prop(&tg, k) } _ => V::U };
                     check!();
-                    let proto = if matches!(proto, V::O(_) | V::C(_)) { proto } else { self.pr.object.clone() };
+                    let proto = if matches!(proto, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) { proto } else { self.pr.object.clone() };
                     let this = new_o(&proto, Kind::Plain);
                     self.new_target = true;
                     let r = self.invoke(fv, this.clone(), n); top = fp; check!();
@@ -394,7 +394,7 @@ impl VM {
                 Op::DelElem => {
                     let k = pop!(); let o = pop!(); sync!(); let mut ok = true;
                     match (&o, self.elem_key(&k)) {
-                        (V::A(x), Ok(i)) => { if self.arr_st(x) >= 2 { ok = x.borrow().get(i).map_or(true, |e| matches!(e, V::H)); } else if let Some(e) = x.borrow_mut().get_mut(i) { *e = V::H; } }
+                        (V::A(x), Ok(i)) => { if self.guard_arrs != 0 && self.arr_flags(x, i) & 4 != 0 { ok = false; } else if self.arr_st(x) >= 2 { ok = x.borrow().get(i).map_or(true, |e| matches!(e, V::H)); } else if let Some(e) = x.borrow_mut().get_mut(i) { *e = V::H; } }
                         (V::O(m), r) if matches!(m.borrow().kind, Kind::Proxy(_)) => { let kid = match r { Ok(i) => self.key(i.to_string().into()), Err(k) => k }; let m = m.clone(); sync!(); let r = self.px_delete(&m, kid); check!(); push!(V::B(r)); continue; }
                         (V::O(_), r) | (V::C(_), r) | (V::Re(_), r) => { let kid = match r { Ok(i) => self.key(i.to_string().into()), Err(k) => k }; ok = self.delete_key(&o, kid); }
                         _ => {}
