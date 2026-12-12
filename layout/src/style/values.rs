@@ -312,3 +312,14 @@ pub fn parse_color(v: &str, cur: [u8; 4]) -> Option<[u8; 4]> {
         _ => return None,
     })
 }
+
+/// Угол в градусах: `deg`, `grad`, `rad`, `turn` (и голый `0`).
+pub(super) fn angle_deg(t: &str) -> Option<f32> {
+    let t = t.trim().to_ascii_lowercase();
+    let num = |u: &str| t.strip_suffix(u).and_then(|x| x.trim().parse::<f32>().ok());
+    num("deg")
+        .or_else(|| num("grad").map(|g| g * 0.9))
+        .or_else(|| num("rad").map(f32::to_degrees))
+        .or_else(|| num("turn").map(|x| x * 360.0))
+        .or_else(|| (t == "0").then_some(0.0))
+}
