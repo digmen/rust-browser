@@ -2,11 +2,13 @@
 //!
 //! Здесь общие типы: объявление, простой селектор, составной селектор, правило и окно (для @media).
 
+mod bloom;
 mod matching;
 mod media;
 mod selector;
 mod sheet;
 
+pub use bloom::Bloom;
 pub use matching::Dom;
 pub use media::media_ok;
 pub use selector::parse_complex;
@@ -53,6 +55,8 @@ pub struct Rule {
     /// 0 — обычное правило; 1 — для `::before`; 2 — для `::after`
     pub pseudo: u8,
     pub decls: Rc<Vec<Decl>>,
+    /// ключи (тег, id, класс), которые обязаны быть у предков элемента; для отсева по фильтру Блума
+    pub anc: Box<[u64]>,
 }
 
 pub struct Env {

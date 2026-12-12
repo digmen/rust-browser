@@ -153,6 +153,18 @@ pub fn expand(name: &str, v: &str, out: &mut Vec<(String, String)>) {
                 put(format!("border-{}-color", s), c.clone());
             }
         }
+        "text-decoration" => {
+            let lines: Vec<&str> = v
+                .split_ascii_whitespace()
+                .filter(|t| matches!(*t, "none" | "underline" | "overline" | "line-through"))
+                .collect();
+            put("text-decoration-line".into(), if lines.is_empty() { "none".into() } else { lines.join(" ") });
+        }
+        "list-style" => {
+            if let Some(t) = v.split_ascii_whitespace().find(|t| super::compute::list_type(t).is_some()) {
+                put("list-style-type".into(), t.into());
+            }
+        }
         "flex" => {
             let p: Vec<&str> = v.split_ascii_whitespace().collect();
             let (g, s, b) = match p.as_slice() {

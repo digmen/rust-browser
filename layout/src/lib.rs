@@ -10,6 +10,13 @@ pub mod svg;
 pub const UA: &str = r#"
 html, body, div, p, section, article, header, footer, nav, main, aside, h1, h2, h3, h4, h5, h6, ul, ol, li, form, figure, figcaption, blockquote, pre, hr, dl, dt, dd, fieldset, legend, address, details, summary, center, menu, dialog, search { display: block }
 li { display: list-item }
+ul { list-style-type: disc }
+ul ul, ol ul { list-style-type: circle }
+ul ul ul, ul ol ul, ol ul ul, ol ol ul { list-style-type: square }
+ol { list-style-type: decimal }
+a:link { color: #0000ee; text-decoration: underline }
+u, ins { text-decoration: underline }
+s, strike, del { text-decoration: line-through }
 head, script, style, link, meta, title, template, noscript, base, datalist, param, source, track, area, map, [hidden], dialog:not([open]) { display: none }
 body { margin: 8px }
 p, blockquote, figure, dl, ul, ol, menu { margin-top: 1em; margin-bottom: 1em }
@@ -25,6 +32,7 @@ button, input, select, textarea { display: inline-block; margin: 0; font-size: 1
 button { padding: 1px 6px; border: 2px outset; box-sizing: border-box; text-align: center }
 input { padding: 1px 2px; border: 2px inset }
 input[type=button], input[type=submit], input[type=reset], select { box-sizing: border-box }
+select { border: 1px solid #767676; background-color: #fff; padding: 0 }
 input[type=checkbox], input[type=radio] { margin: 3px 3px 3px 4px; padding: 0; border: 0; box-sizing: border-box }
 input[type=radio] { margin: 3px 3px 0 5px }
 textarea { padding: 2px; border: 1px solid; font-family: monospace }

@@ -11,6 +11,7 @@ mod flex;
 mod grid;
 mod inline;
 mod sizing;
+pub(crate) use sizing::SELECT_ARROW;
 
 use crate::html::Node;
 use crate::style::{Disp, Pos, Style, Val};
@@ -264,7 +265,9 @@ impl<'a> L<'a> {
         let ch = sh.map(|h| (h - pbv).max(0.0));
         let content_h = if self.replaced(n) {
             let (iw, ih) = self.replaced_size(n, Some(cbw));
-            if iw > 0.0 && ih > 0.0 {
+            // поля ввода и списки не сохраняют пропорции: их высота от ширины не зависит
+            let control = matches!(self.dom[n].tag.as_str(), "input" | "select" | "textarea");
+            if iw > 0.0 && ih > 0.0 && !control {
                 cw * ih / iw
             } else {
                 ih

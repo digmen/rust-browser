@@ -1,4 +1,4 @@
-//! `box-shadow`: список внешних теней. Внутренние (`inset`) пока не рисуем.
+//! `box-shadow`: список теней, внешних и внутренних (`inset`).
 
 use super::values::{parse_color, parse_len, Ctx};
 use super::Val;
@@ -11,6 +11,8 @@ pub struct Shadow {
     pub blur: f32,
     pub spread: f32,
     pub color: [u8; 4],
+    /// внутренняя тень (`inset`): рисуется внутри рамки поверх фона
+    pub inset: bool,
 }
 
 /// Разбирает значение `box-shadow`. `cur` — текущий цвет текста (для тени без цвета и `currentcolor`).
@@ -33,7 +35,7 @@ pub fn parse(v: &str, c: &Ctx, cur: [u8; 4]) -> Vec<Shadow> {
                 color = Some(col);
             }
         }
-        if inset || nums.len() < 2 {
+        if nums.len() < 2 {
             continue;
         }
         let color = color.unwrap_or(cur);
@@ -46,6 +48,7 @@ pub fn parse(v: &str, c: &Ctx, cur: [u8; 4]) -> Vec<Shadow> {
             blur: nums.get(2).copied().unwrap_or(0.0).max(0.0),
             spread: nums.get(3).copied().unwrap_or(0.0),
             color,
+            inset,
         });
     }
     out

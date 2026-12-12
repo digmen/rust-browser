@@ -9,19 +9,31 @@ use crate::html::Node;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// первый цвет градиента: linear-gradient(to right, #fff 0%, ...) → #fff
-fn gradient_first(g: &str) -> Option<[u8; 4]> {
+/// Первый цвет внутри градиента: `radial-gradient(circle, #fff 0%, ...)` → `#fff`.
+fn first_color(g: &str, cur: [u8; 4]) -> Option<[u8; 4]> {
     let open = g.find('(')?;
     let inner = &g[open + 1..g.rfind(')')?];
-    for part in crate::css::split_top(inner, b',') {
-        let t = part.trim();
-        if let Some(tok) = crate::css::split_top(t, b' ').into_iter().next() {
-            if let Some(c) = parse_color(&tok.to_ascii_lowercase(), [0; 4]) {
-                return Some(c);
-            }
-        }
-    }
-    None
+    crate::css::split_top(inner, b',').into_iter().find_map(|part| {
+        let tok = crate::css::split_top(part.trim(), b' ').into_iter().next()?;
+        parse_color(tok, cur)
+    })
+}
+
+/// Вид маркера по ключевому слову `list-style-type`; незнакомое слово — `None`.
+pub(super) fn list_type(v: &str) -> Option<u8> {
+    use super::*;
+    Some(match v {
+        "none" => LIST_NONE,
+        "disc" => LIST_DISC,
+        "circle" => LIST_CIRCLE,
+        "square" => LIST_SQUARE,
+        "decimal" | "decimal-leading-zero" => LIST_DECIMAL,
+        "lower-alpha" | "lower-latin" => LIST_LOWER_ALPHA,
+        "upper-alpha" | "upper-latin" => LIST_UPPER_ALPHA,
+        "lower-roman" => LIST_LOWER_ROMAN,
+        "upper-roman" => LIST_UPPER_ROMAN,
+        _ => return None,
+    })
 }
 
 fn kw(map: &HashMap<String, String>, k: &str) -> Option<String> {
@@ -69,11 +81,27 @@ pub(super) fn compute(
     custom: Rc<HashMap<String, String>>,
     env: &Env,
     nd: &Node,
-    _dom: &[Node],
-    _e: usize,
 ) -> Style {
     let mut s = Style::initial();
     s.custom = custom;
+    let c = text_props(map, parent, &mut s, env, nd);
+    layout_props(map, parent, &mut s, &c);
+    paint_props(map, &mut s, &c);
+    // линии text-decoration не переходят в inline-block, обтекаемые и вынутые из потока блоки
+    let detached = matches!(s.display, Disp::InlineBlock | Disp::InlineFlex)
+        || s.float != 0
+        || matches!(s.position, Pos::Absolute | Pos::Fixed);
+    if detached && !map.contains_key("text-decoration-line") {
+        s.deco = 0;
+    }
+    s
+}
+
+thread_local! { static ROOT_FS: std::cell::RefCell<f32> = std::cell::RefCell::new(16.0); }
+
+
+/// Свойства текста: шрифт, цвет, перенос, выравнивание, линии и маркеры. Возвращает контекст единиц для остальных групп.
+fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env: &Env, nd: &Node) -> Ctx {
     // наследуемые
     s.font_size = parent.font_size;
     s.line_height = parent.line_height;
@@ -83,8 +111,8 @@ pub(super) fn compute(
     s.pre = parent.pre;
     s.visible = parent.visible;
     s.text_align = parent.text_align;
-    let rem = 10.0f32.max(0.0);
-    let _ = rem;
+    s.deco = parent.deco;
+    s.list = parent.list;
     let pc = Ctx { fs: parent.font_size, rem: ROOT_FS.with(|r| *r.borrow()), vw: env.vw, vh: env.vh };
     if let Some(v) = kw(map, "font-size") {
         let f = match v.as_str() {
@@ -153,6 +181,13 @@ pub(super) fn compute(
             _ => {}
         }
     }
+    let wb = kw(map, "word-break");
+    s.break_all = wb.as_deref() == Some("break-all");
+    s.break_word = wb.as_deref() == Some("break-word")
+        || matches!(
+            kw(map, "overflow-wrap").or_else(|| kw(map, "word-wrap")).as_deref(),
+            Some("break-word" | "anywhere")
+        );
     if let Some(v) = kw(map, "visibility") {
         s.visible = v == "visible";
     }
@@ -163,6 +198,24 @@ pub(super) fn compute(
             _ => 0,
         };
     }
+    if let Some(v) = kw(map, "text-decoration-line") {
+        s.deco = v.split_ascii_whitespace().fold(0, |m, t| {
+            m | match t {
+                "underline" => 1,
+                "overline" => 2,
+                "line-through" => 4,
+                _ => 0,
+            }
+        });
+    }
+    if let Some(t) = kw(map, "list-style-type").as_deref().and_then(list_type) {
+        s.list = t;
+    }
+    c
+}
+
+/// Свойства коробки: display, position, размеры, поля, рамки, flex, переполнение.
+fn layout_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c: &Ctx) {
     // ненаследуемые
     if let Some(v) = kw(map, "display") {
         let first = v.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
@@ -212,7 +265,6 @@ pub(super) fn compute(
     s.min_h = len("min-height", Val::Auto);
     s.max_w = len("max-width", Val::None);
     s.max_h = len("max-height", Val::None);
-    let mut bc_set = false;
     for i in 0..4 {
         s.margin[i] = len(&format!("margin-{}", SIDES[i]), Val::Px(0.0));
         s.padding[i] = len(&format!("padding-{}", SIDES[i]), Val::Px(0.0));
@@ -226,14 +278,11 @@ pub(super) fn compute(
                 .and_then(|l| l.resolve(None))
                 .unwrap_or(3.0)
                 .max(0.0);
-            if !bc_set {
-                bc_set = true;
-                s.border_color = map
-                    .get(&format!("border-{}-color", SIDES[i]))
-                    .and_then(|v| parse_color(v, s.color))
-                    .unwrap_or(s.color);
-            }
         }
+        s.border_colors[i] = map
+            .get(&format!("border-{}-color", SIDES[i]))
+            .and_then(|v| parse_color(v, s.color))
+            .unwrap_or(s.color);
     }
     if let Some(v) = kw(map, "flex-direction") {
         s.column = v.starts_with("column");
@@ -282,8 +331,12 @@ pub(super) fn compute(
         Some("normal") | None => Val::Px(0.0),
         Some(v) => parse_len(v, &c).unwrap_or(Val::Px(0.0)),
     };
-    grid_props(map, &mut s, &c);
+    grid_props(map, s, c);
     s.order = map.get("order").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+}
+
+/// Свойства рисования: фон, градиент, скругление, преобразования, пропорции, тени, слои, обтекание.
+fn paint_props(map: &HashMap<String, String>, s: &mut Style, c: &Ctx) {
     s.overflow_hidden = ["overflow-x", "overflow-y"].iter().any(|k| {
         matches!(kw(map, k).as_deref(), Some("hidden") | Some("auto") | Some("scroll") | Some("clip") | Some("overlay"))
     });
@@ -293,11 +346,12 @@ pub(super) fn compute(
             s.bg = col;
         }
     }
-    // градиент рисовать пока не умеем: берём первый цвет, чтобы кнопка и плашка не пропадали
-    if s.bg[3] == 0 {
-        if let Some(g) = map.get("background-image").filter(|g| g.contains("gradient(")) {
-            if let Some(c) = gradient_first(g) {
-                s.bg = c;
+    if let Some(v) = map.get("background-image").filter(|g| g.contains("gradient(")) {
+        s.bg_grad = super::gradient::parse(v, &c, s.color);
+        // градиенты, которых мы не разбираем (радиальные, повторяющиеся): берём первый цвет, чтобы плашка не пропала
+        if s.bg_grad.is_none() && s.bg[3] == 0 {
+            if let Some(col) = first_color(v, s.color) {
+                s.bg = col;
             }
         }
     }
@@ -394,7 +448,4 @@ pub(super) fn compute(
             _ => 0,
         };
     }
-    s
 }
-
-thread_local! { static ROOT_FS: std::cell::RefCell<f32> = std::cell::RefCell::new(16.0); }

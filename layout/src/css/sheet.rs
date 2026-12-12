@@ -140,7 +140,8 @@ impl Sheet {
             Some((_, v)) => self.by_tag.entry(v).or_default().push(idx),
             None => self.any.push(idx),
         }
-        self.rules.push(Rule { sel, spec, order: self.order, origin, pseudo, decls });
+        let anc = bloom::ancestor_keys(&sel);
+        self.rules.push(Rule { sel, spec, order: self.order, origin, pseudo, decls, anc });
         self.order += 1;
     }
 

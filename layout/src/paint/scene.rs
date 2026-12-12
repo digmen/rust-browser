@@ -19,7 +19,10 @@ fn xform_text(m: &Option<Mat>, r: Rect, fs: f32) -> (Rect, f32) {
 pub struct Item {
     pub r: Rect,
     pub bg: [u8; 4],
+    /// цвет рамки: у первой видимой стороны (для отладки); цвета по сторонам — в `bcs`
     pub bc: [u8; 4],
+    /// цвета рамки по сторонам: верх, право, низ, лево
+    pub bcs: [[u8; 4]; 4],
     pub b: [f32; 4],
     pub rad: [f32; 4],
     pub a: f32,
@@ -29,9 +32,28 @@ pub struct Item {
     pub src: Option<String>,
     pub svg: Option<std::sync::Arc<Img>>,
     pub shadows: Vec<crate::style::Shadow>,
+    /// линейный градиент поверх фона
+    pub grad: Option<crate::style::Gradient>,
+    /// значок элемента формы (галочка, точка, стрелка списка)
+    pub mark: Option<Mark>,
     /// Преобразование (scale/rotate) в координатах страницы; `None` — коробка стоит как есть.
     pub m: Option<Mat>,
 }
+/// Значок элемента формы, который рисуется поверх его коробки.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mark {
+    Checkbox(bool),
+    Radio(bool),
+    Arrow,
+}
+
+impl Item {
+    /// Цвет первой стороны рамки, которую видно (есть толщина и цвет не прозрачный).
+    pub fn visible_border_color(&self) -> Option<[u8; 4]> {
+        (0..4).find(|&i| self.b[i] > 0.0 && self.bcs[i][3] > 0).map(|i| self.bcs[i])
+    }
+}
+
 #[derive(Clone)]
 pub struct Txt {
     pub r: Rect,
@@ -52,8 +74,18 @@ pub struct Scene {
 }
 
 /// `<input type=submit|button|reset>`: рисуется как кнопка, надпись по центру.
-fn is_button_input(d: &crate::html::Node) -> bool {
+pub(super) fn is_button_input(d: &crate::html::Node) -> bool {
     d.tag == "input" && matches!(d.attr("type"), Some("submit" | "button" | "reset"))
+}
+
+/// Значок для флажка, радиокнопки и списка.
+fn control_mark(d: &crate::html::Node) -> Option<Mark> {
+    match (d.tag.as_str(), d.attr("type")) {
+        ("input", Some("checkbox")) => Some(Mark::Checkbox(d.attr("checked").is_some())),
+        ("input", Some("radio")) => Some(Mark::Radio(d.attr("checked").is_some())),
+        ("select", _) => Some(Mark::Arrow),
+        _ => None,
+    }
 }
 
 pub fn rgb(c: [u8; 4]) -> u32 {
@@ -101,11 +133,14 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
     }
     let env = css::Env { vw, vh, dpr };
     let dom_full = style::with_pseudo(&p.dom, sheet);
+    let t_ps = t0.elapsed();
     let dom: &[crate::html::Node] = &dom_full;
     let st: Vec<Style> = style::compute_all(dom, sheet, &env);
+    let t_st = t0.elapsed();
     let mut l = L::new(dom, &st, fonts, vw, vh);
     l.base = p.url.clone();
     l.run();
+    let t_l = t0.elapsed();
     let n = dom.len();
     let big = Rect { x: -1e6, y: -1e6, w: 2e6, h: 2e6 };
     // для каждого узла: прозрачность, обрезка, «закреплён», слой
@@ -166,7 +201,15 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
         } else {
             None
         };
-        if s.bg[3] == 0 && s.border.iter().all(|&b| b == 0.0) && !ph && svg.is_none() && s.shadows.is_empty() {
+        let mark = control_mark(&dom[i]);
+        if s.bg[3] == 0
+            && s.bg_grad.is_none()
+            && s.border.iter().all(|&b| b == 0.0)
+            && !ph
+            && svg.is_none()
+            && s.shadows.is_empty()
+            && mark.is_none()
+        {
             continue;
         }
         let src = if dom[i].tag == "img" && ph {
@@ -181,7 +224,8 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
             Item {
                 r,
                 bg: s.bg,
-                bc: s.border_color,
+                bc: (0..4).find(|&k| s.border[k] > 0.0).map_or([0; 4], |k| s.border_colors[k]),
+                bcs: s.border_colors,
                 b: s.border,
                 rad: s.radius.map(|v| if v < 0.0 { -v * r.w.min(r.h) } else { v }),
                 a: alpha[i],
@@ -191,6 +235,8 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
                 src,
                 svg,
                 shadows: s.shadows.clone(),
+                grad: s.bg_grad.clone(),
+                mark,
                 m: xf[i],
             },
         ));
@@ -218,54 +264,19 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
             },
         ));
     }
-    // строка ввода: набранный текст или серая подсказка (placeholder)
-    for i in 0..n {
-        let d = &dom[i];
-        if !(d.tag == "input" || d.tag == "textarea") || !st[i].visible {
-            continue;
+    let env = super::decor::Env { layer: &layer, alpha: &alpha, clip: &clip, fixed: &fixed };
+    super::formtext::inputs(dom, &st, &l, fonts, &env, &mut texts);
+    super::formtext::selects(dom, &st, &l, &env, &mut texts);
+    // линии text-decoration и маркеры списков
+    {
+        let mut d = super::decor::Decor::default();
+        super::decor::lines(dom, &st, &l, &env, &mut d);
+        super::decor::markers(dom, &st, &l, fonts, &env, l.texts.len() + 2 * n, &mut d);
+        for (ly, node, it) in d.items {
+            order.push((ly, pos[node]));
+            items.push((ly, node, it));
         }
-        if matches!(
-            d.attr("type").unwrap_or("text"),
-            "checkbox" | "radio" | "range" | "hidden" | "image" | "file" | "color"
-        ) && !is_button_input(d)
-        {
-            continue;
-        }
-        let Some(r) = l.rects[i] else { continue };
-        let s = &st[i];
-        let (t, c) = match d.attr("value").filter(|v| !v.is_empty()) {
-            Some(v) => (v.to_string(), s.color),
-            None if is_button_input(d) => (
-                if d.attr("type") == Some("reset") { "Reset" } else if d.attr("type") == Some("submit") { "Submit" } else { "" }
-                    .to_string(),
-                s.color,
-            ),
-            None => (d.attr("placeholder").unwrap_or("").to_string(), [117, 117, 117, 255]),
-        };
-        let t = if d.attr("data-focus").is_some() { t + "|" } else { t };
-        if t.is_empty() || r.w < 8.0 {
-            continue;
-        }
-        let lh = s.lh();
-        let mut pl = if s.border[3] > 0.0 { s.border[3] } else { 0.0 } + 4.0;
-        if is_button_input(d) {
-            // надпись кнопки стоит по центру
-            pl = ((r.w - fonts.width(&t, s.font_size, false)) / 2.0).max(0.0);
-        }
-        texts.push((
-            layer[i],
-            l.texts.len() + i,
-            Txt {
-                r: Rect { x: r.x + pl, y: r.y + ((r.h - lh) / 2.0).max(0.0), w: (r.w - pl * 2.0).max(0.0), h: lh },
-                t,
-                fs: s.font_size,
-                bold: false,
-                c,
-                a: alpha[i],
-                clip: inter(clip[i], r),
-                fixed: fixed[i],
-            },
-        ));
+        texts.extend(d.texts);
     }
     let mut idx: Vec<usize> = (0..items.len()).collect();
     idx.sort_by_key(|&k| (order[k], k));
@@ -288,6 +299,9 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
         t0.elapsed().as_secs_f64() * 1000.0
     );
     hits.sort_by_key(|x| (x.0, x.1));
+    if std::env::var("SCENE_DBG").is_ok() {
+        eprintln!("  фазы: псевдо {:.1} каскад {:.1} раскладка {:.1} сцена {:.1} мс", t_ps.as_secs_f64()*1e3, (t_st-t_ps).as_secs_f64()*1e3, (t_l-t_st).as_secs_f64()*1e3, (t0.elapsed()-t_l).as_secs_f64()*1e3);
+    }
     Scene { items, texts, h, canvas: root_bg, hits }
 }
 

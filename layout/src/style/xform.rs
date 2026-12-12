@@ -71,21 +71,7 @@ impl XForm {
 }
 
 fn angle(t: &str) -> Option<f32> {
-    let t = t.trim();
-    let num = |s: &str| s.trim().parse::<f32>().ok();
-    if let Some(v) = t.strip_suffix("deg") {
-        num(v).map(f32::to_radians)
-    } else if let Some(v) = t.strip_suffix("grad") {
-        num(v).map(|g| g * std::f32::consts::PI / 200.0)
-    } else if let Some(v) = t.strip_suffix("rad") {
-        num(v)
-    } else if let Some(v) = t.strip_suffix("turn") {
-        num(v).map(|x| x * std::f32::consts::TAU)
-    } else if t == "0" {
-        Some(0.0)
-    } else {
-        None
-    }
+    super::values::angle_deg(t).map(f32::to_radians)
 }
 
 /// Разбирает `transform` и `transform-origin`. Возвращает `Some`, только если есть что-то кроме сдвига
