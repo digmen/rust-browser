@@ -264,6 +264,15 @@ pub fn parse_complex(s: &str) -> Option<(Complex, u32, u8)> {
                         comp.push(S::Link);
                         b += 1;
                     }
+                    // состояния мыши и фокуса ставит оболочка окна атрибутами data-hover / data-focus (на элементе и его предках)
+                    "hover" => {
+                        comp.push(S::Attr("data-hover".into(), 0, String::new(), false));
+                        b += 1;
+                    }
+                    "focus" | "focus-visible" => {
+                        comp.push(S::Attr("data-focus".into(), 0, String::new(), false));
+                        b += 1;
+                    }
                     "checked" => {
                         comp.push(S::Checked);
                         b += 1;

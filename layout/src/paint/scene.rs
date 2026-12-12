@@ -15,6 +15,7 @@ fn xform_text(m: &Option<Mat>, r: Rect, fs: f32) -> (Rect, f32) {
     (Rect { x, y, w: r.w * k, h: r.h * k }, fs * k)
 }
 
+#[derive(Clone)]
 pub struct Item {
     pub r: Rect,
     pub bg: [u8; 4],
@@ -31,6 +32,7 @@ pub struct Item {
     /// Преобразование (scale/rotate) в координатах страницы; `None` — коробка стоит как есть.
     pub m: Option<Mat>,
 }
+#[derive(Clone)]
 pub struct Txt {
     pub r: Rect,
     pub t: String,
