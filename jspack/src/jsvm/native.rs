@@ -251,7 +251,7 @@ impl VM {
                 if i < b.len() && (b[i] | 0x20) == b'e' { let mut j = i + 1; if matches!(b.get(j), Some(b'+' | b'-')) { j += 1; } let d = j; while j < b.len() && b[j].is_ascii_digit() { j += 1; } if j > d { i = j; } }
                 V::F(t[..i].parse().unwrap_or(f64::NAN))
             }
-            ArrayCtor => { if args.len() == 1 { if let V::F(f) = args[0] { if f < 0.0 || f != f.trunc() || f > 4.0e9 { return self.throw_err(2, "Invalid array length"); } return arr(vec![V::H; f as usize]); } } arr(args.to_vec()) }
+            ArrayCtor => { if args.len() == 1 { if let V::F(f) = args[0] { if f < 0.0 || f != f.trunc() || f > 4.0e9 || f as usize > super::object::MAX_DENSE { return self.throw_err(2, "Invalid array length"); } return arr(vec![V::H; f as usize]); } } arr(args.to_vec()) }
             IsArray => V::B(matches!(a(0), V::A(_))),
             ArrFrom => {
                 let src = a(0); if matches!(src, V::U | V::N) { return self.throw_err(1, "undefined is not iterable"); }
