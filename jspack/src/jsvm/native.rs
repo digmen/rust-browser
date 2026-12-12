@@ -145,7 +145,7 @@ impl VM {
                 o
             }
             ODefProp => {
-                let o = a(0); if !matches!(o, V::O(_) | V::C(_) | V::A(_)) { return self.throw_err(1, "Object.defineProperty called on non-object"); }
+                let o = a(0); if !matches!(o, V::O(_) | V::C(_) | V::A(_) | V::Nat(_) | V::Re(_)) { return self.throw_err(1, "Object.defineProperty called on non-object"); }
                 let k = self.prop_key(&a(1)); self.define_by_desc(&o, k, &a(2)); o
             }
             ODefProps => {
@@ -171,17 +171,17 @@ impl VM {
             }
             OFreeze(l) => {
                 let x = a(0);
-                let cell = match &x { V::O(o) => Some(o.clone()), V::C(c) => Some(self.fobj(c)), V::Re(r) => Some(self.reobj(r)), _ => None };
+                let cell = match &x { V::O(o) => Some(o.clone()), V::C(c) => Some(self.fobj(c)), V::Re(r) => Some(self.reobj(r)), V::Nat(n) => Some(self.nat_obj(*n)), _ => None };
                 if let Some(o) = cell { let mut ob = o.borrow_mut(); if !ob.hidden.contains(&NOEXT) { ob.hidden.push(NOEXT) } let f = if l == 3 { FROZEN } else if l == 2 { SEALED } else { 0 }; if f != 0 && !ob.hidden.contains(&f) { ob.hidden.push(f) } }
                 if let V::A(arr) = &x { self.arr_set_st(arr, l, true); }
                 x
             }
             OIsFrozen(l) => {
                 let x = a(0);
-                let cell = match &x { V::O(o) => Some(o.clone()), V::C(c) => c.obj.get().cloned(), V::Re(r) => r.obj.get().cloned(), _ => None };
+                let cell = match &x { V::O(o) => Some(o.clone()), V::C(c) => c.obj.get().cloned(), V::Re(r) => r.obj.get().cloned(), V::Nat(n) => self.nat_objs.get(n).cloned(), _ => None };
                 let r = match &x {
                     V::A(arr) => { let st = self.arr_st(arr); match l { 3 => st >= 3 || (st >= 1 && arr.borrow().is_empty() && self.arr_extra(arr).is_none()), 2 => st >= 2 || (st >= 1 && arr.borrow().is_empty()), _ => st == 0 } }
-                    V::O(_) | V::C(_) | V::Re(_) => match cell {
+                    V::O(_) | V::C(_) | V::Re(_) | V::Nat(_) => match cell {
                         Some(o) => { let ob = o.borrow(); let ne = ob.no_ext();
                             match l { 1 => !ne, 2 => ne && ob.props.iter().all(|(k, _)| ob.is_nc(*k)), _ => ne && ob.props.iter().all(|(k, v)| ob.is_nc(*k) && (matches!(v, V::Acc(_)) || ob.is_ro(*k))) } }
                         None => l == 1,
@@ -232,7 +232,7 @@ impl VM {
                 V::B(self.del_prop(&o, kid) && self.exc.is_none())
             }
             ROwnKeys => { let o = a(0); if let V::O(m) = &o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); let ks = self.px_own_keys_all(&m); return arr(ks.into_iter().map(|k| self.key_v(k)).collect()); } } let ks = self.own_keys(&o, false); let mut v: Vec<V> = ks.into_iter().map(|k| V::S(self.keys[k as usize].clone())).collect(); if let V::O(m) = &o { let syms: Vec<u32> = m.borrow().props.iter().map(|x| x.0).filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).collect(); for k in syms { v.push(V::Sym(k)); } } arr(v) }
-            RDefProp => { let o = a(0); if !matches!(o, V::O(_) | V::C(_) | V::A(_)) { return self.throw_err(1, "Reflect.defineProperty called on non-object"); } let k = self.prop_key(&a(1)); if let V::O(m) = &o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return V::B(self.px_define(&m, k, &a(2))); } if m.borrow().hidden.iter().any(|&h| h == FROZEN || h == NOEXT) && (m.borrow().hidden.contains(&FROZEN) || m.borrow().props.pos(k).is_none()) { return V::B(false); } } self.define_by_desc(&o, k, &a(2)); V::B(self.exc.take().is_none()) }
+            RDefProp => { let o = a(0); if !matches!(o, V::O(_) | V::C(_) | V::A(_) | V::Nat(_) | V::Re(_)) { return self.throw_err(1, "Reflect.defineProperty called on non-object"); } let k = self.prop_key(&a(1)); if let V::O(m) = &o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return V::B(self.px_define(&m, k, &a(2))); } if m.borrow().hidden.iter().any(|&h| h == FROZEN || h == NOEXT) && (m.borrow().hidden.contains(&FROZEN) || m.borrow().props.pos(k).is_none()) { return V::B(false); } } self.define_by_desc(&o, k, &a(2)); V::B(self.exc.take().is_none()) }
             StructClone => { let mut seen = FxHashMap::default(); match self.sclone(&a(0), &mut seen) { Some(v) => v, None => V::U } }
             TplStr => match a(0) { V::Sym(_) => self.throw_err(1, "Cannot convert a Symbol value to a string"), v => V::S(self.to_str(&v)) },
             ObjHasOwn => { let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } let k = self.prop_key(&a(1)); V::B(self.own_has(&o, k)) }

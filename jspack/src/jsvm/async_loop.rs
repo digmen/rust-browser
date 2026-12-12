@@ -74,10 +74,13 @@ impl VM {
     pub(super) fn new_promise(&self) -> V { new_o(&self.pr.promise, Kind::Promise(Rc::new(RefCell::new(Prom { state: 0, val: V::U, reacts: Vec::new(), handled: false })))) }
     pub(super) fn natd(&self, n: Nat, d: Vec<V>) -> V { new_o(&self.pr.function, Kind::NatD(n, Rc::new(d))) }
     pub(super) fn resolvers(&self, p: &V) -> (V, V) {
+        if let V::A(c) = p { let c = c.borrow(); return (c[0].clone(), c[1].clone()); }
         let flag = arr(vec![V::B(false)]);
         (self.natd(Nat::PFn(0), vec![p.clone(), flag.clone()]), self.natd(Nat::PFn(1), vec![p.clone(), flag]))
     }
     pub(super) fn settle(&mut self, p: &V, ok: bool, v: V) {
+        // «возможность» стороннего конструктора: пара [resolve, reject], пойманная исполнителем
+        if let V::A(c) = p { let f = c.borrow()[if ok { 0 } else { 1 }].clone(); let _ = self.call_fn(&f, V::U, vec![v]); return; }
         let Some(pr) = prom_of(p) else { return };
         let reacts = {
             let mut b = pr.borrow_mut(); if b.state != 0 { return; }
@@ -87,6 +90,7 @@ impl VM {
         for (f, r, d) in reacts { self.lp.micro.push_back(Job::React { h: if ok { f } else { r }, arg: v.clone(), ok, derived: d }); }
     }
     pub(super) fn resolve_p(&mut self, p: &V, x: V) {
+        if let V::A(c) = p { let f = c.borrow()[0].clone(); let _ = self.call_fn(&f, V::U, vec![x]); return; }
         if let (V::O(a), V::O(b)) = (p, &x) { if Rc::ptr_eq(a, b) { let e = self.make_err(1, "Chaining cycle detected for promise"); return self.settle(p, false, e); } }
         if matches!(x, V::O(_) | V::C(_) | V::A(_)) {
             let kt = self.ks("then");
@@ -205,16 +209,65 @@ impl VM {
         o
     }
 
-    // обещание для конструктора-подкласса Promise: new C(исполнитель); встроенный Promise и не-классы дают обычное
-    pub(super) fn promise_by_ctor(&mut self, c: &V) -> V {
+    // NewPromiseCapability: (результат для пользователя, внутреннее обещание для расчёта). Встроенный Promise и не-классы дают обычное;
+    // конструктор подкласса вызывается с исполнителем, а если он вернул не обещание, расчёт пересылается пойманным resolve/reject
+    pub(super) fn promise_cap(&mut self, c: &V) -> Option<(V, V)> {
         if let V::C(_) = c {
-            let ex = self.natd(Nat::PFn(10), vec![]);
+            let bx = arr(vec![V::U, V::U]);
+            let ex = self.natd(Nat::PFn(10), vec![bx.clone()]);
             let r = self.construct_with(c.clone(), vec![ex], c.clone());
-            if self.exc.is_some() { return V::U; }
-            if prom_of(&r).is_some() { return r; }
-            return self.throw_err(1, "Promise subclass constructor did not return a promise");
+            if self.exc.is_some() { return None; }
+            if prom_of(&r).is_some() { return Some((r.clone(), r)); }
+            let (res, rej) = match &bx { V::A(b) => { let b = b.borrow(); (b[0].clone(), b[1].clone()) } _ => (V::U, V::U) };
+            if !callable(&res) || !callable(&rej) { self.throw_err(1, "Promise resolve or reject function is not callable"); return None; }
+            return Some((r, arr(vec![res, rej])));
         }
-        self.new_promise()
+        let ok = match c { V::O(o) => matches!(o.borrow().kind, Kind::Fn(Nat::PromiseCtor)), _ => false };
+        if !ok { let m = format!("{} is not a constructor", to_s(c)); self.throw_err(1, &m); return None; }
+        let p = self.new_promise(); Some((p.clone(), p))
+    }
+    fn comb_finish(&mut self, any: bool, res: &Rc<RefCell<Vec<V>>>, d: &V) {
+        let all = V::A(res.clone());
+        if any { let e = self.make_err(7, "All promises were rejected"); let ke = self.ks("errors"); self.define_own(&e, ke, all, true); self.settle(d, false, e) }
+        else { self.settle(d, true, all) }
+    }
+    fn rec_next(&mut self, r: &V) -> Result<Option<V>, V> {
+        match r {
+            V::It(c) => { let mut c = c.borrow_mut(); let i = c.1; if i < c.0.len() { c.1 += 1; Ok(Some(c.0[i].clone())) } else { Ok(None) } }
+            V::A(rec) => self.iter_step(rec),
+            g => match self.gen_resume(g, GIn::Next(V::U)) { Ok(GStep::Yielded(v)) => Ok(Some(v)), Ok(GStep::Done(_)) => Ok(None), Err(e) => Err(e) },
+        }
+    }
+    // Promise.all/allSettled/race/any: kind 0..3; обход ленивый, при ошибке в теле итератор закрывается, итог — отказ обещания
+    fn comb_run(&mut self, kind: u8, c: &V, iterable: &V, d: &V) -> Result<(), V> {
+        let kres = self.ks("resolve");
+        let pr = self.get_prop(c, kres); if let Some(e) = self.exc.take() { return Err(e); }
+        if !callable(&pr) { return Err(self.make_err(1, "Promise resolve or reject function is not callable")); }
+        let it = match self.iter_open(iterable) {
+            None => return Err(self.exc.take().unwrap_or(V::U)),
+            Some(None) => { self.throw_err(1, &format!("{} is not iterable", to_s(iterable))); return Err(self.exc.take().unwrap_or(V::U)); }
+            Some(Some(r)) => r,
+        };
+        let results = Rc::new(RefCell::new(Vec::new())); let rem = arr(vec![V::F(1.0)]);
+        let (res, rej) = self.resolvers(d);
+        let kt = self.ks("then");
+        let mut idx = 0usize;
+        loop {
+            let x = match self.rec_next(&it) { Ok(Some(x)) => x, Ok(None) => break, Err(e) => return Err(e) };
+            if kind != 2 { results.borrow_mut().push(V::U); if let V::A(r) = &rem { let n = to_n(&r.borrow()[0]) + 1.0; r.borrow_mut()[0] = V::F(n); } }
+            let np = match self.call_fn(&pr, c.clone(), vec![x]) { Some(v) => v, None => { let e = self.exc.take().unwrap_or(V::U); let _ = self.iter_close_one(&it); return Err(e); } };
+            let (iv, flag) = (V::F(idx as f64), arr(vec![V::B(false)])); idx += 1;
+            let rv = V::A(results.clone());
+            let mk = |vm: &VM, k: u8| vm.natd(Nat::PFn(k), vec![rv.clone(), rem.clone(), d.clone(), iv.clone(), flag.clone()]);
+            let (f, r) = match kind { 0 => (mk(self, 2), rej.clone()), 1 => (mk(self, 3), mk(self, 4)), 2 => (res.clone(), rej.clone()), _ => (res.clone(), mk(self, 5)) };
+            let th = self.get_prop(&np, kt);
+            if let Some(e) = self.exc.take() { let _ = self.iter_close_one(&it); return Err(e); }
+            if self.call_fn(&th, np, vec![f, r]).is_none() { let e = self.exc.take().unwrap_or(V::U); let _ = self.iter_close_one(&it); return Err(e); }
+        }
+        if kind != 2 {
+            if let V::A(r) = &rem { let left = to_n(&r.borrow()[0]) - 1.0; r.borrow_mut()[0] = V::F(left); if left == 0.0 { self.comb_finish(kind == 3, &results, d); } }
+        }
+        Ok(())
     }
     pub(super) fn async_native(&mut self, n: Nat, this: V, args: &[V], nt: bool) -> V {
         use Nat::*;
@@ -231,45 +284,36 @@ impl VM {
             PThen | PCatch | PFinally => {
                 if prom_of(&this).is_none() { return self.throw_err(1, "Promise.prototype.then called on incompatible receiver"); }
                 let kc = self.kk.constructor; let cc = self.get_prop(&this, kc); if self.exc.is_some() { return V::U; }
-                let d = self.promise_by_ctor(&cc); if self.exc.is_some() { return V::U; }
+                let cap = if matches!(cc, V::C(_)) { self.promise_cap(&cc) } else { let p = self.new_promise(); Some((p.clone(), p)) };
+                let Some((out, d)) = cap else { return V::U };
                 match n {
                     PThen => self.then_p(&this, a(0), a(1), d.clone()),
                     PCatch => self.then_p(&this, V::U, a(0), d.clone()),
                     _ => { let f = a(0); if callable(&f) { let (x, y) = (self.natd(PFn(6), vec![f.clone()]), self.natd(PFn(7), vec![f])); self.then_p(&this, x, y, d.clone()) } else { self.then_p(&this, f.clone(), f, d.clone()) } }
                 }
-                d
+                out
             }
             PResolveS => {
                 if !matches!(this, V::O(_) | V::C(_) | V::Nat(_) | V::U) { return self.throw_err(1, "PromiseResolve called on non-object"); }
                 if let V::C(_) = this {
                     let x = a(0);
                     if prom_of(&x).is_some() { let kc = self.kk.constructor; let xc = self.get_prop(&x, kc); if self.exc.is_some() { return V::U; } if super::object::same_ref(&xc, &this) { return x; } }
-                    let p = self.promise_by_ctor(&this); if self.exc.is_some() { return V::U; }
-                    self.resolve_p(&p, x); return p;
+                    let Some((out, p)) = self.promise_cap(&this) else { return V::U };
+                    self.resolve_p(&p, x); return out;
                 }
                 self.to_promise(a(0))
             }
-            PRejectS => { let p = self.promise_by_ctor(&this); if self.exc.is_some() { return V::U; } self.settle(&p, false, a(0)); p }
+            PRejectS => { let Some((out, p)) = self.promise_cap(&this) else { return V::U }; self.settle(&p, false, a(0)); out }
             PWithResolvers => {
-                let p = self.promise_by_ctor(&this); if self.exc.is_some() { return V::U; } let (res, rej) = self.resolvers(&p);
+                let Some((out, p)) = self.promise_cap(&this) else { return V::U }; let (res, rej) = self.resolvers(&p);
                 let o = new_o(&self.pr.object, Kind::Plain);
-                for (k, v) in [("promise", p), ("resolve", res), ("reject", rej)] { let k = self.ks(k); self.define_own(&o, k, v, false); }
+                for (k, v) in [("promise", out), ("resolve", res), ("reject", rej)] { let k = self.ks(k); self.define_own(&o, k, v, false); }
                 o
             }
             PAll(kind) => {
-                let Some(items) = self.iterate(&a(0)) else { return V::U };
-                let d = self.promise_by_ctor(&this); if self.exc.is_some() { return V::U; }
-                let len = items.len();
-                if len == 0 { if kind == 3 { let e = self.make_err(7, "All promises were rejected"); self.settle(&d, false, e); } else if kind != 2 { self.settle(&d, true, arr(vec![])); } return d; }
-                let results = arr(vec![V::U; len]); let rem = arr(vec![V::F(len as f64)]);
-                let (res, rej) = self.resolvers(&d);
-                for (i, x) in items.into_iter().enumerate() {
-                    let p = self.to_promise(x); let iv = V::F(i as f64);
-                    let mk = |vm: &VM, k: u8| vm.natd(PFn(k), vec![results.clone(), rem.clone(), d.clone(), iv.clone()]);
-                    let (f, r) = match kind { 0 => (mk(self, 2), rej.clone()), 1 => (mk(self, 3), mk(self, 4)), 2 => (res.clone(), rej.clone()), _ => (res.clone(), mk(self, 5)) };
-                    self.then_p(&p, f, r, V::U);
-                }
-                d
+                let Some((out, d)) = self.promise_cap(&this) else { return V::U };
+                if let Err(e) = self.comb_run(kind, &this, &a(0), &d) { self.settle(&d, false, e); }
+                out
             }
             PFn(k) => {
                 let d = match self.cur_data.take() { Some(d) => d, None => return V::U };
@@ -289,13 +333,11 @@ impl VM {
                                 let kv = self.ks(if k == 3 { "value" } else { "reason" }); self.define_own(&o, kv, x, false); o }
                             _ => x,
                         };
+                        let V::A(fl) = &d[4] else { return V::U };
+                        if truthy(&fl.borrow()[0]) { return V::U; } fl.borrow_mut()[0] = V::B(true);
                         res.borrow_mut()[i] = v;
                         let left = to_n(&rem.borrow()[0]) - 1.0; rem.borrow_mut()[0] = V::F(left);
-                        if left == 0.0 {
-                            let all = V::A(res.clone());
-                            if k == 5 { let e = self.make_err(7, "All promises were rejected"); let ke = self.ks("errors"); self.define_own(&e, ke, all, true); self.settle(&d[2], false, e) }
-                            else { self.settle(&d[2], true, all) }
-                        }
+                        if left == 0.0 { self.comb_finish(k == 5, res, &d[2]); }
                         V::U
                     }
                     6 | 7 => {
@@ -305,6 +347,11 @@ impl VM {
                         self.then_p(&p, th, V::U, nd.clone()); nd
                     }
                     8 => d[0].clone(),
+                    10 => {
+                        let V::A(b) = &d[0] else { return V::U };
+                        if !matches!(b.borrow()[0], V::U) || !matches!(b.borrow()[1], V::U) { return self.throw_err(1, "Promise executor has already been invoked with non-undefined arguments"); }
+                        b.borrow_mut()[0] = x; b.borrow_mut()[1] = a(1); V::U
+                    }
                     9 => { self.exc = Some(d[0].clone()); V::U }
                     _ => V::U,
                 }

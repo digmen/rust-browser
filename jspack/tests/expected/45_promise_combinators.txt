@@ -1,0 +1,16 @@
+return
+this undef TypeError
+cnt 1 ["a"]
+true
+true
+true
+true
+true
+all rej boom
+notiter TypeError
+undef TypeError
+empty []
+[{"status":"fulfilled","value":1},{"status":"rejected","reason":2}]
+AggregateError 1,2
+race r
+mix 1,2,3

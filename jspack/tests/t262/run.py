@@ -81,7 +81,7 @@ def run_one(path):
     finally:
         try: os.unlink(tmp)
         except OSError: pass
-    errl = next((l for l in err.splitlines() if 'исключение' in l or l.startswith('ошибка') or 'panicked' in l), '')
+    errl = next((l for l in err.splitlines() if 'исключение' in l or (l.startswith('ошибка') and 'необработанный отказ обещания' not in l) or 'panicked' in l), '')  # необработанный отказ обещания — не ошибка теста: хосты test262 его игнорируют
     if 'panicked' in err: return ('fail', 'ПАНИКА ' + errl[:150])
     if d['neg']:
         typ, ph = d['neg']
