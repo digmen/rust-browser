@@ -1,0 +1,58 @@
+//! Браузер: окно + живая страница.
+//!
+//! Страницу держит источник (`source`): сейчас это процесс движка jsvm в режиме `--serve`,
+//! который присылает кадры (дерево страницы) и принимает щелчки, прокрутку и ход времени.
+//! Окно строит раскладку кадра и рисует её.
+//!
+//! Модули:
+//!   app      окно winit: события, состояние страницы, рисование кадра
+//!   source   интерфейс «источник страницы» (подменяемый)
+//!   engine   источник через процесс jsvm и текстовую трубу
+//!   protocol текст протокола: разбор ответов движка, строки команд
+//!   input    ввод: поля, клавиши, элемент под курсором
+//!   loadbar  полоса загрузки
+//!   css_fetch / images / fonts  загрузка стилей, картинок, шрифтов
+//!   testmode проверка без окна: `browser --test <адрес> [действия]`
+mod app;
+mod css_fetch;
+mod engine;
+mod fonts;
+mod images;
+mod input;
+mod loadbar;
+mod protocol;
+mod scenebuild;
+mod source;
+mod testmode;
+mod url;
+
+use std::path::PathBuf;
+use winit::event_loop::EventLoop;
+
+/// Размер окна и область просмотра страницы (css-пикселей).
+pub const VIEWPORT: (f64, f64) = (1280.0, 800.0);
+
+/// Папка данных браузера (кэш сети, шрифты, журнал движка, профиль загрузки).
+/// Сеть хранит свой кэш в её подпапке `net`.
+pub fn data_dir() -> PathBuf {
+    let net = net::cache_dir();
+    net.parent().map(PathBuf::from).unwrap_or(net)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(|s| s.as_str()) == Some("--test") {
+        match args.get(2) {
+            Some(url) => testmode::run(url, args[3..].to_vec()),
+            None => eprintln!("использование: browser --test <адрес> [click:x,y text:… hover:x,y scroll:y wait:мс type:… key:… eval:…]"),
+        }
+        return;
+    }
+    let url = args
+        .get(1)
+        .cloned()
+        .unwrap_or_else(|| "https://www.youtube.com/".into());
+    let event_loop = EventLoop::<app::Ev>::with_user_event().build().unwrap();
+    let mut app = app::App::new(event_loop.create_proxy(), url, fonts::Typefaces::load());
+    event_loop.run_app(&mut app).unwrap();
+}

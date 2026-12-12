@@ -1,0 +1,23 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Форма</title><style>
+body{font-family:Arial;margin:20px}
+label{display:block;margin:8px 0}
+input[type=text],textarea,select{border:1px solid #888;padding:4px;font-size:14px}
+button{padding:8px 16px;background:#1a73e8;color:#fff;border:0;border-radius:4px}
+#out{margin-top:16px;padding:8px;border:1px solid #999;background:#f3f3f3}
+</style></head><body><h1>Форма</h1>
+<form id="f" action="/nowhere" method="get">
+<label>Имя <input type="text" id="name" name="name"></label>
+<label><input type="checkbox" id="news" name="news"> Получать новости</label>
+<label for="r1"><input type="radio" id="r1" name="size" value="s"> Малый</label>
+<label for="r2"><input type="radio" id="r2" name="size" value="l"> Большой</label>
+<label>Цвет <select id="color" name="color"><option value="r">Красный</option><option value="g">Зелёный</option></select></label>
+<label>Заметка <textarea id="note" name="note" rows="3"></textarea></label>
+<button type="submit" id="go">Отправить</button>
+</form>
+<div id="out">пусто</div>
+<script>
+var f=document.getElementById('f'),out=document.getElementById('out');
+function state(){return 'имя='+document.getElementById('name').value+' новости='+document.getElementById('news').checked+' r1='+document.getElementById('r1').checked+' r2='+document.getElementById('r2').checked+' цвет='+document.getElementById('color').value;}
+f.addEventListener('submit',function(e){e.preventDefault();out.textContent='ОТПРАВЛЕНО '+state();});
+f.addEventListener('change',function(){out.textContent='ИЗМЕНЕНО '+state();});
+</script></body></html>

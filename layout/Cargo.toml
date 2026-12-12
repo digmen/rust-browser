@@ -22,7 +22,7 @@ path = "src/bin/yt-view.rs"
 
 [[bin]]
 name = "browser"
-path = "src/bin/browser.rs"
+path = "src/bin/browser/main.rs"
 
 [profile.release]
 opt-level = 3
