@@ -26,6 +26,7 @@ impl VM {
         for x in chain.into_iter().rev() {
             cp.fs.push(FnC { strict: x.strict, arrow: x.arrow, sc: x, nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, rest: false, kind: 0 });
         }
+        if info.strict { if let Some(f) = cp.fs.last_mut() { f.strict = true; } }
         for i in cp.strs.len()..self.keys.len() { let s = self.keys[i].clone(); cp.str_id.insert(s.clone(), i as u32); cp.strs.push(s); }
         let f0 = cp.fns.len();
         let nfid = cp.func(node, false);
@@ -48,7 +49,7 @@ impl VM {
                 if unsafe { (**self.fns.as_ptr().add(clo.fid as usize)).lazy } { self.compile_lazy(clo.fid); }
                 let fr: &FnRt = unsafe { &**self.fns.as_ptr().add(clo.fid as usize) };
                 let np = fr.nparams as usize; let ns = fr.nslots as usize; let asl = fr.args_slot;
-                let this = if fr.sloppy && matches!(this, V::U | V::N) { self.global.clone() } else { this };
+                let this = if fr.sloppy { match this { V::U | V::N => self.global.clone(), V::F(_) | V::S(_) | V::B(_) | V::Big(_) => { let p = self.proto_of(&this); new_o(&p, Kind::Prim(this)) } t => t } } else { this };
                 if nt { self.cur_nt = V::C(clo.clone()); } else if !matches!(self.cur_nt, V::U) { self.cur_nt = V::U; }
                 if fr.kind != 0 {
                     if self.gen_bypass { self.gen_bypass = false; }

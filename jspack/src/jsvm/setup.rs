@@ -28,9 +28,10 @@ impl VM {
             ("toLowerCase", ToLower), ("toUpperCase", ToUpper), ("toLocaleLowerCase", ToLower), ("toLocaleUpperCase", ToUpper), ("trim", Trim), ("trimStart", TrimStart), ("trimEnd", TrimEnd),
             ("trimLeft", TrimStart), ("trimRight", TrimEnd), ("charAt", CharAt), ("startsWith", StartsWith), ("endsWith", EndsWith), ("includes", Includes), ("padStart", PadStart), ("padEnd", PadEnd),
             ("repeat", Repeat), ("codePointAt", CodePointAt), ("at", At), ("localeCompare", LocaleCompare), ("concat", Concat), ("normalize", Normalize), ("toString", StrValue), ("valueOf", StrValue),
+            ("isWellFormed", IsWF), ("toWellFormed", ToWF), ("anchor", StrHtml(0)), ("big", StrHtml(1)), ("blink", StrHtml(2)), ("bold", StrHtml(3)), ("fixed", StrHtml(4)), ("fontcolor", StrHtml(5)), ("fontsize", StrHtml(6)), ("italics", StrHtml(7)), ("link", StrHtml(8)), ("small", StrHtml(9)), ("strike", StrHtml(10)), ("sub", StrHtml(11)), ("sup", StrHtml(12)),
             ("match", Match), ("matchAll", MatchAll), ("replace", Replace), ("replaceAll", ReplaceAll), ("split", Split), ("search", Search)]);
         self.define_own(&pr.string, it, V::Nat(StrIter), true);
-        meths(self, &pr.number, &[("toString", NToString), ("toFixed", ToFixed), ("toPrecision", NPrec), ("toExponential", NExp), ("valueOf", ValueOf), ("toLocaleString", NToString)]);
+        meths(self, &pr.number, &[("toString", NToString), ("toFixed", ToFixed), ("toPrecision", NToPrec), ("toExponential", NToExp), ("valueOf", ValueOf), ("toLocaleString", NToString)]);
         meths(self, &pr.boolean, &[("toString", BoolToString), ("valueOf", ValueOf)]);
         meths(self, &pr.bigint, &[("toString", BigToString), ("toLocaleString", BigToString), ("valueOf", BigValueOf)]);
         { let tt = self.ks("\u{1}Symbol.toStringTag"); let pb = pr.bigint.clone(); self.define_own(&pb, tt, V::S("BigInt".into()), true); }
@@ -61,14 +62,14 @@ impl VM {
         let object = ctor(self, ObjectCtor, &pr.object);
         meths(self, &object, &[("keys", OKeys), ("values", OValues), ("entries", OEntries), ("assign", OAssign), ("create", OCreate), ("defineProperty", ODefProp), ("defineProperties", ODefProps),
             ("getOwnPropertyDescriptor", OGetDesc), ("getOwnPropertyDescriptors", OGetDescs), ("getOwnPropertyNames", OGetNames), ("getOwnPropertySymbols", OGetSyms), ("getPrototypeOf", OGetProto), ("setPrototypeOf", OSetProto),
-            ("freeze", OFreeze(3)), ("seal", OFreeze(2)), ("preventExtensions", OFreeze(1)), ("isFrozen", OIsFrozen(3)), ("isSealed", OIsFrozen(2)), ("isExtensible", OIsFrozen(1)), ("is", OIs), ("fromEntries", OFromEntries), ("groupBy", OGroupBy)]);
+            ("freeze", OFreeze(3)), ("seal", OFreeze(2)), ("preventExtensions", OFreeze(1)), ("isFrozen", OIsFrozen(3)), ("isSealed", OIsFrozen(2)), ("isExtensible", OIsFrozen(1)), ("is", OIs), ("fromEntries", OFromEntries), ("groupBy", OGroupBy), ("hasOwn", ObjHasOwn)]);
         { let rf = new_o(&pr.object, Kind::Plain); let k = self.ks("Reflect"); let g = self.global.clone(); self.define_own(&g, k, rf.clone(), true);
           meths(self, &rf, &[("apply", RApply), ("construct", RConstruct), ("get", RGet), ("set", RSet), ("has", RHas), ("deleteProperty", RDelete), ("ownKeys", ROwnKeys), ("defineProperty", RDefProp),
             ("getOwnPropertyDescriptor", OGetDesc), ("getPrototypeOf", OGetProto), ("setPrototypeOf", OSetProto), ("isExtensible", OIsFrozen(1)), ("preventExtensions", OFreeze(1))]); }
         let array = ctor(self, ArrayCtor, &pr.array); meths(self, &array, &[("isArray", IsArray), ("from", ArrFrom), ("of", ArrOf)]);
         let string = ctor(self, StringCtor, &pr.string); meths(self, &string, &[("fromCharCode", FromCharCode), ("fromCodePoint", FromCodePoint), ("raw", StrRaw)]);
         let number = ctor(self, NumberCtor, &pr.number);
-        meths(self, &number, &[("isFinite", NIsFinite), ("isNaN", NIsNaN), ("isInteger", NIsInt), ("isSafeInteger", NIsInt), ("parseInt", ParseInt), ("parseFloat", ParseFloat)]);
+        meths(self, &number, &[("isFinite", NIsFinite), ("isNaN", NIsNaN), ("isInteger", NIsInt), ("isSafeInteger", NIsSafe), ("parseInt", ParseInt), ("parseFloat", ParseFloat)]);
         for (k, v) in [("MAX_SAFE_INTEGER", 9007199254740991.0), ("MIN_SAFE_INTEGER", -9007199254740991.0), ("EPSILON", f64::EPSILON), ("MAX_VALUE", f64::MAX), ("MIN_VALUE", 5e-324),
             ("POSITIVE_INFINITY", f64::INFINITY), ("NEGATIVE_INFINITY", f64::NEG_INFINITY), ("NaN", f64::NAN)] { val(self, &number, k, V::F(v)); }
         let boolean = ctor(self, BooleanCtor, &pr.boolean);
@@ -76,11 +77,11 @@ impl VM {
         let proxy = { let pp = new_o(&pr.object, Kind::Plain); let c = ctor(self, ProxyCtor, &pp); meths(self, &c, &[("revocable", ProxyRevocable)]); let k = self.ks("prototype"); if let V::O(m) = &c { m.borrow_mut().props.remove_key(k); } c };
         let function = ctor(self, FunctionCtor, &pr.function);
         let regexp = ctor(self, RegExpCtor, &pr.regexp);
-        let symbol = ctor(self, SymbolCtor, &pr.symbol); meths(self, &symbol, &[("for", SymFor)]);
+        let symbol = ctor(self, SymbolCtor, &pr.symbol); meths(self, &symbol, &[("for", SymFor), ("keyFor", SymKeyFor)]);
         for s in ["iterator", "asyncIterator", "toStringTag", "hasInstance", "toPrimitive", "species", "dispose", "asyncDispose", "isConcatSpreadable", "unscopables", "match", "replace", "search", "split"] {
             let k = self.ks(&format!("\u{1}Symbol.{}", s)); val(self, &symbol, s, V::Sym(k));
         }
-        let map = ctor(self, MapCtor(false), &pr.map); let set = ctor(self, MapCtor(true), &pr.set);
+        let map = ctor(self, MapCtor(false), &pr.map); let set = ctor(self, MapCtor(true), &pr.set); meths(self, &map, &[("groupBy", MGroupBy)]);
         let wmap = { let p = new_o(&pr.map, Kind::Plain); ctor(self, WMapCtor(false), &p) };
         let wset = { let p = new_o(&pr.set, Kind::Plain); ctor(self, WMapCtor(true), &p) };
         let date = ctor(self, DateCtor, &pr.date); meths(self, &date, &[("now", DateNow), ("UTC", DateM(30)), ("parse", DateM(31))]);
@@ -101,7 +102,7 @@ impl VM {
             ("Object".into(), object), ("Array".into(), array), ("String".into(), string), ("Number".into(), number), ("Boolean".into(), boolean), ("BigInt".into(), bigint), ("Proxy".into(), proxy), ("Function".into(), function),
             ("RegExp".into(), regexp), ("Symbol".into(), symbol), ("Map".into(), map), ("Set".into(), set), ("WeakMap".into(), wmap), ("WeakSet".into(), wset), ("Date".into(), date),
             ("Math".into(), math), ("JSON".into(), json), ("console".into(), console), ("Promise".into(), promise), ("performance".into(), perf),
-            ("queueMicrotask".into(), V::Nat(QueueMicro)), ("setTimeout".into(), V::Nat(SetTimer(0))), ("setInterval".into(), V::Nat(SetTimer(1))), ("setImmediate".into(), V::Nat(SetTimer(4))), ("clearImmediate".into(), V::Nat(ClearTimer)),
+            ("queueMicrotask".into(), V::Nat(QueueMicro)), ("structuredClone".into(), V::Nat(StructClone)), (" tostr".into(), V::Nat(TplStr)), ("setTimeout".into(), V::Nat(SetTimer(0))), ("setInterval".into(), V::Nat(SetTimer(1))), ("setImmediate".into(), V::Nat(SetTimer(4))), ("clearImmediate".into(), V::Nat(ClearTimer)),
             ("requestAnimationFrame".into(), V::Nat(SetTimer(2))), ("requestIdleCallback".into(), V::Nat(SetTimer(3))),
             ("clearTimeout".into(), V::Nat(ClearTimer)), ("clearInterval".into(), V::Nat(ClearTimer)), ("cancelAnimationFrame".into(), V::Nat(ClearTimer)), ("cancelIdleCallback".into(), V::Nat(ClearTimer)),
             ("parseInt".into(), V::Nat(ParseInt)), ("parseFloat".into(), V::Nat(ParseFloat)), ("isNaN".into(), V::Nat(GIsNaN)), ("isFinite".into(), V::Nat(GIsFinite)),

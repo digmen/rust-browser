@@ -76,18 +76,78 @@ pub(super) fn radix_str(f: f64, r: u32) -> String {
     if fp > 0.0 { out.push('.'); let mut n = 0; while fp > 0.0 && n < 52 { fp *= r as f64; let d = fp.trunc(); out.push(dig(d as u32)); fp -= d; n += 1; } }
     if neg { format!("-{}", out) } else { out }
 }
+
+// Латинские буквы с диакритикой: (составная, основа, метка) — для normalize и localeCompare
+const ACCENTS: &str = "ÀA\u{300} ÁA\u{301} ÂA\u{302} ÃA\u{303} ÄA\u{308} ÅA\u{30A} ÇC\u{327} ÈE\u{300} ÉE\u{301} ÊE\u{302} ËE\u{308} ÌI\u{300} ÍI\u{301} ÎI\u{302} ÏI\u{308} ÑN\u{303} ÒO\u{300} ÓO\u{301} ÔO\u{302} ÕO\u{303} ÖO\u{308} ÙU\u{300} ÚU\u{301} ÛU\u{302} ÜU\u{308} ÝY\u{301} àa\u{300} áa\u{301} âa\u{302} ãa\u{303} äa\u{308} åa\u{30A} çc\u{327} èe\u{300} ée\u{301} êe\u{302} ëe\u{308} ìi\u{300} íi\u{301} îi\u{302} ïi\u{308} ñn\u{303} òo\u{300} óo\u{301} ôo\u{302} õo\u{303} öo\u{308} ùu\u{300} úu\u{301} ûu\u{302} üu\u{308} ýy\u{301} ÿy\u{308} ŠS\u{30C} šs\u{30C} ŽZ\u{30C} žz\u{30C} ČC\u{30C} čc\u{30C} ŘR\u{30C} řr\u{30C} ĚE\u{30C} ěe\u{30C} ŇN\u{30C} ňn\u{30C} ĆC\u{301} ćc\u{301} ŃN\u{301} ńn\u{301} ŚS\u{301} śs\u{301} ŹZ\u{301} źz\u{301}";
+fn accent_tab() -> Vec<(char, char, char)> { ACCENTS.split(' ').map(|t| { let c: Vec<char> = t.chars().collect(); (c[0], c[1], c[2]) }).collect() }
+pub(super) fn normalize_str(s: &str, form: &str) -> String {
+    if s.is_ascii() { return s.to_string(); }
+    let tab = accent_tab();
+    if form == "NFD" || form == "NFKD" {
+        let mut o = String::new();
+        for c in s.chars() { match tab.iter().find(|t| t.0 == c) { Some(t) => { o.push(t.1); o.push(t.2); } None => o.push(c) } }
+        o
+    } else {
+        let cs: Vec<char> = s.chars().collect(); let mut o = String::new(); let mut i = 0;
+        while i < cs.len() {
+            if i + 1 < cs.len() { if let Some(t) = tab.iter().find(|t| t.1 == cs[i] && t.2 == cs[i + 1]) { o.push(t.0); i += 2; continue; } }
+            o.push(cs[i]); i += 1;
+        }
+        o
+    }
+}
+// приближение к ICU-сортировке: сперва буквы без учёта регистра и акцентов, затем акценты, затем регистр (строчные раньше)
+pub(super) fn locale_cmp(a: &str, b: &str) -> i32 {
+    fn keys(s: &str) -> Vec<(u8, char, bool, bool)> {
+        normalize_str(s, "NFD").chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).map(|c| c).collect::<Vec<_>>().iter().map(|&c| {
+            let cls = if c.is_alphabetic() { 2 } else if c.is_numeric() { 1 } else { 0 };
+            (cls, c.to_lowercase().next().unwrap_or(c), c.is_uppercase(), false)
+        }).collect()
+    }
+    let accents = |s: &str| -> Vec<bool> { let d = normalize_str(s, "NFD"); let mut v = Vec::new(); for c in d.chars() { if ('\u{300}'..='\u{36f}').contains(&c) { if let Some(l) = v.last_mut() { *l = true; } } else { v.push(false); } } v };
+    let (ka, kb) = (keys(a), keys(b));
+    for (x, y) in ka.iter().zip(kb.iter()) { let c = (x.0, x.1).cmp(&(y.0, y.1)); if c != std::cmp::Ordering::Equal { return if c == std::cmp::Ordering::Less { -1 } else { 1 }; } }
+    if ka.len() != kb.len() { return if ka.len() < kb.len() { -1 } else { 1 }; }
+    let (aa, ab) = (accents(a), accents(b));
+    for (x, y) in aa.iter().zip(ab.iter()) { if x != y { return if !*x { -1 } else { 1 }; } }
+    for (x, y) in ka.iter().zip(kb.iter()) { if x.2 != y.2 { return if !x.2 { -1 } else { 1 }; } }
+    0
+}
+// toPrecision (prec = true, p знаков всего) и toExponential (p знаков после точки; None — сколько нужно)
+pub(super) fn to_prec_exp(x: f64, p: Option<usize>, prec: bool) -> String {
+    if x < 0.0 { return format!("-{}", to_prec_exp(-x, p, prec)); }
+    let frac = if prec { p.unwrap().saturating_sub(1) } else { p.unwrap_or(usize::MAX) };
+    let r = if frac == usize::MAX { format!("{:e}", x) } else { format!("{:.*e}", frac, x) };
+    let (m, e) = r.split_once('e').unwrap(); let e: i32 = e.parse().unwrap_or(0);
+    let digits: String = m.chars().filter(|c| *c != '.').collect();
+    let sci = |digits: &str, e: i32| { let mut s = digits[..1].to_string(); if digits.len() > 1 { s.push('.'); s.push_str(&digits[1..]); } format!("{}e{}{}", s, if e < 0 { '-' } else { '+' }, e.abs()) };
+    if !prec { return sci(&digits, e); }
+    let p = p.unwrap() as i32;
+    if e < -6 || e >= p { return sci(&digits, e); }
+    if e >= 0 { let k = (e + 1) as usize; if k >= digits.len() { digits } else { format!("{}.{}", &digits[..k], &digits[k..]) } }
+    else { format!("0.{}{}", "0".repeat((-e - 1) as usize), digits) }
+}
 pub(super) fn to_fixed(x: f64, d: usize) -> String {
     if !x.is_finite() || x.abs() >= 1e21 { return num_str(x); }
+    if x == 0.0 { return format!("{:.*}", d, 0.0f64); }
     if x < 0.0 { return format!("-{}", to_fixed(-x, d)); }
     let y = x * 10f64.powi(d as i32);
     if y.fract() == 0.5 && y < 4.0e15 { let n = (y.trunc() + 1.0) as u64; let s = format!("{:0w$}", n, w = d + 1); return if d == 0 { s } else { format!("{}.{}", &s[..s.len() - d], &s[s.len() - d..]) }; }
     format!("{:.*}", d, x)
 }
+thread_local! { pub(super) static DEFAULT_HINT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 impl VM {
     pub(super) fn to_prim(&mut self, v: &V, string: bool) -> V {
+        let dflt = DEFAULT_HINT.with(|h| h.replace(false));
         match v {
             V::O(o) => {
                 match &o.borrow().kind { Kind::Date(t) if !string => return V::F(*t), Kind::Prim(p) => return p.clone(), _ => {} }
+                let tpk = self.ks("\u{1}Symbol.toPrimitive");
+                let tp = self.get_prop(v, tpk); if self.exc.is_some() { return V::U; }
+                if callable(&tp) {
+                    let hint = if string { "string" } else if dflt { "default" } else { "number" };
+                    return match self.call_fn(&tp, v.clone(), vec![V::S(hint.into())]) { None => V::U, Some(r) if !matches!(r, V::O(_) | V::C(_)) => r, _ => self.throw_err(1, "Cannot convert object to primitive value") };
+                }
                 let order = if string { [self.kk.tostring, self.kk.valueof] } else { [self.kk.valueof, self.kk.tostring] };
                 for k in order {
                     let f = self.get_prop(v, k);

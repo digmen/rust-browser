@@ -5,7 +5,7 @@ impl Comp {
     // класс переводится в обычные функции: конструктор, методы на prototype, поля через скрытую функцию " iN"
     pub(super) fn class(&mut self, c: &Value) {
         let pend = self.fn_name.take();
-        self.ncls += 1; let n = self.ncls;
+        self.ncls += 1; let n = self.ncls; self.in_class += 1;
         let (cn, sn, inm) = (format!(" c{n}"), format!(" s{n}"), format!(" i{n}"));
         let derived = !c["superClass"].is_null();
         self.declare(&cn);
@@ -29,13 +29,21 @@ impl Comp {
                 "arguments":[{"type":"SpreadElement","argument":{"type":"Identifier","name":" args"}}]}}]}})
         } else { json!({"type":"FunctionExpression","params":[],"body":{"type":"BlockStatement","body":[]}}) });
         if !c["id"].is_null() { f["id"] = c["id"].clone(); } else if let Some(p) = pend { self.fn_name = Some(p); }
+        // вызов класса без new
+        {
+            let cname = c["id"]["name"].as_str().map(String::from).or_else(|| self.fn_name.clone()).unwrap_or_default();
+            let msg = format!("Class constructor {} cannot be invoked without 'new'", cname);
+            let chk = json!({"type":"IfStatement","test":{"type":"BinaryExpression","operator":"===","left":{"type":"MetaProperty","meta":{"type":"Identifier","name":"new"},"property":{"type":"Identifier","name":"target"}},"right":{"type":"Identifier","name":"undefined"}},
+                "consequent":{"type":"ThrowStatement","argument":{"type":"NewExpression","callee":{"type":"Identifier","name":"TypeError"},"arguments":[{"type":"Literal","value":msg.clone(),"raw":serde_json::to_string(&msg).unwrap()}]}},"alternate":null});
+            f["body"]["body"].as_array_mut().unwrap().insert(0, chk);
+        }
         if !derived && has_init {
             let call = json!({"type":"ExpressionStatement","expression":{"type":"CallExpression","callee":{"type":"MemberExpression","object":{"type":"Identifier","name":inm},
                 "property":{"type":"Identifier","name":"call"},"computed":false},"arguments":[{"type":"ThisExpression"}]}});
             f["body"]["body"].as_array_mut().unwrap().insert(0, call);
         }
         let fid = self.func(&f, false); self.e(Op::Closure, fid); self.store(&cn, false);
-        if ty(c) == "ClassDeclaration" { if let Some(nm) = c["id"]["name"].as_str() { self.load(&cn); self.store(nm, false); } }
+        if ty(c) == "ClassDeclaration" { if let Some(nm) = c["id"]["name"].as_str() { self.load(&cn); self.declaring = true; self.store(nm, false); self.declaring = false; self.tdz_done(&[nm]); } }
         if derived { self.load(&cn); self.load(&sn); self.e(Op::ClsExt, 0); }
         for m in meths {
             let st = tru(&m["static"]); self.cls.last_mut().unwrap().2 = st;
@@ -62,7 +70,7 @@ impl Comp {
                 "property":{"type":"Identifier","name":"call"},"computed":false},"arguments":[{"type":"Identifier","name":cn}]});
             self.expr_drop(&call);
         }
-        self.cls.pop();
+        self.cls.pop(); self.in_class -= 1;
         self.load(&cn);
     }
     // ключ метода/поля: имя (Some) или вычисляемое значение на стеке (None)
@@ -79,7 +87,10 @@ impl Comp {
     // объект, в котором ищется super.x: родитель (в static) или его prototype
     pub(super) fn super_home(&mut self) -> bool {
         let Some((Some(sn), _, st)) = self.cls.last().cloned() else { return false };
-        self.load(&sn); if !st { let k = self.name("prototype"); self.e(Op::GetProp, k); }
+        self.load(&sn);
+        // литерал объекта: home — сам объект, super.x ищется у его прототипа
+        if sn.starts_with(" o") { let k = self.name("__proto__"); self.e(Op::GetProp, k); }
+        else if !st { let k = self.name("prototype"); self.e(Op::GetProp, k); }
         true
     }
 }

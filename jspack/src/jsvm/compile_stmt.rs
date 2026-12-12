@@ -57,22 +57,91 @@ impl Comp {
         n["body"] = json!({"type":"BlockStatement","body":nb});
         Some(n)
     }
+    // for await (x of y) body — обычный цикл по итератору с await на каждом шаге; return() итератора при выходе
+    fn for_await(&mut self, s: &Value) -> Value {
+        let mut nm = || { let t = self.temp(); self.declare(&t); t };
+        let (tv, tm, ts, ti, tr, td) = (nm(), nm(), nm(), nm(), nm(), nm());
+        let asg = |n: &str, e: Value| json!({"type":"ExpressionStatement","expression":{"type":"AssignmentExpression","operator":"=","left":ident(n),"right":e}});
+        let mem = |o: Value, p: &str| json!({"type":"MemberExpression","object":o,"property":ident(p),"computed":false,"optional":false});
+        let sym = |p: &str| json!({"type":"MemberExpression","object":ident("Symbol"),"property":ident(p),"computed":false,"optional":false});
+        let idxm = |o: Value, k: Value| json!({"type":"MemberExpression","object":o,"property":k,"computed":true,"optional":false});
+        let call = |c: Value, a: Vec<Value>| json!({"type":"CallExpression","callee":c,"arguments":a,"optional":false});
+        let awaitx = |e: Value| json!({"type":"AwaitExpression","argument":e});
+        let lit_b = |b: bool| json!({"type":"Literal","value":b,"raw":if b { "true" } else { "false" }});
+        let val = json!({"type":"ConditionalExpression","test":ident(&ts),"consequent":awaitx(mem(ident(&tr), "value")),"alternate":mem(ident(&tr), "value")});
+        let l = &s["left"];
+        let bind = if ty(l) == "VariableDeclaration" {
+            json!({"type":"VariableDeclaration","kind":l["kind"].clone(),"declarations":[{"type":"VariableDeclarator","id":l["declarations"][0]["id"].clone(),"init":val}]})
+        } else {
+            json!({"type":"ExpressionStatement","expression":{"type":"AssignmentExpression","operator":"=","left":l.clone(),"right":val}})
+        };
+        let body = json!({"type":"BlockStatement","body":[
+            asg(&td, lit_b(true)),
+            asg(&tr, awaitx(call(mem(ident(&ti), "next"), vec![]))),
+            {"type":"IfStatement","test":mem(ident(&tr), "done"),"consequent":{"type":"BreakStatement","label":null},"alternate":null},
+            asg(&td, lit_b(false)),
+            bind,
+            s["body"].clone()]});
+        let lp = json!({"type":"ForStatement","init":null,"test":null,"update":null,"body":body});
+        let fin = json!({"type":"BlockStatement","body":[{"type":"IfStatement",
+            "test":{"type":"LogicalExpression","operator":"&&","left":{"type":"UnaryExpression","operator":"!","prefix":true,"argument":ident(&td)},"right":mem(ident(&ti), "return")},
+            "consequent":{"type":"ExpressionStatement","expression":awaitx(call(mem(ident(&ti), "return"), vec![]))},"alternate":null}]});
+        json!({"type":"BlockStatement","body":[
+            asg(&tv, s["right"].clone()),
+            asg(&tm, idxm(ident(&tv), sym("asyncIterator"))),
+            asg(&ts, json!({"type":"BinaryExpression","operator":"==","left":ident(&tm),"right":{"type":"Literal","value":null,"raw":"null"}})),
+            asg(&ti, json!({"type":"ConditionalExpression","test":ident(&ts),"consequent":call(idxm(ident(&tv), sym("iterator")), vec![]),"alternate":call(mem(ident(&tm), "call"), vec![ident(&tv)])})),
+            asg(&td, lit_b(false)),
+            {"type":"TryStatement","block":{"type":"BlockStatement","body":[lp]},"handler":null,"finalizer":fin}]})
+    }
+    // объявления функций в блоке создаются при входе в блок и пишутся в одноимённую var-переменную функции
+    pub(super) fn block_fns(&mut self, xs: &[Value]) {
+        for d in xs {
+            if ty(d) != "FunctionDeclaration" { continue; }
+            let Some(n) = d["id"]["name"].as_str() else { continue };
+            self.nochk += 1; let fid = self.func(d, false); self.nochk -= 1;
+            self.e(Op::Closure, fid); self.store(n, false);
+        }
+    }
     pub(super) fn stmt(&mut self, s: &Value) {
+        if ty(s) == "ForOfStatement" && tru(&s["await"]) { let n = self.for_await(s); return self.stmt(&n); }
+        if matches!(ty(s), "ForStatement" | "ForInStatement" | "ForOfStatement") {
+            let hd = head_decls(s);
+            if !hd.is_empty() {
+                let g = self.enter_block(&hd, any_closure(&s["body"]), false, false);
+                self.stmt_inner(s);
+                self.leave_block(g, false);
+                return;
+            }
+        }
+        self.stmt_inner(s)
+    }
+    fn stmt_inner(&mut self, s: &Value) {
         if matches!(ty(s), "ForStatement" | "WhileStatement" | "DoWhileStatement" | "ForInStatement" | "ForOfStatement") {
-            if let Some(n) = self.iter_scope(s) { self.stmt(&n); return; }
+            if let Some(n) = self.iter_scope(s) { self.stmt_inner(&n); return; }
         }
         match ty(s) {
             "ExpressionStatement" => self.expr_drop(&s["expression"]),
             "VariableDeclaration" => for d in s["declarations"].as_array().unwrap() {
-                if !d["init"].is_null() { if let Some(n) = d["id"]["name"].as_str() { self.name_next(&d["init"], n) } self.expr(&d["init"]); self.bind(&d["id"]); }
-                else if s["kind"] != "var" && ty(&d["id"]) == "Identifier" { self.e(Op::Undef, 0); self.bind(&d["id"]); }
+                if !d["init"].is_null() { if let Some(n) = d["id"]["name"].as_str() { self.name_next(&d["init"], n) } self.expr(&d["init"]); self.declaring = true; self.bind(&d["id"]); self.declaring = false; }
+                else if s["kind"] != "var" && ty(&d["id"]) == "Identifier" { self.e(Op::Undef, 0); self.declaring = true; self.bind(&d["id"]); self.declaring = false; }
+                if s["kind"] != "var" { let mut ns = Vec::new(); pat_names(&d["id"], &mut ns); self.tdz_done(&ns); }
             },
-            "BlockStatement" => for x in s["body"].as_array().unwrap() { self.stmt(x); },
+            "BlockStatement" => {
+                let xs = s["body"].as_array().unwrap();
+                let ds = lex_decls(xs);
+                let g = self.enter_block(&ds, if ds.is_empty() { false } else { any_closure(&s["body"]) }, true, false);
+                self.block_fns(xs);
+                for x in xs { self.stmt(x); }
+                self.leave_block(g, false);
+            }
             "IfStatement" => {
                 let (le, lx) = (self.label(), self.label());
-                self.expr(&s["test"]); self.e(Op::JF, le); self.stmt(&s["consequent"]);
+                self.expr(&s["test"]); self.e(Op::JF, le);
+                if ty(&s["consequent"]) == "FunctionDeclaration" { self.block_fns(std::slice::from_ref(&s["consequent"])); }
+                self.stmt(&s["consequent"]);
                 if s["alternate"].is_null() { self.place(le); }
-                else { self.e(Op::Jmp, lx); self.place(le); self.stmt(&s["alternate"]); }
+                else { self.e(Op::Jmp, lx); self.place(le); if ty(&s["alternate"]) == "FunctionDeclaration" { self.block_fns(std::slice::from_ref(&s["alternate"])); } self.stmt(&s["alternate"]); }
                 self.place(lx);
             }
             "ForStatement" | "WhileStatement" => {
@@ -96,11 +165,10 @@ impl Comp {
                 let (lt, lx) = (self.label(), self.label());
                 let tmp = self.temp(); self.declare(&tmp);
                 self.expr(&s["right"]);
-                if ty(s) == "ForOfStatement" && tru(&s["await"]) { self.unsup("for-await"); }
                 self.e(if ty(s) == "ForInStatement" { Op::IterKeys } else { Op::IterVals }, 0); self.store(&tmp, false);
                 self.place(lt); self.load(&tmp); self.e(Op::IterNext, lx);
                 let l = &s["left"];
-                if ty(l) == "VariableDeclaration" { self.bind(&l["declarations"][0]["id"]) } else { self.bind(l) }
+                if ty(l) == "VariableDeclaration" { self.declaring = true; self.bind(&l["declarations"][0]["id"]); self.declaring = false } else { self.bind(l) }
                 self.loop_push(lx, lt); self.stmt(&s["body"]); self.f().loops.pop();
                 self.e(Op::Jmp, lt); self.place(lx);
                 if ty(s) == "ForOfStatement" { self.load(&tmp); self.e(Op::IterEnd, 0); }
@@ -117,7 +185,12 @@ impl Comp {
                 }
                 self.e(Op::Jmp, def);
                 self.loop_push(lx, NOC);
+                let all: Vec<Value> = cases.iter().flat_map(|c| c["consequent"].as_array().unwrap().iter().cloned()).collect();
+                let ds = lex_decls(&all);
+                let g = self.enter_block(&ds, !ds.is_empty() && any_closure(&s["cases"]), true, false);
+                self.block_fns(&all);
                 for (c, &l) in cases.iter().zip(&ls) { self.place(l); for x in c["consequent"].as_array().unwrap() { self.stmt(x); } }
+                self.leave_block(g, false);
                 self.f().loops.pop(); self.place(lx);
             }
             "LabeledStatement" => {
@@ -143,8 +216,11 @@ impl Comp {
                 if !h.is_null() {
                     let lf = self.label();
                     if has_fin { self.e(Op::TryPush, lf); self.f().tries.push((true, fin.clone(), depth)); }
-                    if h["param"].is_null() { self.e(Op::Pop, 0) } else { self.bind(&h["param"]) }
+                    let cd: Vec<(String, bool)> = if h["param"].is_null() { Vec::new() } else { let mut ns = Vec::new(); pat_names(&h["param"], &mut ns); ns.into_iter().map(|n| (n.to_string(), false)).collect() };
+                    let g = self.enter_block(&cd, !cd.is_empty() && any_closure(&h["body"]), false, false);
+                    if h["param"].is_null() { self.e(Op::Pop, 0) } else { self.declaring = true; self.bind(&h["param"]); self.declaring = false }
                     self.stmt(&h["body"]);
+                    self.leave_block(g, false);
                     if has_fin { self.f().tries.pop(); self.e(Op::TryPop, 0); self.stmt(fin); self.e(Op::Jmp, lx); }
                     self.place(lf);
                 }
@@ -155,6 +231,11 @@ impl Comp {
                 self.place(lx);
             }
             "ThrowStatement" => { self.expr(&s["argument"]); self.e(Op::Throw, 0); }
+            "ReturnStatement" if self.f().kind == 3 && !s["argument"].is_null() && s["_aw"].is_null() => {
+                // в async-генераторе return x сначала ждёт x
+                let mut s2 = s.clone(); s2["_aw"] = json!(true); s2["argument"] = json!({"type":"AwaitExpression","argument":s["argument"].clone()});
+                self.stmt_inner(&s2)
+            }
             "ReturnStatement" => if !self.f().tries.iter().any(|t| !t.1.is_null()) {
                 if s["argument"].is_null() { self.e(Op::RetU, 0) } else { self.expr(&s["argument"]); self.e(Op::Ret, 0) }
             } else {
@@ -172,7 +253,7 @@ impl Comp {
                     self.e(Op::Jmp, t)
                 } _ => self.bad(s, false) }
             }
-            "ClassDeclaration" => { self.class(s); let n = s["id"]["name"].as_str().unwrap_or(" ").to_string(); self.store(&n, false); }
+            "ClassDeclaration" => { self.class(s); let n = s["id"]["name"].as_str().unwrap_or(" ").to_string(); self.declaring = true; self.store(&n, false); self.declaring = false; self.tdz_done(&[&n]); }
             "FunctionDeclaration" | "EmptyStatement" | "DebuggerStatement" => {}
             _ => self.bad(s, false),
         }

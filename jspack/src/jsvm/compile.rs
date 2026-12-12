@@ -2,7 +2,7 @@
 use super::*;
 
 // область имён функции: общая, чтобы лениво переводимые вложенные функции видели её имена и после выхода из объемлющей
-pub(super) struct Scope { pub(super) names: RefCell<FxHashMap<u32, u32>>, pub(super) strict: bool, pub(super) arrow: bool, pub(super) parent: Option<Rc<Scope>> }
+pub(super) struct Scope { pub(super) names: RefCell<FxHashMap<u32, u32>>, pub(super) consts: RefCell<FxHashSet<u32>>, pub(super) strict: bool, pub(super) arrow: bool, pub(super) parent: Option<Rc<Scope>> }
 // отложенная функция: где её текст и в каких областях имён он переводится
 pub(super) struct LazyInfo {
     pub(super) src: Rc<str>,
@@ -12,6 +12,7 @@ pub(super) struct LazyInfo {
     pub(super) gen_: bool,
     pub(super) arrow: bool,
     pub(super) scope: Rc<Scope>,
+    pub(super) strict: bool,
 }
 pub(super) struct FnC { pub(super) sc: Rc<Scope>, pub(super) nslots: u32, pub(super) nparams: u32, pub(super) code: Vec<Ins>, pub(super) labels: Vec<Option<u32>>,
     pub(super) loops: Vec<(Option<String>, u32, u32)>, pub(super) tries: Vec<(bool, Value, usize)>, pub(super) pending: Vec<String>, pub(super) args_slot: u32, pub(super) strict: bool, pub(super) arrow: bool, pub(super) rest: bool, pub(super) kind: u8 }
@@ -63,7 +64,8 @@ pub(super) enum KC { F(f64), S(Rc<str>), Big(i128) }
 pub(super) struct Comp { pub(super) strs: Vec<Rc<str>>, pub(super) str_id: FxHashMap<Rc<str>, u32>, pub(super) consts: Vec<KC>, pub(super) const_s: FxHashMap<Rc<str>, u32>, pub(super) const_n: FxHashMap<(bool, u64, i128), u32>,
     pub(super) fns: Vec<FnOut>, pub(super) fs: Vec<FnC>, pub(super) lazies: Vec<(u32, LazyInfo)>, pub(super) cur_src: Option<Rc<str>>, pub(super) cur_shift: i64, pub(super) slice: bool, pub(super) fn_base: usize, pub(super) bad: FxHashMap<String, usize>, pub(super) bad_nodes: usize, pub(super) last_top: Vec<(u32, u32)>,
     pub(super) unsup: FxHashMap<String, usize>, pub(super) unsup_nodes: usize, pub(super) chain: Vec<u32>, pub(super) tmp: u32, pub(super) regexes: Vec<String>,
-    pub(super) cls: Vec<(Option<String>, Option<String>, bool)>, pub(super) ncls: u32, pub(super) fn_name: Option<String> }
+    pub(super) cls: Vec<(Option<String>, Option<String>, bool)>, pub(super) ncls: u32, pub(super) fn_name: Option<String>,
+    pub(super) decls: Vec<Decls>, pub(super) active: Vec<(usize, u32)>, pub(super) tdz: FxHashSet<(usize, u32)>, pub(super) tdz_hits: Vec<(usize, u32)>, pub(super) nochk: u32, pub(super) ovl: u32, pub(super) declaring: bool, pub(super) in_class: u32 }
 impl Comp {
     pub(super) fn name(&mut self, s: &str) -> u32 {
         if let Some(&i) = self.str_id.get(s) { return i; }
@@ -114,10 +116,37 @@ impl Comp {
         None
     }
     pub(super) fn load(&mut self, s: &str) {
-        match self.resolve(s) { Some((0, x)) => self.e(Op::Load, x), Some((d, x)) => self.e(Op::LoadUp, d << 16 | x), None => { let k = self.name(s); self.f().code.push(Ins { op: Op::GGet, a: k, b: 0 }) } }
+        let r = self.resolve(s);
+        if let Some((d, x)) = r {
+            if !self.tdz.is_empty() {
+                let id = self.name(s); let lvl = self.fs.len() - 1 - d as usize;
+                if self.tdz.contains(&(lvl, id)) {
+                    if d == 0 { self.throw_new("ReferenceError", &format!("Cannot access '{}' before initialization", s)); self.e(Op::Undef, 0); return; }
+                    if self.nochk == 0 {
+                        // замыкание, созданное до объявления: ячейка помечается при создании замыкания, чтение проверяет метку
+                        self.e(Op::LoadUp, d << 16 | x); self.e(Op::Dup, 0);
+                        let k = self.konst(K::S(TDZ_MARK.to_string())); self.e(Op::Const, k); self.e(Op::Bin, 11);
+                        let ok = self.label(); self.e(Op::JF, ok); self.e(Op::Pop, 0);
+                        self.throw_new("ReferenceError", &format!("Cannot access '{}' before initialization", s));
+                        self.place(ok); self.tdz_hits.push((lvl, x)); return;
+                    }
+                }
+            }
+        }
+        match r { Some((0, x)) => self.e(Op::Load, x), Some((d, x)) => self.e(Op::LoadUp, d << 16 | x), None => { let k = self.name(s); self.f().code.push(Ins { op: Op::GGet, a: k, b: 0 }) } }
+    }
+    // после создания замыкания: ячейки let/const, до объявления которых оно обращается, получают метку «не инициализировано»
+    pub(super) fn tdz_mark(&mut self, mark: usize) {
+        if self.tdz_hits.len() <= mark { return; }
+        let lvl = self.fs.len() - 1;
+        let hits: Vec<(usize, u32)> = self.tdz_hits.drain(mark..).collect();
+        for (l, x) in hits {
+            if l == lvl { let k = self.konst(K::S(TDZ_MARK.to_string())); self.e(Op::Const, k); self.e(Op::Store, x); } else { self.tdz_hits.push((l, x)); }
+        }
     }
     pub(super) fn store(&mut self, s: &str, keep: bool) {
         let Some((d, x)) = self.resolve(s) else { let k = self.name(s); self.f().code.push(Ins { op: Op::GSet, a: k, b: keep as u32 }); return };
+        if !self.declaring { let id = self.name(s); let lvl = self.fs.len() - 1 - d as usize; if self.is_const(lvl, id) { self.e(Op::Pop, 0); self.throw_new("TypeError", "Assignment to constant variable."); return; } }
         match (d, keep) { (0, false) => self.e(Op::Store, x), (0, true) => self.e(Op::Tee, x), (_, false) => self.e(Op::StoreUp, d << 16 | x), _ => self.e(Op::TeeUp, d << 16 | x) }
     }
     pub(super) fn hoist<'v>(&mut self, v: &'v Value, fd: &mut Vec<&'v Value>) {
@@ -188,7 +217,7 @@ impl Comp {
         let fname = node["id"]["name"].as_str().map(String::from).or_else(|| self.fn_name.take()); self.fn_name = None;
         let fname = match fname { Some(n) => self.name(&n), None => u32::MAX };
         let arrow = ty(node) == "ArrowFunctionExpression";
-        let strict = self.fs.last().map_or(false, |f| f.strict) || has_use_strict(&node["body"]);
+        let strict = self.in_class > 0 || self.fs.last().map_or(false, |f| f.strict) || has_use_strict(&node["body"]);
         let ps = node["params"].as_array().unwrap();
         let mut seen: FxHashSet<&str> = FxHashSet::default(); let mut np = 0u32;
         for p in ps { if ty(p) == "Identifier" { if seen.insert(p["name"].as_str().unwrap()) { np += 1 } } else { np += 1 } }
@@ -200,8 +229,8 @@ impl Comp {
         let (src, st, en): (Rc<str>, u32, u32) = if self.slice { let t: Rc<str> = Rc::from(&src[st as usize..en as usize]); (t, 0, en - st) } else { (src, st, en) };
         self.fns.push(FnOut { nslots: 0, nparams: if rest { np - 1 } else { np }, code: vec![Ins { op: Op::RetU, a: 0, b: 0 }], labels: Vec::new(), args_slot: u32::MAX, sloppy: !strict && !arrow, rest, name: fname, kind: (gen_ as u8) | ((async_ as u8) << 1) });
         let fid = (self.fn_base + self.fns.len() - 1) as u32;
-        let scope = self.fs.last().unwrap().sc.clone();
-        self.lazies.push((fid, LazyInfo { src, start: st, end: en, async_, gen_, arrow, scope }));
+        let scope = if self.ovl > 0 { self.snap_scope() } else { self.fs.last().unwrap().sc.clone() };
+        self.lazies.push((fid, LazyInfo { src, start: st, end: en, async_, gen_, arrow, scope, strict }));
         fid
     }
     pub(super) fn func(&mut self, node: &Value, program: bool) -> u32 {
@@ -210,8 +239,13 @@ impl Comp {
         let fname = match fname { Some(n) => self.name(&n), None => u32::MAX };
         let body = if program { node } else { &node["body"] };
         let arrow = ty(node) == "ArrowFunctionExpression";
-        let strict = self.fs.last().map_or(false, |f| f.strict) || (!tru(&node["expression"]) && has_use_strict(body));
-        self.fs.push(FnC { sc: Rc::new(Scope { names: RefCell::new(FxHashMap::default()), strict, arrow, parent: self.fs.last().map(|f| f.sc.clone()) }), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false, kind: if program { 0 } else { (tru(&node["generator"]) as u8) | ((tru(&node["async"]) as u8) << 1) } });
+        let strict = self.in_class > 0 || self.fs.last().map_or(false, |f| f.strict) || (!tru(&node["expression"]) && has_use_strict(body));
+        self.fs.push(FnC { sc: Rc::new(Scope { names: RefCell::new(FxHashMap::default()), consts: RefCell::new(FxHashSet::default()), strict, arrow, parent: self.fs.last().map(|f| f.sc.clone()) }), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false, kind: if program { 0 } else { (tru(&node["generator"]) as u8) | ((tru(&node["async"]) as u8) << 1) } });
+        let exprbody = tru(&node["expression"]);
+        let empty: Vec<Value> = Vec::new();
+        let stmts: &Vec<Value> = if exprbody { &empty } else { body["body"].as_array().unwrap() };
+        let params: &[Value] = if program { &empty } else { node["params"].as_array().unwrap() };
+        self.decls.push(scan_decls(params, stmts));
         let mut pats = Vec::new();
         if !program {
             for (i, p) in node["params"].as_array().unwrap().iter().enumerate() {
@@ -226,18 +260,24 @@ impl Comp {
         if !arrow && !program && flags & 1 != 0 { let s = self.declare("arguments"); self.f().args_slot = s; }
         if !arrow && !program && flags & 2 != 0 { let s = self.declare(" nt"); self.e(Op::NewTarget, 0); self.e(Op::Store, s); }
         if !arrow && flags & 4 != 0 { let s = self.declare(" this"); self.e(Op::This, 0); self.e(Op::Store, s); }
-        if self.f().kind == 3 { self.unsup("async generator"); self.e(Op::Pop, 0); }
         for (i, p) in pats {
             if ty(p) == "RestElement" { self.load(&format!(" p{}", i)); self.bind(&p["argument"]); continue; }
             self.load(&format!(" p{}", i)); self.bind(p);
         }
         let mut fd = Vec::new();
-        let exprbody = tru(&node["expression"]);
         if !exprbody { self.hoist(body, &mut fd); }
-        for d in fd { let fid = self.func(d, false); self.e(Op::Closure, fid); let n = d["id"]["name"].as_str().unwrap(); self.store(n, false); }
+        let top = lex_decls(stmts);
+        let guard = self.enter_block(&top, false, true, true);
+        // функции внутри блоков: только var-имя (undefined), сама функция создаётся при входе в блок (Annex B)
+        fd.retain(|d| stmts.iter().any(|s| std::ptr::eq(s, *d)));
+        for d in fd { self.nochk += 1; let fid = self.func(d, false); self.nochk -= 1; self.e(Op::Closure, fid); let n = d["id"]["name"].as_str().unwrap(); self.store(n, false); }
         if exprbody { self.expr(body); self.e(Op::Ret, 0); }
-        else { for s in body["body"].as_array().unwrap() { self.stmt(s); } }
+        else { for s in stmts { self.stmt(s); } }
         self.e(Op::RetU, 0);
+        self.leave_block(guard, true);
+        self.decls.pop();
+        let lvl = self.fs.len() - 1;
+        self.tdz.retain(|k| k.0 < lvl); self.tdz_hits.retain(|k| k.0 < lvl);
         let f = self.fs.pop().unwrap();
         if program { self.last_top = f.sc.names.borrow().iter().map(|(&k, &v)| (k, v)).collect(); }
         self.fns.push(FnOut { nslots: f.nslots, nparams: f.nparams, code: f.code, labels: f.labels.into_iter().map(|l| l.unwrap()).collect(), args_slot: f.args_slot, sloppy: !f.strict && !f.arrow, rest: f.rest, name: fname, kind: f.kind });

@@ -9,7 +9,7 @@ impl VM {
         if matches!(n, ReTest | ReExec | Match | MatchAll | Replace | ReplaceAll | Split | Search | RegExpCtor) { return self.re_native(n, this, args); }
         if matches!(n, PromiseCtor | PThen | PCatch | PFinally | PResolveS | PRejectS | PAll(_) | PWithResolvers | PFn(_) | QueueMicro | SetTimer(_) | ClearTimer | PerfNow | IdleLeft) { return self.async_native(n, this, args, nt); }
         if matches!(n, HostParse | HostExec | HostFetch | HostFetchAsync | HostConstruct | HostSetProto | Eval) { return self.host_native(n, this, args); }
-        if matches!(n, GenNext(_) | AsyncStep(_)) { return self.gen_native(n, this, args); }
+        if matches!(n, GenNext(_) | AsyncStep(_) | AgStep(_) | AgRet(_)) { return self.gen_native(n, this, args); }
         if matches!(n, ProxyCtor | ProxyRevocable | ProxyRevoke) { return self.proxy_native(n, args, nt); }
         if let GSlot(s, i) = n { return self.slot_get(s, i); }
         if let GSlotSet(s, i) = n { unsafe { (&mut *self.scripts[s as usize].s.get())[i as usize] = a(0); } return V::U; }
@@ -33,6 +33,8 @@ impl VM {
                 if n == CharCodeAt && st.is_ascii() { let i = args.first().map_or(0.0, to_n); return if i >= 0.0 && (i as usize) < st.len() { V::F(st.as_bytes()[i as usize] as f64) } else if i.is_nan() && !st.is_empty() { V::F(st.as_bytes()[0] as f64) } else { V::F(f64::NAN) }; }
                 // предел длины строки, как в V8: RangeError вместо гигабайтной аллокации
                 if let Some(m) = str_len_error(n, &st, args) { return self.throw_err(2, &m); }
+                if n == LocaleCompare { let o = self.to_str(&a(0)); return V::F(locale_cmp(&st, &o) as f64); }
+                if n == Normalize { let f = match a(0) { V::U => "NFC".to_string(), v => self.to_str(&v).to_string() }; if !matches!(f.as_str(), "NFC" | "NFD" | "NFKC" | "NFKD") { return self.throw_err(2, &format!("The normalization form should be one of NFC, NFD, NFKC, NFKD.")); } return V::S(normalize_str(&st, &f).into()); }
                 // не нужен текст по единицам: работаем с самой строкой
                 if matches!(n, ToLower | ToUpper | Trim | TrimStart | TrimEnd | Repeat | Concat | Normalize | StrValue) { return str_native::<u16>(n, &[], &st, args); }
                 // латиница: индекс байта = индекс единицы UTF-16, перекодировать не надо
@@ -42,6 +44,18 @@ impl VM {
                     None => { let w: Vec<u16> = st.encode_utf16().collect(); str_native::<u16>(n, &w, &st, args) }
                     Some(w) => str_native::<u16>(n, &w, &st, args),
                 }
+            }
+            IsWF | ToWF => {
+                if matches!(this, V::U | V::N) { return self.throw_err(1, "String.prototype method called on null or undefined"); }
+                let st = self.to_str(&this);
+                if n == IsWF { V::B(!st.contains('\u{fffd}')) } else { V::S(st) }
+            }
+            StrHtml(i) => {
+                if matches!(this, V::U | V::N) { return self.throw_err(1, "String.prototype method called on null or undefined"); }
+                let st = self.to_str(&this);
+                let (tag, attr) = [("a", "name"), ("big", ""), ("blink", ""), ("b", ""), ("tt", ""), ("font", "color"), ("font", "size"), ("i", ""), ("a", "href"), ("small", ""), ("strike", ""), ("sub", ""), ("sup", "")][i as usize];
+                let open = if attr.is_empty() { format!("<{}>", tag) } else { let v = self.to_str(&a(0)); format!("<{} {}=\"{}\">", tag, attr, v.replace('"', "&quot;")) };
+                V::S(format!("{}{}</{}>", open, st, tag).into())
             }
             StrIter => { let s = self.to_str(&this); let xs = s.chars().map(|c| V::S(c.to_string().into())).collect(); self.mk_iter_t(xs, 1) }
             LogErr => { let mut s = String::new(); for (i, x) in args.iter().enumerate() { if i > 0 { s.push(' ') } let t = self.to_str(x); s.push_str(&t); } eprintln!("{}", s); V::U }
@@ -83,6 +97,9 @@ impl VM {
             OKeys | OValues | OEntries => {
                 let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); }
                 let ks = self.own_keys(&o, true); let mut out = Vec::with_capacity(ks.len());
+                // строка и String-обёртка: индексы символов идут первыми
+                let sv: Option<Rc<str>> = match &o { V::S(t) => Some(t.clone()), V::O(m) => match &m.borrow().kind { Kind::Prim(V::S(t)) => Some(t.clone()), _ => None }, _ => None };
+                if let Some(t) = sv { let cs: Vec<u16> = t.encode_utf16().collect(); for (i, c) in cs.iter().enumerate() { let kv = V::S(i.to_string().into()); let ch = V::S(String::from_utf16_lossy(&[*c]).into()); out.push(match n { OKeys => kv, OValues => ch, _ => arr(vec![kv, ch]) }); } }
                 for k in ks {
                     let kv = V::S(self.keys[k as usize].clone());
                     match n { OKeys => out.push(kv), _ => { let v = self.get_prop(&o, k); if self.exc.is_some() { return V::U; } out.push(if n == OValues { v } else { arr(vec![kv, v]) }) } }
@@ -174,6 +191,9 @@ impl VM {
             }
             ROwnKeys => { let o = a(0); if let V::O(m) = &o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); let ks = self.px_own_keys_all(&m); return arr(ks.into_iter().map(|k| self.key_v(k)).collect()); } } let ks = self.own_keys(&o, false); let mut v: Vec<V> = ks.into_iter().map(|k| V::S(self.keys[k as usize].clone())).collect(); if let V::O(m) = &o { let syms: Vec<u32> = m.borrow().props.iter().map(|x| x.0).filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).collect(); for k in syms { v.push(V::Sym(k)); } } arr(v) }
             RDefProp => { let o = a(0); if !matches!(o, V::O(_) | V::C(_) | V::A(_)) { return self.throw_err(1, "Reflect.defineProperty called on non-object"); } let k = self.prop_key(&a(1)); if let V::O(m) = &o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return V::B(self.px_define(&m, k, &a(2))); } if m.borrow().hidden.iter().any(|&h| h == FROZEN || h == NOEXT) && (m.borrow().hidden.contains(&FROZEN) || m.borrow().props.pos(k).is_none()) { return V::B(false); } } self.define_by_desc(&o, k, &a(2)); V::B(self.exc.is_none()) }
+            StructClone => { let mut seen = FxHashMap::default(); match self.sclone(&a(0), &mut seen) { Some(v) => v, None => V::U } }
+            TplStr => match a(0) { V::Sym(_) => self.throw_err(1, "Cannot convert a Symbol value to a string"), v => V::S(self.to_str(&v)) },
+            ObjHasOwn => { let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } let k = self.prop_key(&a(1)); V::B(self.own_has(&o, k)) }
             HasOwn => { let k = self.prop_key(&a(0)); V::B(self.own_has(&this, k)) }
             OToString => {
                 if let V::O(_) = &this { let t = self.get_prop(&this, self.kk.tostringtag); if let V::S(s) = t { return V::S(format!("[object {}]", s).into()); } }
@@ -215,30 +235,19 @@ impl VM {
             }
             FToString => V::S("function () { [native code] }".into()),
             RetGlobal => self.global.clone(), Noop => V::U, RetThis => this,
-            NPrec | NExp => {
-                let x = match &this { V::F(f) => *f, V::O(o) => match &o.borrow().kind { Kind::Prim(V::F(f)) => *f, _ => f64::NAN }, _ => return self.throw_err(1, "Number.prototype.toPrecision requires that 'this' be a Number") };
-                let und = matches!(a(0), V::U);
-                let d = to_n(&a(0)); let d = if d.is_nan() { 0.0 } else { d.trunc() };
-                if !x.is_finite() { return V::S(num_str(x).into()); }
-                let fix_exp = |s: String| -> String { match s.split_once('e') { Some((m, e)) => { let e: i32 = e.parse().unwrap(); format!("{}e{}{}", m, if e < 0 { "-" } else { "+" }, e.abs()) } None => s } };
-                if n == NExp {
-                    if !und && !(0.0..=100.0).contains(&d) { return self.throw_err(2, "toExponential() argument must be between 0 and 100"); }
-                    V::S(fix_exp(if und { format!("{:e}", x) } else { format!("{:.*e}", d as usize, x) }).into())
-                } else {
-                    if und { return V::S(num_str(x).into()); }
-                    if !(1.0..=100.0).contains(&d) { return self.throw_err(2, "toPrecision() argument must be between 1 and 100"); }
-                    let p = d as usize;
-                    let es = format!("{:.*e}", p - 1, x);
-                    let e: i32 = es.split_once('e').unwrap().1.parse().unwrap();
-                    if x != 0.0 && (e < -6 || e >= p as i32) { V::S(fix_exp(es).into()) } else { V::S(format!("{:.*}", (p as i32 - 1 - if x == 0.0 { 0 } else { e }).max(0) as usize, x).into()) }
-                }
-            }
-            NToString | ToFixed => {
+            NToString | ToFixed | NToPrec | NToExp => {
                 let x = match &this { V::F(f) => *f, V::O(o) => match &o.borrow().kind { Kind::Prim(V::F(f)) => *f, _ => f64::NAN }, _ => return self.throw_err(1, "Number.prototype.toString requires that 'this' be a Number") };
                 if n == NToString {
                     let r = match a(0) { V::U => 10, v => to_n(&v) as u32 };
                     if !(2..=36).contains(&r) { return self.throw_err(2, "toString() radix must be between 2 and 36"); }
                     V::S(radix_str(x, r).into())
+                } else if n == NToPrec || n == NToExp {
+                    if matches!(a(0), V::U) && n == NToPrec { return V::S(num_str(x).into()); }
+                    let d = to_n(&a(0)); let d = if d.is_nan() { 0.0 } else { d.trunc() };
+                    if !x.is_finite() { return V::S(num_str(x).into()); }
+                    if n == NToPrec { if !(1.0..=100.0).contains(&d) { return self.throw_err(2, "toPrecision() argument must be between 1 and 100"); } }
+                    else if !(0.0..=100.0).contains(&d) { return self.throw_err(2, "toExponential() argument must be between 0 and 100"); }
+                    V::S(to_prec_exp(x, if matches!(a(0), V::U) { None } else { Some(d as usize) }, n == NToPrec).into())
                 } else {
                     let d = to_n(&a(0)); let d = if d.is_nan() { 0.0 } else { d.trunc() };
                     if !(0.0..=100.0).contains(&d) { return self.throw_err(2, "toFixed() digits argument must be between 0 and 100"); }
@@ -247,6 +256,7 @@ impl VM {
             }
             BoolToString => V::S(match &this { V::B(b) => if *b { "true" } else { "false" }, V::O(o) => match &o.borrow().kind { Kind::Prim(V::B(true)) => "true", _ => "false" }, _ => "false" }.into()),
             NIsFinite => V::B(matches!(a(0), V::F(f) if f.is_finite())), NIsNaN => V::B(matches!(a(0), V::F(f) if f.is_nan())),
+            NIsSafe => V::B(matches!(a(0), V::F(f) if f.is_finite() && f == f.trunc() && f.abs() <= 9007199254740991.0)),
             NIsInt => V::B(matches!(a(0), V::F(f) if f.is_finite() && f == f.trunc())),
             GIsNaN => V::B(self.num(&a(0)).is_nan()), GIsFinite => V::B(self.num(&a(0)).is_finite()),
             ParseInt => {
@@ -313,15 +323,29 @@ impl VM {
             }
             SymbolCtor => {
                 if nt { return self.throw_err(1, "Symbol is not a constructor"); }
-                self.sym_n += 1; let d = match a(0) { V::U => "".into(), v => self.to_str(&v) };
-                V::Sym(self.ks(&format!("\u{1}{}:{}", self.sym_n, d)))
+                self.sym_n += 1; let d = match a(0) { V::U => "!:".into(), v => format!(":{}", self.to_str(&v)) };
+                V::Sym(self.ks(&format!("\u{1}{}{}", self.sym_n, d)))
             }
             SymFor => { let d = self.to_str(&a(0)); V::Sym(self.ks(&format!("\u{1}for:{}", d))) }
             SymToString => match this { V::Sym(k) => V::S(format!("Symbol({})", self.sym_desc(k)).into()), _ => V::U },
-            SymDesc => match this { V::Sym(k) => V::S(self.sym_desc(k).into()), _ => V::U },
+            SymDesc => match this { V::Sym(k) => { let ks = &self.keys[k as usize]; if ks.ends_with("!:") && ks[1..ks.len() - 2].bytes().all(|b| b.is_ascii_digit()) { V::U } else { V::S(self.sym_desc(k).into()) } } _ => V::U },
+            SymKeyFor => match a(0) { V::Sym(k) => { let ks = self.keys[k as usize].clone(); match ks.strip_prefix("\u{1}for:") { Some(d) => V::S(d.into()), None => V::U } } _ => self.throw_err(1, "is not a symbol") },
+            MGroupBy => {
+                let Some(items) = self.iterate(&a(0)) else { return V::U };
+                let f = a(1); if !callable(&f) { return self.throw_err(1, "callback is not a function"); }
+                let m = new_o(&self.pr.map, Kind::Map(Box::new(MapData::default())));
+                for (i, it) in items.into_iter().enumerate() {
+                    let Some(k) = self.call_fn(&f, V::U, vec![it.clone(), V::F(i as f64)]) else { return V::U };
+                    let V::O(mo) = &m else { unreachable!() };
+                    let mut mb = mo.borrow_mut();
+                    let Kind::Map(d) = &mut mb.kind else { unreachable!() };
+                    match d.get(&k) { Some(V::A(g)) => g.borrow_mut().push(it), _ => d.set(k, arr(vec![it])) }
+                }
+                m
+            }
             MapCtor(set) | WMapCtor(set) => {
-                let weak = matches!(n, WMapCtor(_));
                 if !nt { return self.throw_err(1, "Constructor Map requires 'new'"); }
+                let weak = matches!(n, WMapCtor(_));
                 let o = if let V::O(_) = this { this } else { new_o(&self.pr.map, Kind::Plain) };
                 if let V::O(m) = &o { m.borrow_mut().kind = { let d = Box::new(if weak { MapData::new_weak() } else { MapData::default() }); if set { Kind::Set(d) } else { Kind::Map(d) } }; }
                 if !matches!(a(0), V::U | V::N) {
@@ -338,6 +362,9 @@ impl VM {
                 let V::O(m) = &this else { return self.throw_err(1, "Method Map.prototype called on incompatible receiver") };
                 let mut mb = m.borrow_mut();
                 let (d, set) = match &mut mb.kind { Kind::Map(d) => (d, false), Kind::Set(d) => (d, true), _ => { drop(mb); return self.throw_err(1, "Method Map.prototype called on incompatible receiver"); } };
+                if matches!(n, MSet | SAdd) && d.weak.is_some() && !matches!(a(0), V::O(_) | V::A(_) | V::C(_) | V::Re(_)) {
+                    drop(mb); return self.throw_err(1, if set { "Invalid value used in weak set" } else { "Invalid value used as weak map key" });
+                }
                 match n {
                     MGet => d.get(&a(0)).cloned().unwrap_or(V::U),
                     MSet | SAdd => { if set { d.set(a(0), V::U) } else { d.set(a(0), a(1)) } drop(mb); this }
@@ -351,9 +378,20 @@ impl VM {
                         self.mk_iter_t(xs, if set { 3 } else { 2 })
                     }
                     MForEach => {
-                        let items = d.items(); drop(mb); let f = a(0);
-                        if !callable(&f) { return self.throw_err(1, "forEach callback is not a function"); }
-                        for (k, v) in items { let args = if set { vec![k.clone(), k, this.clone()] } else { vec![v, k, this.clone()] }; if self.call_fn(&f, a(1), args).is_none() { return V::U; } }
+                        // живой обход: элементы, добавленные в ходе обхода, тоже посещаются, удалённые — нет
+                        d.lock += 1; drop(mb); let f = a(0);
+                        let unlock = |m: &Rc<RefCell<Obj>>| { if let Kind::Map(d) | Kind::Set(d) = &mut m.borrow_mut().kind { d.lock -= 1; } };
+                        if !callable(&f) { unlock(m); return self.throw_err(1, "forEach callback is not a function"); }
+                        let mut i = 0;
+                        loop {
+                            let ent = { let mb = m.borrow(); match &mb.kind { Kind::Map(d) | Kind::Set(d) => d.ents.get(i).cloned(), _ => None } };
+                            let Some(ent) = ent else { break };
+                            i += 1;
+                            let Some((k, v)) = ent else { continue };
+                            let args = if set { vec![k.clone(), k, this.clone()] } else { vec![v, k, this.clone()] };
+                            if self.call_fn(&f, a(1), args).is_none() { unlock(m); return V::U; }
+                        }
+                        unlock(m);
                         V::U
                     }
                     _ => unreachable!(),

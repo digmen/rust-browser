@@ -50,7 +50,10 @@ impl Comp {
                 let cooked = |q: &Value| q["value"]["cooked"].as_str().unwrap_or("").replace('\u{F8FF}', "\\u");
                 let k = self.konst(K::S(cooked(&qs[0]))); self.e(Op::Const, k);
                 for (i, x) in xs.iter().enumerate() {
-                    self.expr(x); self.e(Op::Bin, 0);
+                    // ${x}: строковое приведение (toString раньше valueOf), а не «+»
+                    if matches!(ty(x), "Literal" | "TemplateLiteral") { self.expr(x); }
+                    else { self.expr(&json!({"type":"CallExpression","callee":{"type":"Identifier","name":" tostr"},"arguments":[x.clone()],"optional":false})); }
+                    self.e(Op::Bin, 0);
                     let s = cooked(&qs[i + 1]); if !s.is_empty() { let k = self.konst(K::S(s)); self.e(Op::Const, k); self.e(Op::Bin, 0); }
                 }
             }
@@ -158,6 +161,7 @@ impl Comp {
                         self.e(Op::False, 0); self.e(Op::Bin, 12);
                     }
                     else if ty(a) == "MemberExpression" { match self.member_obj_key(a) { Some(k) => self.e(Op::DelProp, k), None => self.e(Op::DelElem, 0) } }
+                    else if ty(a) == "Identifier" && self.resolve(a["name"].as_str().unwrap()).is_some() { self.e(Op::False, 0); }
                     else { self.expr(a); self.e(Op::Pop, 0); self.e(Op::True, 0); }
                 }
                 "typeof" if ty(&e["argument"]) == "Identifier" && self.resolve(e["argument"]["name"].as_str().unwrap()).is_none() && e["argument"]["name"] != "undefined" => {
@@ -171,7 +175,21 @@ impl Comp {
             },
             "CallExpression" | "NewExpression" => {
                 let args = e["arguments"].as_array().unwrap();
-                let c = &e["callee"];
+                let mut c = &e["callee"];
+                // (o.m)() вызывает метод с this = o
+                while ty(c) == "ParenthesizedExpression" && matches!(ty(&c["expression"]), "MemberExpression" | "ParenthesizedExpression") { c = &c["expression"]; }
+                // (a?.b)(x): если a == null, вызывается undefined; иначе метод с this = a
+                if ty(e) == "CallExpression" && ty(&e["callee"]) == "ParenthesizedExpression" && ty(&e["callee"]["expression"]) == "ChainExpression"
+                    && ty(&e["callee"]["expression"]["expression"]) == "MemberExpression" && tru(&e["callee"]["expression"]["expression"]["optional"]) && ty(&e["callee"]["expression"]["expression"]["object"]) != "Super" {
+                    let m = &e["callee"]["expression"]["expression"]; let t = self.temp(); self.declare(&t);
+                    let id = json!({"type":"Identifier","name":t});
+                    let mem = json!({"type":"MemberExpression","object":id,"property":m["property"].clone(),"computed":m["computed"].clone(),"optional":false});
+                    let w = json!({"type":"ConditionalExpression",
+                        "test":{"type":"BinaryExpression","operator":"==","left":{"type":"AssignmentExpression","operator":"=","left":id,"right":m["object"].clone()},"right":{"type":"Literal","value":null,"raw":"null"}},
+                        "consequent":{"type":"CallExpression","callee":{"type":"Identifier","name":"undefined"},"arguments":e["arguments"].clone(),"optional":false},
+                        "alternate":{"type":"CallExpression","callee":mem,"arguments":e["arguments"].clone(),"optional":false}});
+                    self.expr(&w); return;
+                }
                 if ty(c) == "Super" {
                     let Some((Some(sn), init, _)) = self.cls.last().cloned() else { for a in args { self.expr(a) } self.unsup("super-call"); return; };
                     self.e(Op::This, 0); self.load(&sn);
@@ -181,7 +199,7 @@ impl Comp {
                 }
                 let method = ty(e) == "CallExpression" && ty(c) == "MemberExpression";
                 if method && ty(&c["object"]) == "Super" {
-                    self.e(Op::This, 0);
+                    self.expr(&json!({"type": "ThisExpression"}));
                     match self.member_obj_key(c) { Some(k) => self.e(Op::GetProp, k), None => self.e(Op::GetElem, 0) }
                 } else if method {
                     match self.member_obj_key(c) { Some(k) => self.e(Op::MethodGet, k), None => self.e(Op::MethodGetE, 0) }
@@ -199,9 +217,23 @@ impl Comp {
                     {"type":"ReturnStatement","argument":{"type":"Identifier","name":n}}]}}});
                 self.expr(&w)
             }
-            "FunctionExpression" | "ArrowFunctionExpression" => { let fid = self.func(e, false); self.e(Op::Closure, fid) }
+            "FunctionExpression" | "ArrowFunctionExpression" => { let mark = self.tdz_hits.len(); let fid = self.func(e, false); self.tdz_mark(mark); self.e(Op::Closure, fid) }
+            "ClassExpression" if e["id"]["name"].is_string() && self_ref(e) => {
+                // имя классового выражения видно внутри него: оборачиваем в функцию с объявлением класса
+                let mut d = e.clone(); d["type"] = json!("ClassDeclaration"); let n = e["id"]["name"].clone();
+                let w = json!({"type":"CallExpression","arguments":[],"optional":false,"callee":{"type":"FunctionExpression","params":[],"body":{"type":"BlockStatement","body":[
+                    d, {"type":"ReturnStatement","argument":{"type":"Identifier","name":n}}]}}});
+                self.expr(&w)
+            }
             "ClassExpression" => self.class(e),
             "AwaitExpression" => { self.expr(&e["argument"]); self.e(Op::Yield, 0); }
+            "YieldExpression" if self.f().kind == 3 => {
+                // в async-генераторе yield и yield* помечаются объектом-обёрткой, await идёт обычным Yield
+                let arg = if e["argument"].is_null() { json!({"type":"Identifier","name":"undefined"}) } else { e["argument"].clone() };
+                let key = if tru(&e["delegate"]) { "\u{1}ad" } else { "\u{1}ay" };
+                let w = json!({"type":"ObjectExpression","properties":[{"type":"Property","kind":"init","computed":false,"shorthand":false,"method":false,"key":{"type":"Literal","value":key},"value":arg}]});
+                self.expr(&w); self.e(Op::YieldStar, 0);
+            }
             "YieldExpression" => { if e["argument"].is_null() { self.e(Op::Undef, 0) } else { self.expr(&e["argument"]) } self.e(if tru(&e["delegate"]) { Op::YieldStar } else { Op::Yield }, 0); }
             "ArrayExpression" => {
                 let xs = e["elements"].as_array().unwrap();
@@ -211,6 +243,8 @@ impl Comp {
             }
             "ObjectExpression" => {
                 self.e(Op::NewObj, e["properties"].as_array().map_or(0, |a| a.len().min(64)) as u32);
+                let home = e["properties"].as_array().unwrap().iter().any(|p| ty(p) == "Property" && ty(&p["value"]) == "FunctionExpression" && has_super(&p["value"]));
+                if home { self.ncls += 1; let t = format!(" o{}", self.ncls); self.declare(&t); self.e(Op::Dup, 0); self.store(&t, false); self.cls.push((Some(t), None, false)); }
                 for p in e["properties"].as_array().unwrap() {
                     if ty(p) == "SpreadElement" { self.expr(&p["argument"]); self.e(Op::ObjSpread, 0); continue; }
                     let k = &p["key"];
@@ -231,6 +265,7 @@ impl Comp {
                         _ => self.e(Op::InitProp, kid),
                     }
                 }
+                if home { self.cls.pop(); }
             }
             " Def" => {
                 self.expr(&e["obj"]);
@@ -247,5 +282,14 @@ impl Comp {
             "MetaProperty" | "Super" | "ImportExpression" => { self.e(Op::Undef, 0); self.unsup(ty(e).to_string().as_str()); }
             _ => self.bad(e, true),
         }
+    }
+}
+
+// в поддереве есть super (для методов литерала объекта)
+pub(super) fn has_super(v: &Value) -> bool {
+    match v {
+        Value::Object(m) => ty(v) == "Super" || m.values().any(|x| matches!(x, Value::Object(_) | Value::Array(_)) && has_super(x)),
+        Value::Array(xs) => xs.iter().any(has_super),
+        _ => false,
     }
 }
