@@ -17,6 +17,29 @@ pub(super) fn find_u<T: PartialEq>(h: &[T], n: &[T], from: usize) -> Option<usiz
     if n.len() > h.len() { return None; }
     (from..=h.len() - n.len()).find(|&i| &h[i..i + n.len()] == n)
 }
+// Предел длины строки (как в V8: 2^29 - 24)
+pub(super) const MAX_STR: usize = (1 << 29) - 24;
+#[inline(always)]
+pub(super) fn cat_over(x: &V, y: &V) -> bool {
+    match (x, y) { (V::S(a), V::S(b)) => a.len() + b.len() > MAX_STR, (V::S(a), _) | (_, V::S(a)) => a.len() > MAX_STR - 64, _ => false }
+}
+// Проверка, что результат repeat/padStart/padEnd/concat не превысит предел; Some(сообщение) — бросить RangeError
+pub(super) fn str_len_error(n: Nat, st: &str, args: &[V]) -> Option<String> {
+    use Nat::*;
+    let a0 = args.first().map_or(f64::NAN, |v| match v { V::U => f64::NAN, v => to_n(v) });
+    match n {
+        Repeat => {
+            let k = if args.is_empty() { 0.0 } else { a0 };
+            if k < 0.0 || k.is_infinite() { return Some(format!("Invalid count value: {}", num_str(k))); }
+            let k = if k.is_nan() { 0.0 } else { k.trunc() };
+            if !st.is_empty() && k * st.len() as f64 > MAX_STR as f64 { return Some("Invalid string length".into()); }
+            None
+        }
+        PadStart | PadEnd => { let w = if a0.is_nan() { 0.0 } else { a0 }; if w > MAX_STR as f64 { Some("Invalid string length".into()) } else { None } }
+        Concat => { let tot: usize = st.len() + args.iter().map(|x| if let V::S(s) = x { s.len() } else { 0 }).sum::<usize>(); if tot > MAX_STR { Some("Invalid string length".into()) } else { None } }
+        _ => None,
+    }
+}
 pub(super) fn str_native<T: Unit>(n: Nat, s: &[T], st: &str, args: &[V]) -> V {
     use Nat::*;
     let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);

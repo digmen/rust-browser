@@ -136,7 +136,7 @@ impl VM {
         macro_rules! jump { ($l:expr) => {{ c.pos = unsafe { *f.labels.get_unchecked($l as usize) }; c.sp = 0; }} }
         macro_rules! bin { ($op:expr, $x:expr, $y:expr) => {{ let (op, x, y): (u32, &V, &V) = ($op, $x, $y);
             if let (V::F(_), V::F(_)) = (x, y) { binop(op, x, y) }
-            else if op != 39 && op != 40 && !matches!(x, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_)) && !matches!(y, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_)) { binop_slow(op, x, y) }
+            else if op != 39 && op != 40 && !matches!(x, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_)) && !matches!(y, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_)) && !(op == 0 && cat_over(x, y)) { binop_slow(op, x, y) }
             else { sync!(); let r = self.bin_slow(op, x, y); check!(); r } }} }
         loop {
             let t = code.next(&mut c);

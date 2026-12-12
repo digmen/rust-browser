@@ -29,6 +29,8 @@ impl VM {
                 if matches!(this, V::U | V::N) { return self.throw_err(1, "String.prototype method called on null or undefined"); }
                 let st = self.to_str(&this);
                 if n == CharCodeAt && st.is_ascii() { let i = args.first().map_or(0.0, to_n); return if i >= 0.0 && (i as usize) < st.len() { V::F(st.as_bytes()[i as usize] as f64) } else if i.is_nan() && !st.is_empty() { V::F(st.as_bytes()[0] as f64) } else { V::F(f64::NAN) }; }
+                // предел длины строки, как в V8: RangeError вместо гигабайтной аллокации
+                if let Some(m) = str_len_error(n, &st, args) { return self.throw_err(2, &m); }
                 // не нужен текст по единицам: работаем с самой строкой
                 if matches!(n, ToLower | ToUpper | Trim | TrimStart | TrimEnd | Repeat | Concat | Normalize | StrValue) { return str_native::<u16>(n, &[], &st, args); }
                 // латиница: индекс байта = индекс единицы UTF-16, перекодировать не надо
