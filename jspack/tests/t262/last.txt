@@ -1,61 +1,63 @@
-language/statements/class/dstr  1676 / 1920    87.3%
-ИТОГО 1676 / 1920  87.3%
+language/expressions/assignment/dstr   333 / 368     90.5%
+ИТОГО 333 / 368  90.5%
 
 По подкаталогам (больше всего падающих):
-  language/statements/class/dstr/async-gen-meth-ary-init-iter-get-err-array-prototype.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-ary-init-iter-get-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-ary-ptrn-elem-ary-val-null.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-ary-ptrn-elem-id-init-throws.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-ary-ptrn-elem-id-init-unresolvable.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-ary-ptrn-elem-id-iter-step-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-ary-ptrn-elem-id-iter-val-array-prototype.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-ary-ptrn-elem-id-iter-val-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-ary-ptrn-elem-obj-val-null.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-ary-ptrn-elem-obj-val-undef.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-ary-ptrn-elision-step-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-ary-ptrn-rest-id-elision-next-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-ary-ptrn-rest-id-iter-step-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-ary-ptrn-rest-id-iter-val-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-ary-init-iter-get-err-array-prototype.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-ary-init-iter-get-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elem-ary-val-null.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elem-id-init-throws.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elem-id-init-unresolvable.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elem-id-iter-step-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elem-id-iter-val-array-prototype.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elem-id-iter-val-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elem-obj-val-null.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elem-obj-val-undef.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-elision-step-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-rest-id-elision-next-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-rest-id-iter-step-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-ary-ptrn-rest-id-iter-val-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-obj-init-null.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-obj-init-undefined.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-id-get-value-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-id-init-throws.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-id-init-unresolvable.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-list-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-prop-ary-value-null.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-prop-eval-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-prop-id-get-value-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-prop-id-init-throws.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-prop-id-init-unresolvable.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-prop-obj-value-null.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-dflt-obj-ptrn-prop-obj-value-undef.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-obj-init-null.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-obj-init-undefined.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-obj-ptrn-id-get-value-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-obj-ptrn-id-init-throws.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-obj-ptrn-id-init-unresolvable.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-obj-ptrn-list-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-obj-ptrn-prop-ary-value-null.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-obj-ptrn-prop-eval-err.js упало    1 из 1   
-  language/statements/class/dstr/async-gen-meth-obj-ptrn-prop-id-get-value-err.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-iter-nrml-close-null.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-iter-rtrn-close-err.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-iter-rtrn-close-null.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-iter-rtrn-close.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-iter-thrw-close-err.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-iter-thrw-close.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-put-let.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-put-unresolvable-strict.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-trlg-iter-elision-iter-nrml-close-null.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-trlg-iter-list-nrml-close-null.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-trlg-iter-list-rtrn-close-err.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-trlg-iter-list-rtrn-close-null.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-trlg-iter-list-rtrn-close.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-trlg-iter-list-thrw-close-err.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-trlg-iter-list-thrw-close.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-trlg-iter-rest-rtrn-close-err.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-trlg-iter-rest-rtrn-close-null.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-trlg-iter-rest-rtrn-close.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-trlg-iter-rest-thrw-close-err.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-trlg-iter-rest-thrw-close.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elision-iter-nrml-close-null.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-empty-iter-close-null.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-rest-iter-rtrn-close-err.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-rest-iter-rtrn-close-null.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-rest-iter-rtrn-close.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-rest-iter-thrw-close-err.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-rest-iter-thrw-close.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-rest-lref-err.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-rest-put-let.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-rest-put-unresolvable-strict.js упало    1 из 1   
+  language/expressions/assignment/dstr/obj-id-put-let.js упало    1 из 1   
+  language/expressions/assignment/dstr/obj-id-put-unresolvable-strict.js упало    1 из 1   
+  language/expressions/assignment/dstr/obj-prop-put-let.js упало    1 из 1   
+  language/expressions/assignment/dstr/obj-prop-put-unresolvable-strict.js упало    1 из 1   
+  language/expressions/assignment/dstr/obj-rest-order.js упало    1 из 1   
+  language/expressions/assignment/dstr/array-elem-init-assignment.js упало    0 из 1   
+  language/expressions/assignment/dstr/array-elem-init-evaluation.js упало    0 из 1   
+  language/expressions/assignment/dstr/array-elem-init-fn-name-arrow.js упало    0 из 1   
+  language/expressions/assignment/dstr/array-elem-init-fn-name-class.js упало    0 из 1   
+  language/expressions/assignment/dstr/array-elem-init-fn-name-cover.js упало    0 из 1   
+  language/expressions/assignment/dstr/array-elem-init-fn-name-fn.js упало    0 из 1   
+  language/expressions/assignment/dstr/array-elem-init-fn-name-gen.js упало    0 из 1   
+  language/expressions/assignment/dstr/array-elem-init-in.js упало    0 из 1   
+  language/expressions/assignment/dstr/array-elem-init-let.js упало    0 из 1   
+  language/expressions/assignment/dstr/array-elem-init-order.js упало    0 из 1   
+  language/expressions/assignment/dstr/array-elem-init-simple-no-strict.js упало    0 из 1   
+  language/expressions/assignment/dstr/array-elem-init-yield-expr.js упало    0 из 1   
+  language/expressions/assignment/dstr/array-elem-init-yield-ident-invalid.js упало    0 из 1   
+  language/expressions/assignment/dstr/array-elem-init-yield-ident-valid.js упало    0 из 1   
+  language/expressions/assignment/dstr/array-elem-iter-get-err.js упало    0 из 1   
 
 Самые массовые причины падения:
-    112  необработанное исключение: Test#Error: Expected a Test#Error to be thrown but no exception was thrown at all
-     84  необработанное исключение: Test#Error: Expected a TypeError to be thrown but no exception was thrown at all
-     24  необработанное исключение: Test#Error: Expected a ReferenceError to be thrown but no exception was thrown at all
-     16  необработанное исключение: Test#Error: Expected SameValue(«#», «#») to be true
-      8  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Expected SameValue(«#», «#») to be true
+     14  необработанное исключение: Test#Error: Expected SameValue(«#», «#») to be true
+      8  необработанное исключение: Test#Error: Expected a ReferenceError to be thrown but no exception was thrown at all
+      6  необработанное исключение: Test#Error: Expected a TypeError to be thrown but no exception was thrown at all
+      3  необработанное исключение: TypeError: undefined is not a function
+      2  необработанное исключение: Test#Error: 
+      1  необработанное исключение: Test#Error: Expected a Test#Error to be thrown but no exception was thrown at all
+      1  необработанное исключение: Test#Error: Actual [#, z, a] and expected [#, z, a, Symbol(foo)] should have the same contents. 

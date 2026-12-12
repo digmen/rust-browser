@@ -13,9 +13,14 @@ impl VM {
         V::O(Rc::new(RefCell::new(Obj { props: Props::from_vec(vec![(self.kk.value, v), (self.kk.done, V::B(done))]), proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Hidden::new() })))
     }
     // всё, что отдаёт перебор for-of / Array.from / spread
+    // Array.prototype[Symbol.iterator] не подменён: массивы можно обходить напрямую
+    pub(super) fn arr_iter_ok(&mut self) -> bool {
+        let ap = self.pr.array.clone(); let k = self.kk.iter;
+        matches!(self.get_prop(&ap, k), V::Nat(Nat::Values))
+    }
     pub(super) fn iterate(&mut self, v: &V) -> Option<Vec<V>> {
         match v {
-            V::A(a) => { if self.guard_arrs != 0 && self.arr_special(a) { let a = a.clone(); return Some(self.arr_values(&a)); } return Some(a.borrow().iter().map(unh).collect()) }
+            V::A(a) if self.arr_iter_ok() => { if self.guard_arrs != 0 && self.arr_special(a) { let a = a.clone(); return Some(self.arr_values(&a)); } return Some(a.borrow().iter().map(unh).collect()) }
             V::S(s) => return Some(s.chars().map(|c| V::S(c.to_string().into())).collect()),
             V::O(o) => {
                 let mut ob = o.borrow_mut();

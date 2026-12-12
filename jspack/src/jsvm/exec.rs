@@ -312,8 +312,9 @@ impl VM {
                     if op == Op::IterVals && gen_of(&o).map_or(false, |g| g.borrow().kind == 1) { self.open_add(&o, tok, handlers.len()); push!(o); continue; }
                     if op == Op::IterVals {
                         // массив перебирается «вживую» (дописанное в цикле видно), прочие объекты — лениво, чтобы break вызывал return()
-                        if let V::A(_) = &o { push!(arr(vec![o, V::F(0.0)])); continue; }
-                        if Self::iter_lazy_kind(&o) {
+                        let slow_arr = matches!(&o, V::A(_)) && !self.arr_iter_ok();
+                        if let V::A(_) = &o { if !slow_arr { push!(arr(vec![o, V::F(0.0)])); continue; } }
+                        if slow_arr || Self::iter_lazy_kind(&o) {
                             match self.iter_open(&o) {
                                 None => { reload!(); check!(); }
                                 Some(Some(r)) => { self.open_add(&r, tok, handlers.len()); reload!(); push!(r); continue; }
@@ -365,7 +366,7 @@ impl VM {
                 Op::ArrRest => {
                     let src = pop!();
                     let take = a >= 0xFFFF_0000 && a != u32::MAX;
-                    if (a == u32::MAX || take) && matches!(src, V::A(_)) { push!(src); continue; }
+                    if (a == u32::MAX || take) && matches!(src, V::A(_)) { sync!(); let ok = self.arr_iter_ok(); reload!(); if ok { push!(src); continue; } }
                     sync!();
                     if take { match self.destructure_take(&src, (a & 0xffff) as usize) { Some(Ok(xs)) => { reload!(); push!(arr(xs)); continue; } Some(Err(e)) => { reload!(); throw!(e) } None => {} } }
                     let xs = self.iterate(&src); check!(); reload!();
