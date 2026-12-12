@@ -154,12 +154,14 @@ impl VM {
             if callable(&t.f) { if self.call_fn(&t.f, V::U, args).is_none() { let e = self.exc.take().unwrap(); self.report(&e, "в таймере"); } }
             tasks += 1;
             n += 1 + self.drain_micro();
+            self.gc_cycles(false);
         }
         for p in std::mem::take(&mut self.lp.unhandled) {
             if let Some(pr) = prom_of(&p) { let (h, v) = { let b = pr.borrow(); (b.handled, b.val.clone()) }; if !h { self.report(&v, "необработанный отказ обещания"); } }
         }
         for e in &self.lp.errors { eprintln!("ошибка {}", e); }
         self.lp.errors.clear();
+        self.gc_cycles(true);
         n
     }
     pub(super) fn idle_deadline(&mut self) -> V {

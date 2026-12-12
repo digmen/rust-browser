@@ -250,7 +250,7 @@ impl VM {
                 }
                 Op::Ret => { let v = pop!(); sync!(); if !self.open_iters.is_empty() { self.close_frame(tok, None); reload!(); } if let Some(t) = this_r { if !matches!(v, V::O(_) | V::A(_) | V::C(_) | V::Re(_)) { drop_v(v); return t } } return v }
                 Op::RetU => { sync!(); if !self.open_iters.is_empty() { self.close_frame(tok, None); reload!(); } return this_r.unwrap_or(V::U) }
-                Op::Closure => push!(V::C(Rc::new(Clo { fid: a, env: unsafe { me.unwrap_unchecked() }.clone(), obj: std::cell::OnceCell::new() }))),
+                Op::Closure => { let c = Rc::new(Clo { fid: a, env: unsafe { me.unwrap_unchecked() }.clone(), obj: std::cell::OnceCell::new() }); self.reg_clo(&c); push!(V::C(c)) }
                 Op::InitMeth | Op::InitMethE => {
                     let fv = pop!(); let k = if op == Op::InitMethE { let kv = pop!(); sync!(); let k = self.prop_key(&kv); check!(); k } else { a };
                     let o = last!().clone();

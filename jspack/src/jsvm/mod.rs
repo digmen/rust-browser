@@ -17,7 +17,7 @@ use std::time::Instant;
 #[macro_use] #[path = "../jtree.rs"] mod jtree;
 use jtree::Value;
 
-mod alloc; mod prog; mod census;
+mod alloc; mod prog; mod census; mod gc;
 mod parse; mod treeser;
 mod prescan; mod lazy;
 mod ins; mod astutil; mod loopfn;
