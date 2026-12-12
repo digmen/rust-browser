@@ -230,6 +230,25 @@ mod tests {
     }
 
     #[test]
+    fn post_is_not_retried_and_server_errors_are_plain_responses() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static POSTS: AtomicUsize = AtomicUsize::new(0);
+        let (base, h) = serve(|req, s, _| {
+            if req.starts_with("POST /drop ") { POSTS.fetch_add(1, Ordering::SeqCst); return false; }
+            if req.starts_with("GET /boom ") { let _ = s.write_all(b"HTTP/1.1 503 Service Unavailable\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"); }
+            else { ok(s, "x"); }
+            true
+        });
+        // запись нельзя повторять: сервер мог её уже принять
+        assert!(request("POST", &format!("{base}/drop"), &[], Some(b"a")).is_none());
+        assert_eq!(POSTS.load(Ordering::SeqCst), 1, "POST повторился после обрыва");
+        // 5xx — обычный ответ с кодом, а не сетевая ошибка
+        assert_eq!(get(&format!("{base}/boom")).unwrap().status, 503);
+        let _ = get(&format!("{base}/stop"));
+        h.join().unwrap();
+    }
+
+    #[test]
     fn atomic_write_replaces_file_and_leaves_no_temp() {
         let d = std::env::temp_dir().join(format!("net-test-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
