@@ -63,7 +63,17 @@ pub(super) struct Frame { pub(super) s: UnsafeCell<Vec<V>>, pub(super) up: Optio
 #[inline(always)] pub(super) fn heap(v: &V) -> bool { matches!(v, V::S(_) | V::A(_) | V::O(_) | V::C(_) | V::It(_) | V::Re(_) | V::Acc(_) | V::Big(_)) }
 #[inline(always)] pub(super) fn drop_v(v: V) { if heap(&v) { drop(v) } else { std::mem::forget(v) } }
 #[inline(always)] pub(super) fn set_v(x: &mut V, r: V) { if heap(x) { *x = r } else { unsafe { std::ptr::write(x, r) } } }
-pub(super) const FROZEN: u32 = u32::MAX; pub(super) const NOEXT: u32 = u32::MAX - 1;
+pub(super) const FROZEN: u32 = u32::MAX; pub(super) const NOEXT: u32 = u32::MAX - 1; pub(super) const SEALED: u32 = u32::MAX - 2;
+// признаки свойства лежат в hidden вместе с неперечисляемыми: ключ с битом = «только чтение» / «нельзя настраивать и удалять»
+pub(super) const RO_BIT: u32 = 1 << 30; pub(super) const NC_BIT: u32 = 1 << 29;
+impl Obj {
+    #[inline] pub(super) fn is_ro(&self, k: u32) -> bool { !self.hidden.is_empty() && (self.hidden.contains(&FROZEN) || self.hidden.contains(&(k | RO_BIT))) }
+    #[inline] pub(super) fn is_nc(&self, k: u32) -> bool { !self.hidden.is_empty() && (self.hidden.contains(&FROZEN) || self.hidden.contains(&SEALED) || self.hidden.contains(&(k | NC_BIT))) }
+    #[inline] pub(super) fn no_ext(&self) -> bool { !self.hidden.is_empty() && self.hidden.contains(&NOEXT) }
+    pub(super) fn set_flag(&mut self, k: u32, bit: u32, on: bool) { let x = k | bit; if on { if !self.hidden.contains(&x) { self.hidden.push(x) } } else if !self.hidden.is_empty() { self.hidden.retain(|y| *y != x) } }
+    // убрать все следы ключа (после delete): неперечисляемость и признаки
+    pub(super) fn forget_key(&mut self, k: u32) { if !self.hidden.is_empty() { self.hidden.retain(|y| *y != k && *y != (k | RO_BIT) && *y != (k | NC_BIT)) } }
+}
 pub(super) fn new_o(proto: &V, kind: Kind) -> V { V::O(Rc::new(RefCell::new(Obj { props: Props::default(), proto: proto.clone(), kind, hidden: Hidden::new() }))) }
 pub(super) fn callable(v: &V) -> bool { match v { V::C(_) | V::Nat(_) => true, V::O(o) => matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)), _ => false } }
 pub(super) fn is_index(s: &str) -> bool { !s.is_empty() && s.len() < 11 && s.bytes().all(|b| b.is_ascii_digit()) && (s == "0" || !s.starts_with('0')) && s.parse::<u64>().map_or(false, |x| x < u32::MAX as u64) }

@@ -1,0 +1,14 @@
+{value: 1, writable: false, enumerable: false, configurable: false} [] {}
+1
+["TypeError:Cannot redefine property: a", "ok", "TypeError:Cannot redefine property: a", "TypeError:Cannot redefine property: a", "TypeError:Cannot redefine property: a", "TypeError:Cannot redefine property: a"]
+7 true function
+["TypeError: Cannot assign to read only property 'k' of object '#<Object>'", "TypeError: Cannot delete property 'k' of #<Object>", "TypeError: Cannot assign to read only property 'a' of object '#<Object>'", "TypeError: Cannot add property z, object is not extensible", "TypeError: Cannot delete property 'a' of #<Object>", "ok", "TypeError: Cannot add property c, object is not extensible", "TypeError: Cannot delete property 'b' of #<Object>", "TypeError: Cannot set property x of #<Object> which has only a getter"]
+false {a: 1} true true false
+{a: 2} false true
+{} true true false
+true false true false
+["TypeError", "TypeError", "TypeError", "TypeError", "TypeError"] [1, 2, 3] true true
+[5, 2] true false
+{value: 2, writable: false, enumerable: false, configurable: true} {value: "f", writable: false, enumerable: false, configurable: true} {value: 0, writable: true, enumerable: false, configurable: false}
+false false false false
+["TypeError", "TypeError"]

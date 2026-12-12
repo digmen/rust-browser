@@ -35,10 +35,10 @@ impl VM {
         install(self, &mut cp, f0, false, false, &mut stat);
         self.host.stat = stat;
         let nf = &self.fns[nfid as usize];
-        let (seg, start, nslots, nparams, leaf, args_slot, sloppy, rest, kind) = (nf.seg, nf.start, nf.nslots, nf.nparams, nf.leaf, nf.args_slot, nf.sloppy, nf.rest, nf.kind);
+        let (seg, start, nslots, nparams, leaf, args_slot, sloppy, rest, kind) = (nf.seg, nf.start, nf.nslots, nf.nparams, nf.leaf, nf.args_slot, nf.sloppy, nf.rest, nf.kind); let strict = nf.strict;
         let labels = nf.labels.clone();
         let old = &mut self.fns[fid as usize];
-        *old = Box::new(FnRt { seg, start, nslots, nparams, labels, leaf, args_slot, sloppy, rest, name: old.name, kind, lazy: false });
+        *old = Box::new(FnRt { seg, start, nslots, nparams, labels, leaf, args_slot, sloppy, strict, rest, name: old.name, kind, lazy: false });
         self.host.comp = Some(cp);
     }
     pub(super) fn invoke(&mut self, f: V, this: V, n: usize) -> V {
@@ -146,6 +146,8 @@ impl VM {
             Some((l, sl)) => { sync!(); self.st.truncate(sl); reload!(); push!(v); c.pos = f.labels[l as usize]; c.sp = 0; continue; }
             None => { sync!(); self.exc = Some(v); return V::U; } } }} }
         macro_rules! check { () => { if self.exc.is_some() { let v = self.exc.take().unwrap(); throw!(v) } } }
+        // после записи свойства: отказ (только чтение и т.п.) в строгом коде — TypeError, в нестрогом молчим
+        macro_rules! check_set { () => {{ if self.ro_fail.is_some() { let m = self.ro_fail.take().unwrap(); if f.strict { self.throw_err(1, &m); } } check!() }} }
         macro_rules! jump { ($l:expr) => {{ c.pos = unsafe { *f.labels.get_unchecked($l as usize) }; c.sp = 0; }} }
         macro_rules! bin { ($op:expr, $x:expr, $y:expr) => {{ let (op, x, y): (u32, &V, &V) = ($op, $x, $y);
             if let (V::F(_), V::F(_)) = (x, y) { binop(op, x, y) }
@@ -170,9 +172,9 @@ impl VM {
                 Op::DecL => { let x = unsafe { &mut *slots.add(a as usize) }; let r = if let V::Big(b) = x { V::Big(Rc::new(**b - 1)) } else { V::F(to_n(x) - 1.0) }; set_v(x, r) }
                 Op::LBinJF => { let x = pop!(); let r = bin!(b & 0xff, &x, unsafe { &*slots.add((b >> 8) as usize) }); let t = truthy(&r); drop_v(r); drop_v(x); if !t { jump!(a) } }
                 Op::IBinJF => { let x = pop!(); let yv = V::F((b >> 8) as f64); let r = bin!(b & 0xff, &x, &yv); let t = truthy(&r); drop_v(r); drop_v(x); if !t { jump!(a) } }
-                Op::SetElemP => { let v = pop!(); let k = pop!(); let o = pop!(); sync!(); self.set_elem_fast(&o, &k, v); drop_v(k); check!() }
-                Op::LLSetElemP => { let o = pop!(); let (k, v) = unsafe { (&*slots.add(a as usize), &*slots.add(b as usize)) }; let v = v.clone(); sync!(); self.set_elem_fast(&o, k, v); check!() }
-                Op::SetPropP => { let v = pop!(); let o = pop!(); sync!(); self.set_prop(&o, a, v); check!() }
+                Op::SetElemP => { let v = pop!(); let k = pop!(); let o = pop!(); sync!(); self.set_elem_fast(&o, &k, v); drop_v(k); check_set!() }
+                Op::LLSetElemP => { let o = pop!(); let (k, v) = unsafe { (&*slots.add(a as usize), &*slots.add(b as usize)) }; let v = v.clone(); sync!(); self.set_elem_fast(&o, k, v); check_set!() }
+                Op::SetPropP => { let v = pop!(); let o = pop!(); sync!(); self.set_prop(&o, a, v); check_set!() }
                 Op::LLGetElem => { let (o, k) = unsafe { (&*slots.add(a as usize), &*slots.add(b as usize)) }; sync!(); let v = self.get_elem_fast(o, k); check!(); push!(v) }
                 Op::LGetProp => { let o = unsafe { &*slots.add(a as usize) }; sync!(); let v = self.get_prop(o, b); check!(); push!(v) }
                 Op::Bin => { let b = pop!(); let x = last!(); let r = bin!(a, &*x, &b); set_v(x, r); drop_v(b) }
@@ -201,7 +203,7 @@ impl VM {
                 Op::JTK => { if truthy(last!()) { jump!(a) } else { drop_v(pop!()) } }
                 Op::JNK => { if !matches!(last!(), V::U | V::N) { jump!(a) } else { drop_v(pop!()) } }
                 Op::GetProp => { let o = pop!(); sync!(); let v = self.get_prop(&o, a); check!(); push!(v) }
-                Op::SetProp => { let v = pop!(); let o = pop!(); sync!(); self.set_prop(&o, a, v.clone()); check!(); push!(v) }
+                Op::SetProp => { let v = pop!(); let o = pop!(); sync!(); self.set_prop(&o, a, v.clone()); check_set!(); push!(v) }
                 Op::GetElem => {
                     let k = pop!(); let o = pop!();
                     sync!(); let v = self.get_elem_fast(&o, &k); check!();
@@ -209,16 +211,16 @@ impl VM {
                 }
                 Op::SetElem => {
                     let v = pop!(); let k = pop!(); let o = pop!();
-                    sync!(); self.set_elem_fast(&o, &k, v.clone()); check!();
+                    sync!(); self.set_elem_fast(&o, &k, v.clone()); check_set!();
                     drop_v(k); push!(v)
                 }
                 Op::UpdProp => {
                     let o = pop!(); sync!(); let ov = self.get_prop(&o, a >> 2); check!(); let old = self.num(&ov); let new = old + if a & 2 != 0 { 1.0 } else { -1.0 };
-                    self.set_prop(&o, a >> 2, V::F(new)); check!(); push!(V::F(if a & 1 != 0 { old } else { new }))
+                    self.set_prop(&o, a >> 2, V::F(new)); check_set!(); push!(V::F(if a & 1 != 0 { old } else { new }))
                 }
                 Op::UpdElem => {
                     let k = pop!(); let o = pop!(); sync!(); let ov = self.get_elem(&o, &k); check!(); let old = self.num(&ov); let new = old + if a & 2 != 0 { 1.0 } else { -1.0 };
-                    self.set_elem(&o, &k, V::F(new)); check!(); push!(V::F(if a & 1 != 0 { old } else { new }))
+                    self.set_elem(&o, &k, V::F(new)); check_set!(); push!(V::F(if a & 1 != 0 { old } else { new }))
                 }
                 Op::Dup => { let v = last!().clone(); push!(v) }
                 Op::Dup2 => { let (x, y) = unsafe { ((*top.sub(2)).clone(), (*top.sub(1)).clone()) }; push!(x); push!(y) }
@@ -366,7 +368,7 @@ impl VM {
                 Op::TplObj => {
                     let raw = pop!(); let cooked = pop!();
                     let v = match self.tpl.get(&a) { Some(v) => v.clone(), None => {
-                        sync!(); let kr = self.ks("raw"); self.set_prop(&cooked, kr, raw); reload!();
+                        sync!(); let kr = self.ks("raw"); if let V::A(ra) = &raw { self.arr_set_st(ra, 3, false); } self.set_prop(&cooked, kr, raw); if let V::A(ca) = &cooked { self.arr_set_st(ca, 3, false); } reload!();
                         self.tpl.insert(a, cooked.clone()); cooked } };
                     push!(v)
                 }
@@ -383,15 +385,16 @@ impl VM {
                 Op::TryPush => { sync!(); handlers.push((a, self.st.len())) }
                 Op::TryPop => { handlers.pop(); }
                 Op::Throw => { let v = pop!(); throw!(v) }
-                Op::DelProp => { let o = pop!(); match &o { V::O(m) => m.borrow_mut().props.retain(|(k, _)| *k != a), V::C(c) => self.fobj(c).borrow_mut().props.retain(|(k, _)| *k != a), V::Re(r) => { if let Some(m) = r.obj.get() { m.borrow_mut().props.retain(|(k, _)| *k != a) } } _ => {} } push!(V::B(true)) }
+                Op::DelProp => { let o = pop!(); sync!(); let ok = self.delete_key(&o, a); if !ok && f.strict { let m = format!("Cannot delete property '{}' of #<Object>", self.key_disp(a)); self.throw_err(1, &m); check!() } push!(V::B(ok)) }
                 Op::DelElem => {
-                    let k = pop!(); let o = pop!();
+                    let k = pop!(); let o = pop!(); sync!(); let mut ok = true;
                     match (&o, self.elem_key(&k)) {
-                        (V::A(x), Ok(i)) => { if let Some(e) = x.borrow_mut().get_mut(i) { *e = V::H; } }
-                        (V::O(m), r) => { let kid = match r { Ok(i) => self.key(i.to_string().into()), Err(k) => k }; m.borrow_mut().props.retain(|(k, _)| *k != kid); }
+                        (V::A(x), Ok(i)) => { if self.arr_st(x) >= 2 { ok = x.borrow().get(i).map_or(true, |e| matches!(e, V::H)); } else if let Some(e) = x.borrow_mut().get_mut(i) { *e = V::H; } }
+                        (V::O(_), r) | (V::C(_), r) | (V::Re(_), r) => { let kid = match r { Ok(i) => self.key(i.to_string().into()), Err(k) => k }; ok = self.delete_key(&o, kid); }
                         _ => {}
                     }
-                    push!(V::B(true))
+                    if !ok && f.strict { self.throw_err(1, "Cannot delete property of frozen or sealed object"); check!() }
+                    push!(V::B(ok))
                 }
             }
         }

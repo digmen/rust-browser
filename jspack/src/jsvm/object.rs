@@ -94,20 +94,21 @@ impl VM {
             V::O(m) => {
                 let acc = {
                     let mut mb = m.borrow_mut();
-                    let fz = !mb.hidden.is_empty() && mb.hidden.contains(&FROZEN);
-                    match mb.props.at_mut(k) { Some(x) => { if let V::Acc(a) = &x.1 { Some(a.1.clone()) } else { if !fz { x.1 = v; } return; } } None => None }
+                    let ro = mb.is_ro(k);
+                    match mb.props.at_mut(k) { Some(x) => { if let V::Acc(a) = &x.1 { Some(a.1.clone()) } else { if !ro { x.1 = v; drop(mb); return; } drop(mb); self.set_fail(o, k, 0); return; } } None => None }
                 };
-                if let Some(st) = acc { self.call_setter(st, o, v); return; }
-                if self.n_setters > 0 || k == self.kk.proto { if let Some(st) = self.find_setter(o, k) { self.call_setter(st, o, v); return; } }
-                let mut mb = m.borrow_mut(); if !mb.hidden.is_empty() && mb.hidden.contains(&NOEXT) { return; } mb.props.push((k, v));
+                if let Some(st) = acc { if matches!(st, V::U) { self.set_fail(o, k, 1); } else { self.call_setter(st, o, v); } return; }
+                if self.n_setters > 0 || k == self.kk.proto { if let Some(st) = self.find_setter(o, k) { if matches!(st, V::U) { self.set_fail(o, k, 1); } else { self.call_setter(st, o, v); } return; } }
+                let mut mb = m.borrow_mut(); if mb.no_ext() { drop(mb); self.set_fail(o, k, 2); return; } mb.props.push((k, v));
             }
             V::A(a) => {
                 if k == self.k_length {
+                    if self.guard_arrs != 0 && self.arr_st(a) >= 2 { let cur = a.borrow().len(); let n = self.num(&v); if n as usize != cur { self.set_fail(o, k, 0); return; } }
                     let n = self.num(&v); let cur = a.borrow().len(); if n < 0.0 || n != n.trunc() || n > 4.0e9 || n as usize > MAX_DENSE { self.throw_err(2, "Invalid array length"); return; }
                     a.borrow_mut().resize(n as usize, V::H); return;
                 }
                 let t = &self.keys[k as usize];
-                if is_index(t) { let i: usize = t.parse().unwrap(); let cur = a.borrow().len(); if i >= cur && !arr_grow_ok(cur, i.saturating_add(1)) { self.throw_err(2, "Invalid array length"); return; } let mut ab = a.borrow_mut(); if i >= ab.len() { ab.resize(i + 1, V::H); } ab[i] = v; return; }
+                if is_index(t) { let i: usize = t.parse().unwrap(); let cur = a.borrow().len(); if self.guard_arrs != 0 && self.arr_write_blocked(a, i, cur) { return; } if i >= cur && !arr_grow_ok(cur, i.saturating_add(1)) { self.throw_err(2, "Invalid array length"); return; } let mut ab = a.borrow_mut(); if i >= ab.len() { ab.resize(i + 1, V::H); } ab[i] = v; return; }
                 let a = a.clone(); self.arr_set_extra(&a, k, v);
             }
             V::C(c) => { if k == self.kk.prototype { self.define_own(o, k, v, true); return; } let m = self.fobj(c); let mo = V::O(m); self.set_prop(&mo, k, v) }
@@ -119,6 +120,21 @@ impl VM {
             }
             _ => {}
         }
+    }
+    // запись отвергнута: запоминаем причину, строгий код бросит TypeError, нестрогий промолчит
+    pub(super) fn set_fail(&mut self, o: &V, k: u32, why: u8) {
+        if self.ro_fail.is_some() { return; }
+        let kd = self.key_disp(k); let od = if matches!(o, V::A(_)) { "[object Array]".to_string() } else { "#<Object>".to_string() };
+        let m = match why { 0 => format!("Cannot assign to read only property '{}' of object '{}'", kd, od), 1 => format!("Cannot set property {} of {} which has only a getter", kd, od), _ => format!("Cannot add property {}, object is not extensible", kd) };
+        self.ro_fail = Some(Box::new(m));
+    }
+    // delete: false, если свойство нельзя настроить (заморожен/запечатан/defineProperty без configurable)
+    pub(super) fn delete_key(&mut self, o: &V, kid: u32) -> bool {
+        let m = match o { V::O(m) => m.clone(), V::C(c) => match c.obj.get() { Some(m) => m.clone(), None => return true }, V::Re(r) => match r.obj.get() { Some(m) => m.clone(), None => return true }, _ => return true };
+        let mut mb = m.borrow_mut();
+        if mb.props.pos(kid).is_none() { return true; }
+        if mb.is_nc(kid) { return false; }
+        mb.props.retain(|(k, _)| *k != kid); mb.forget_key(kid); true
     }
     pub(super) fn init_acc(&mut self, o: &V, k: u32, set: u32, f: V) {
         let fo; let o = if let V::C(c) = o { fo = V::O(self.fobj(c)); &fo } else { o };
@@ -151,6 +167,7 @@ impl VM {
         match (o, k) {
             (V::A(arr), V::F(x)) if *x >= 0.0 && *x == x.trunc() && *x < 4.0e9 => {
                 let i = *x as usize; let cur = arr.borrow().len();
+                if self.guard_arrs != 0 && self.arr_write_blocked(arr, i, cur) { return; }
                 if i >= cur && !arr_grow_ok(cur, i + 1) { self.throw_err(2, "Invalid array length"); return; }
                 let mut arr = arr.borrow_mut();
                 if i < arr.len() { set_v(&mut arr[i], v) } else { arr.resize(i + 1, V::H); arr[i] = v; }
@@ -160,7 +177,7 @@ impl VM {
     }
     pub(super) fn set_elem(&mut self, o: &V, k: &V, v: V) {
         match (o, self.elem_key(k)) {
-            (V::A(a), Ok(i)) => { let cur = a.borrow().len(); if i >= cur && !arr_grow_ok(cur, i.saturating_add(1)) { self.throw_err(2, "Invalid array length"); return; } let mut a = a.borrow_mut(); if i >= a.len() { a.resize(i + 1, V::H); } a[i] = v; }
+            (V::A(a), Ok(i)) => { let cur = a.borrow().len(); if self.guard_arrs != 0 && self.arr_write_blocked(a, i, cur) { return; } if i >= cur && !arr_grow_ok(cur, i.saturating_add(1)) { self.throw_err(2, "Invalid array length"); return; } let mut a = a.borrow_mut(); if i >= a.len() { a.resize(i + 1, V::H); } a[i] = v; }
             (V::O(m), Ok(i)) if matches!(m.borrow().kind, Kind::Typed(_)) => { let t = if let Kind::Typed(t) = &m.borrow().kind { t.clone() } else { unreachable!() }; let x = self.num(&v); t.set(i, x); }
             (_, Ok(i)) => { let k = self.key(i.to_string().into()); self.set_prop(o, k, v) }
             (_, Err(k)) => self.set_prop(o, k, v),
@@ -286,39 +303,98 @@ impl VM {
         }
     }
     pub(super) fn descriptor(&mut self, o: &V, k: u32) -> V {
-        let found: Option<(V, bool)> = match o {
-            V::O(m) => { let mb = m.borrow(); mb.props.at(k).map(|(_, v)| (v.clone(), !mb.hidden.contains(&k))) }
-            V::C(c) => { if k == self.kk.prototype { Some((self.fn_prototype(c), false)) } else { c.obj.get().and_then(|m| { let mb = m.borrow(); mb.props.at(k).map(|(_, v)| (v.clone(), !mb.hidden.contains(&k))) }) } }
-            V::A(_) | V::S(_) => if self.own_has(o, k) { let v = self.get_prop(o, k); Some((v, k != self.k_length)) } else { None },
-            _ => None,
-        };
-        let Some((v, en)) = found else { return V::U };
+        // (значение, перечислимо, записываемо, настраиваемо)
+        let mut found: Option<(V, bool, bool, bool)> = None;
+        let from_obj = |m: &Rc<RefCell<Obj>>| { let mb = m.borrow(); mb.props.at(k).map(|(_, v)| (v.clone(), !mb.hidden.contains(&k), !mb.is_ro(k), !mb.is_nc(k))) };
+        match o {
+            V::O(m) => found = from_obj(m),
+            V::C(c) => {
+                if k == self.kk.prototype { let pv = self.fn_prototype(c); let m = self.fobj(c); let (w, cf) = { let mb = m.borrow(); (!mb.is_ro(k), !mb.is_nc(k)) }; found = Some((pv, false, w, cf && false)); }
+                else { found = c.obj.get().and_then(|m| from_obj(m)); if found.is_none() && (k == self.kk.name || k == self.k_length) { let v = self.get_prop(o, k); found = Some((v, false, false, true)); } }
+            }
+            V::Re(r) => found = r.obj.get().and_then(|m| from_obj(m)),
+            V::A(a) => if self.own_has(o, k) {
+                let st = self.arr_st(a);
+                let v = self.get_prop(o, k);
+                found = Some((v, k != self.k_length, if k == self.k_length { st < 3 } else { st < 3 }, k != self.k_length && st < 2));
+            },
+            V::S(_) => if self.own_has(o, k) { let v = self.get_prop(o, k); found = Some((v, k != self.k_length, false, false)); },
+            _ => {}
+        }
+        let Some((v, en, wr, cf)) = found else { return V::U };
         let d = new_o(&self.pr.object, Kind::Plain);
         let (kv, kg, kset, ke, kc, kw) = (self.kk.value, self.kk.get, self.kk.set, self.kk.enumerable, self.kk.configurable, self.kk.writable);
         if let V::O(dm) = &d {
             let mut dm = dm.borrow_mut();
-            match v { V::Acc(acc) => { dm.props.push((kg, acc.0.clone())); dm.props.push((kset, acc.1.clone())); } v => { dm.props.push((kv, v)); dm.props.push((kw, V::B(true))); } }
-            dm.props.push((ke, V::B(en))); dm.props.push((kc, V::B(true)));
+            match v { V::Acc(acc) => { dm.props.push((kg, acc.0.clone())); dm.props.push((kset, acc.1.clone())); } v => { dm.props.push((kv, v)); dm.props.push((kw, V::B(wr))); } }
+            dm.props.push((ke, V::B(en))); dm.props.push((kc, V::B(cf)));
         }
         d
     }
+    // состояние массива (0 обычный, 1 не расширяется, 2 запечатан, 3 заморожен)
+    #[inline] pub(super) fn arr_st(&self, a: &Rc<RefCell<Vec<V>>>) -> u8 {
+        if self.arr_state.is_empty() { return 0; }
+        match self.arr_state.get(&(Rc::as_ptr(a) as usize)) { Some((w, s)) if w.strong_count() > 0 => *s, _ => 0 }
+    }
+    // guard: писать в такой массив нельзя (пользовательский freeze/seal); у шаблонных строк только пометка для isFrozen
+    // запись в массив по индексу отвергнута? (заморожен — любая; запечатан/не расширяется — только за конец)
+    pub(super) fn arr_write_blocked(&mut self, a: &Rc<RefCell<Vec<V>>>, i: usize, cur: usize) -> bool {
+        let st = self.arr_st(a); if st == 0 { return false; }
+        let hole = i < cur && matches!(a.borrow()[i], V::H);
+        let bad = st >= 3 && !hole || (i >= cur || hole) && st >= 1;
+        if bad { let m = if i >= cur || hole { format!("Cannot add property {}, object is not extensible", i) } else { format!("Cannot assign to read only property '{}' of object '[object Array]'", i) }; if self.ro_fail.is_none() { self.ro_fail = Some(Box::new(m)); } }
+        bad
+    }
+    pub(super) fn arr_set_st(&mut self, a: &Rc<RefCell<Vec<V>>>, st: u8, guard: bool) {
+        if guard { self.guard_arrs += 1; }
+        if self.arr_state.len() > 256 { self.arr_state.retain(|_, e| e.0.strong_count() > 0); }
+        let e = self.arr_state.entry(Rc::as_ptr(a) as usize).or_insert_with(|| (Rc::downgrade(a), 0));
+        e.0 = Rc::downgrade(a); if st > e.1 { e.1 = st; }
+    }
     pub(super) fn define_by_desc(&mut self, o: &V, k: u32, d: &V) {
         if !matches!(d, V::O(_)) { self.throw_err(1, "Property description must be an object"); return; }
-        let (kg, kset, kv, ke) = (self.kk.get, self.kk.set, self.kk.value, self.kk.enumerable);
-        let hg = self.has_prop(d, kg); let hs = self.has_prop(d, kset);
+        let (kg, kset, kv, ke, kc, kw) = (self.kk.get, self.kk.set, self.kk.value, self.kk.enumerable, self.kk.configurable, self.kk.writable);
+        let (hg, hs, hv, he, hc, hw) = (self.has_prop(d, kg), self.has_prop(d, kset), self.has_prop(d, kv), self.has_prop(d, ke), self.has_prop(d, kc), self.has_prop(d, kw));
+        let gv = if hg { self.get_prop(d, kg) } else { V::U }; let sv = if hs { self.get_prop(d, kset) } else { V::U };
+        if (hg && !matches!(gv, V::U) && !callable(&gv)) { self.throw_err(1, &format!("Getter must be a function: {}", to_s(&gv))); return; }
+        if (hs && !matches!(sv, V::U) && !callable(&sv)) { self.throw_err(1, &format!("Setter must be a function: {}", to_s(&sv))); return; }
+        if (hg || hs) && (hv || hw) { self.throw_err(1, "Invalid property descriptor. Cannot both specify accessors and a value or writable attribute"); return; }
+        let ev = if he { let e = self.get_prop(d, ke); truthy(&e) } else { false };
+        let cv = if hc { let e = self.get_prop(d, kc); truthy(&e) } else { false };
+        let wv = if hw { let e = self.get_prop(d, kw); truthy(&e) } else { false };
+        let vv = if hv { self.get_prop(d, kv) } else { V::U };
+        // объект, в котором лежат признаки свойства (у массивов и строк признаков нет)
+        let cell: Option<Rc<RefCell<Obj>>> = match o { V::O(m) => Some(m.clone()), V::C(c) => Some(self.fobj(c)), V::Re(r) => Some(self.reobj(r)), _ => None };
         let existed = self.own_has(o, k);
-        let en = if self.has_prop(d, ke) { let e = self.get_prop(d, ke); truthy(&e) } else if existed { match o { V::O(m) => !m.borrow().hidden.contains(&k), _ => true } } else { false };
+        let cur: Option<(V, bool, bool, bool)> = if existed { let dsc = self.descriptor(o, k); if matches!(dsc, V::U) { None } else { let (a, b, c, e) = (self.get_prop(&dsc, kv), self.get_prop(&dsc, ke), self.get_prop(&dsc, kw), self.get_prop(&dsc, kc)); let g = self.has_prop(&dsc, kg); let acc = if g { Some((self.get_prop(&dsc, kg), self.get_prop(&dsc, kset))) } else { None }; Some((if let Some((x, y)) = acc { V::Acc(Rc::new((x, y))) } else { a }, truthy(&b), truthy(&c), truthy(&e))) } } else { None };
+        if let Some((cvv, cen, cwr, ccf)) = &cur {
+            if !*ccf && cell.is_some() {
+                let is_acc = matches!(cvv, V::Acc(_));
+                let mut bad = (hc && cv) || (he && ev != *cen);
+                if (hg || hs) && !is_acc { bad = true; }
+                if (hv || hw) && is_acc { bad = true; }
+                if !bad { if let V::Acc(a) = cvv { if (hg && !seq_eq(&gv, &a.0)) || (hs && !seq_eq(&sv, &a.1)) { bad = true; } } else if !*cwr { if (hw && wv) || (hv && !same_value(&vv, cvv)) { bad = true; } } }
+                if bad { self.throw_err(1, &format!("Cannot redefine property: {}", self.key_disp(k))); return; }
+            }
+        } else if let Some(m) = &cell { if m.borrow().no_ext() { self.throw_err(1, &format!("Cannot define property {}, object is not extensible", self.key_disp(k))); return; } }
+        let (cur_v, cen, cwr, ccf) = match &cur { Some(x) => (Some(x.0.clone()), x.1, x.2, x.3), None => (None, false, false, false) };
+        let en = if he { ev } else { cen }; let cf = if hc { cv } else { ccf };
         if hg || hs {
-            let old = match o { V::O(m) => m.borrow().props.at(k).and_then(|(_, v)| if let V::Acc(a) = v { Some((a.0.clone(), a.1.clone())) } else { None }), _ => None };
-            let g = if hg { self.get_prop(d, kg) } else { old.as_ref().map_or(V::U, |x| x.0.clone()) };
-            let s = if hs { self.get_prop(d, kset) } else { old.as_ref().map_or(V::U, |x| x.1.clone()) };
+            let old = match &cur_v { Some(V::Acc(a)) => Some((a.0.clone(), a.1.clone())), _ => None };
+            let g = if hg { gv } else { old.as_ref().map_or(V::U, |x| x.0.clone()) };
+            let s = if hs { sv } else { old.as_ref().map_or(V::U, |x| x.1.clone()) };
             if !matches!(s, V::U) { self.n_setters += 1; }
             self.define_own(o, k, V::Acc(Rc::new((g, s))), !en);
+            if let Some(m) = &cell { let mut mb = m.borrow_mut(); mb.set_flag(k, RO_BIT, false); mb.set_flag(k, NC_BIT, !cf); }
         } else {
-            let v = if self.has_prop(d, kv) { self.get_prop(d, kv) } else if existed { self.get_prop(o, k) } else { V::U };
+            let wr = if hw { wv } else if matches!(cur_v, Some(V::Acc(_))) { false } else { cwr };
+            let v = if hv { vv } else if let Some(V::Acc(_)) = cur_v { V::U } else if let Some(c) = cur_v { c } else { V::U };
             self.define_own(o, k, v, !en);
+            if let Some(m) = &cell { let mut mb = m.borrow_mut(); mb.set_flag(k, RO_BIT, !wr); mb.set_flag(k, NC_BIT, !cf); }
         }
     }
     pub(super) fn prop_key(&mut self, v: &V) -> u32 { match v { V::Sym(k) => *k, v => { let s = self.to_str(v); self.ks(&s) } } }
 
 }
+
+pub(super) fn same_value(a: &V, b: &V) -> bool { match (a, b) { (V::F(p), V::F(q)) => (p.is_nan() && q.is_nan()) || (p == q && p.is_sign_negative() == q.is_sign_negative()), _ => seq_eq(a, b) } }

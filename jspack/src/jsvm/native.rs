@@ -4,6 +4,12 @@ use super::*;
 impl VM {
     // ---------- вызов встроенной функции ----------
     pub(super) fn native(&mut self, n: Nat, this: V, args: &[V], nt: bool) -> V {
+        let r = self.native_inner(n, this, args, nt);
+        // встроенные функции пишут через Set с броском: отказ записи — всегда TypeError
+        if self.ro_fail.is_some() { let m = self.ro_fail.take().unwrap(); if self.exc.is_none() && !matches!(n, Nat::RSet) { return self.throw_err(1, &m); } }
+        r
+    }
+    pub(super) fn native_inner(&mut self, n: Nat, this: V, args: &[V], nt: bool) -> V {
         use Nat::*;
         let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
         if matches!(n, ReTest | ReExec | Match | MatchAll | Replace | ReplaceAll | Split | Search | RegExpCtor) { return self.re_native(n, this, args); }
@@ -14,7 +20,16 @@ impl VM {
         if let GSlotSet(s, i) = n { unsafe { (&mut *self.scripts[s as usize].s.get())[i as usize] = a(0); } return V::U; }
         if matches!(n, ABufCtor | ABufLen | ABufSlice | ABufIsView | TACtor(_) | TAFrom(_) | TAOf(_) | TALen | TAByteLen | TAByteOff | TABuf | TASet | TASub | DVCtor | DVGet(_) | DVSet(_)
             | TEncCtor | TDecCtor | TEncode | TDecode | Btoa | Atob) { return self.typed_native(n, this, args, nt); }
-        if let V::A(_) = this { if let Some(v) = self.arr_native(n, &this, args) { return v; } }
+        if let V::A(arc) = &this {
+            if self.guard_arrs != 0 && matches!(n, Push | Pop | Shift | Unshift | Splice | Reverse | Sort | Fill) {
+                let st = self.arr_st(arc);
+                if st >= 3 || (st >= 1 && matches!(n, Push | Unshift) && !args.is_empty()) || (st >= 2 && matches!(n, Pop | Shift | Splice) && arc.borrow().len() > 0) {
+                    let m = match n { Push | Unshift => format!("Cannot add property {}, object is not extensible", arc.borrow().len()), Pop | Shift => "Cannot delete property of [object Array]".to_string(), _ => "Cannot assign to read only property '0' of object '[object Array]'".to_string() };
+                    return self.throw_err(1, &m);
+                }
+            }
+            if let Some(v) = self.arr_native(n, &this, args) { return v; }
+        }
         if let Some(t) = ta_of(&this) { if let Some(v) = self.ta_arr_method(n, &this, t, args) { return v; } }
         if let V::O(o) = &this {
             let plain = !matches!(o.borrow().kind, Kind::Prim(_) | Kind::Map(_) | Kind::Set(_));
@@ -140,8 +155,26 @@ impl VM {
                 match &o { V::O(m) => m.borrow_mut().proto = p, V::C(c) => self.fobj(c).borrow_mut().proto = p, V::Re(r) => self.reobj(r).borrow_mut().proto = p, _ => {} }
                 o
             }
-            OFreeze(l) => { if let V::O(o) = &a(0) { let mut ob = o.borrow_mut(); if !ob.hidden.contains(&NOEXT) { ob.hidden.push(NOEXT) } if l == 3 && !ob.hidden.contains(&FROZEN) { ob.hidden.push(FROZEN) } } a(0) }
-            OIsFrozen(l) => { let r = match &a(0) { V::O(o) => { let ob = o.borrow(); let f = ob.hidden.contains(&FROZEN); let ne = ob.hidden.contains(&NOEXT); match l { 3 => f || (ne && ob.props.is_empty()), 2 => ne, _ => !ne } } _ => l != 1 }; V::B(r) }
+            OFreeze(l) => {
+                let x = a(0);
+                let cell = match &x { V::O(o) => Some(o.clone()), V::C(c) => Some(self.fobj(c)), V::Re(r) => Some(self.reobj(r)), _ => None };
+                if let Some(o) = cell { let mut ob = o.borrow_mut(); if !ob.hidden.contains(&NOEXT) { ob.hidden.push(NOEXT) } let f = if l == 3 { FROZEN } else if l == 2 { SEALED } else { 0 }; if f != 0 && !ob.hidden.contains(&f) { ob.hidden.push(f) } }
+                if let V::A(arr) = &x { self.arr_set_st(arr, l, true); }
+                x
+            }
+            OIsFrozen(l) => {
+                let x = a(0);
+                let cell = match &x { V::O(o) => Some(o.clone()), V::C(c) => c.obj.get().cloned(), V::Re(r) => r.obj.get().cloned(), _ => None };
+                let r = match &x {
+                    V::A(arr) => { let st = self.arr_st(arr); match l { 3 => st >= 3 || (st >= 1 && arr.borrow().is_empty() && self.arr_extra(arr).is_none()), 2 => st >= 2 || (st >= 1 && arr.borrow().is_empty()), _ => st == 0 } }
+                    V::O(_) | V::C(_) | V::Re(_) => match cell {
+                        Some(o) => { let ob = o.borrow(); let ne = ob.no_ext();
+                            match l { 1 => !ne, 2 => ne && ob.props.iter().all(|(k, _)| ob.is_nc(*k)), _ => ne && ob.props.iter().all(|(k, v)| ob.is_nc(*k) && (matches!(v, V::Acc(_)) || ob.is_ro(*k))) } }
+                        None => l == 1,
+                    },
+                    _ => l != 1 };
+                V::B(r)
+            }
             OIs => { let (x, y) = (a(0), a(1)); V::B(match (&x, &y) { (V::F(p), V::F(q)) => (p.is_nan() && q.is_nan()) || (p == q && p.is_sign_negative() == q.is_sign_negative()), _ => seq_eq(&x, &y) }) }
             // Object.groupBy(items, f): объект без прототипа, ключ — результат f, значение — массив элементов
             OGroupBy => {
@@ -175,19 +208,19 @@ impl VM {
                 if matches!(r, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) { r } else { th }
             }
             RGet => { let (o, k) = (a(0), a(1)); self.get_elem(&o, &k) }
-            RSet => { let (o, k) = (a(0), a(1)); self.set_elem(&o, &k, a(2)); V::B(self.exc.is_none()) }
+            RSet => { let (o, k) = (a(0), a(1)); self.set_elem(&o, &k, a(2)); let ok = self.ro_fail.take().is_none(); V::B(self.exc.is_none() && ok) }
             RHas => { let (o, k) = (a(0), a(1)); self.op_in(&k, &o) }
             RDelete => {
                 let (o, k) = (a(0), a(1));
                 match (&o, self.elem_key(&k)) {
                     (V::A(x), Ok(i)) => { if let Some(e) = x.borrow_mut().get_mut(i) { *e = V::H; } }
-                    (V::O(m), r) => { let kid = match r { Ok(i) => self.ks(&i.to_string()), Err(k) => k }; m.borrow_mut().props.retain(|(k, _)| *k != kid); }
+                    (V::O(_), r) => { let kid = match r { Ok(i) => self.ks(&i.to_string()), Err(k) => k }; return V::B(self.delete_key(&o, kid)); }
                     _ => {}
                 }
                 V::B(true)
             }
             ROwnKeys => { let o = a(0); let ks = self.own_keys(&o, false); let mut v: Vec<V> = ks.into_iter().map(|k| V::S(self.keys[k as usize].clone())).collect(); if let V::O(m) = &o { let syms: Vec<u32> = m.borrow().props.iter().map(|x| x.0).filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).collect(); for k in syms { v.push(V::Sym(k)); } } arr(v) }
-            RDefProp => { let _ = self.native(ODefProp, V::U, args, false); V::B(self.exc.is_none()) }
+            RDefProp => { let _ = self.native(ODefProp, V::U, args, false); V::B(self.exc.take().is_none()) }
             StructClone => { let mut seen = FxHashMap::default(); match self.sclone(&a(0), &mut seen) { Some(v) => v, None => V::U } }
             TplStr => match a(0) { V::Sym(_) => self.throw_err(1, "Cannot convert a Symbol value to a string"), v => V::S(self.to_str(&v)) },
             ObjHasOwn => { let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } let k = self.prop_key(&a(1)); V::B(self.own_has(&o, k)) }
