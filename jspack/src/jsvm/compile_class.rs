@@ -35,7 +35,10 @@ impl Comp {
             let msg = format!("Class constructor {} cannot be invoked without 'new'", cname);
             let chk = json!({"type":"IfStatement","test":{"type":"BinaryExpression","operator":"===","left":{"type":"MetaProperty","meta":{"type":"Identifier","name":"new"},"property":{"type":"Identifier","name":"target"}},"right":{"type":"Identifier","name":"undefined"}},
                 "consequent":{"type":"ThrowStatement","argument":{"type":"NewExpression","callee":{"type":"Identifier","name":"TypeError"},"arguments":[{"type":"Literal","value":msg.clone(),"raw":serde_json::to_string(&msg).unwrap()}]}},"alternate":null});
-            f["body"]["body"].as_array_mut().unwrap().insert(0, chk);
+            let arr = f["body"]["body"].as_array_mut().unwrap();
+            let mut v: Vec<Value> = std::mem::take(arr).into_vec();
+            v.insert(0, chk);
+            *arr = v.into_boxed_slice();
         }
         if !derived && has_init {
             let call = json!({"type":"ExpressionStatement","expression":{"type":"CallExpression","callee":{"type":"MemberExpression","object":{"type":"Identifier","name":inm},
