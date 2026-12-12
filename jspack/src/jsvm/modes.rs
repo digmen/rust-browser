@@ -99,6 +99,7 @@ fn open_page(vm: &mut VM, mut cp: Comp, args: &Args, dir: &str, live: bool) {
     let ks = vm.ks("stringify"); let fs = vm.get_prop(&js, ks);
     vm.st.push(rep); vm.st.push(V::N); vm.st.push(V::F(1.0));
     let txt = vm.invoke(fs, js, 3); let txt = vm.to_str(&txt).to_string();
+    mem_dbg("end");
     print!("{}", vm.out);
     if let Some(p) = args.opt("--report") { std::fs::write(p, &txt).unwrap(); }
     eprintln!("страница: объекты браузера {:.0} мс, разбор и скрипты {:.0} мс, всего {:.0} мс; скриптов без ошибок {}, с ошибкой {}; задач из очереди {}; исходник {} байт, перевод {:.0} мс, выполнение {:.0} мс, сеть {:.0} мс за {} запросов",
@@ -115,6 +116,7 @@ let lz = std::env::var("JSVM_LAZY").map_or(false, |v| v == "1");
 if lz { vm.host.lazy_thr = 1; cp.cur_src = Some(Rc::from(psrc.as_str())); cp.cur_shift = 0; }
 let v = parse_tree_opt(&psrc, if lz { 1 } else { 0 }, false).expect("программа не разобралась");
 let (pfid, top) = load_script(vm, cp, &v, plain, nofuse, st);
+drop(v); mem_dbg("loaded");
 assert!(cp.bad.is_empty() && cp.unsup.is_empty(), "в программе есть неподдержанное: {:?} {:?}", cp.bad, cp.unsup);
 let (mut src_bytes, mut yt_nodes, mut yt_files) = (0usize, 0usize, 0usize);
 if let Some(dir) = args.opt("--with") {
@@ -133,6 +135,7 @@ for _ in 0..reps {
     vm.event_loop();
     best = best.min(t0.elapsed().as_secs_f64() * 1000.0);
 }
+mem_dbg("end");
 print!("{}", vm.out);
 eprintln!("ms {:.1}  ({}; команд программы {}, всего команд {}, видов команд {}, правил {}, глубина {}, байт без сжатия {}, сжато {})",
     best, if plain { "без сжатия" } else { "из сжатого" }, st.prog_ins, st.all_ins, st.kinds, st.rules, st.depth, st.plain_bytes, st.comp_bytes);

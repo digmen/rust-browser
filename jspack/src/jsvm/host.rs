@@ -1,6 +1,9 @@
 // Хозяин страницы: обращения dom.js к движку, загрузка скриптов, сеть, eval.
 use super::*;
 
+// после перевода скрипта такого размера (байт) возвращаем освобождённую память ОС
+pub(super) const TRIM_MIN: usize = 100_000;
+
 // ---------- обращения страницы к движку ----------
 #[derive(Default)]
 pub(super) struct Host {
@@ -164,8 +167,10 @@ impl VM {
         self.host.stat = stat; self.host.comp = Some(cp);
         if dbg_big { eprintln!("MEM script {} байт: после перевода (дерево ещё живо): {}", src.len(), mem_line()); }
         // большое дерево освобождаем в другом потоке, чтобы не ждать
-        if src.len() > 50_000 { std::thread::spawn(move || drop(tree)); } else { drop(tree); }
+        // для крупных скриптов ждём освобождения: чужие потоки возвращают блоки хозяину лениво, а trim_memory должен их увидеть
+        if src.len() > 50_000 { let h = std::thread::spawn(move || drop(tree)); if src.len() >= TRIM_MIN { let _ = h.join(); } } else { drop(tree); }
         if dbg_big { eprintln!("MEM script {} байт: после освобождения дерева: {}", src.len(), mem_line()); }
+        if src.len() >= TRIM_MIN { trim_memory(); if dbg_big { eprintln!("MEM script {} байт: после trim: {}", src.len(), mem_line()); } }
         self.host.src_bytes += src.len(); self.host.t_compile += t0.elapsed().as_secs_f64() * 1000.0;
         let t1 = Instant::now();
         let k = self.ks(rk);
@@ -174,6 +179,8 @@ impl VM {
         let saved = self.exc.take();
         let r = exec_script_keep(self, pfid, &top);
         self.host.t_exec += t1.elapsed().as_secs_f64() * 1000.0;
+        // выполнение больших скриптов оставляет после себя разобранные заново тела и временные значения
+        if src.len() >= TRIM_MIN { trim_memory(); }
         if !with_value { prog("run", self.host.src_bytes, self.host.ok + self.host.failed.len() + 1); }
         match r {
             None => { if saved.is_some() { self.exc = saved; } if with_value { let g = self.global.clone(); Ok(self.get_prop(&g, k)) } else { Ok(V::U) } }
