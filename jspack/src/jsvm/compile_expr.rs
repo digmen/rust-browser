@@ -199,7 +199,7 @@ impl Comp {
                     {"type":"ReturnStatement","argument":{"type":"Identifier","name":n}}]}}});
                 self.expr(&w)
             }
-            "FunctionExpression" | "ArrowFunctionExpression" => { let fid = self.func(e, false); self.e(Op::Closure, fid) }
+            "FunctionExpression" | "ArrowFunctionExpression" => { let mark = self.tdz_hits.len(); let fid = self.func(e, false); self.tdz_mark(mark); self.e(Op::Closure, fid) }
             "ClassExpression" => self.class(e),
             "AwaitExpression" => { self.expr(&e["argument"]); self.e(Op::Yield, 0); }
             "YieldExpression" => { if e["argument"].is_null() { self.e(Op::Undef, 0) } else { self.expr(&e["argument"]) } self.e(if tru(&e["delegate"]) { Op::YieldStar } else { Op::Yield }, 0); }

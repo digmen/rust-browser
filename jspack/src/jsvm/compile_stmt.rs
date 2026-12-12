@@ -58,16 +58,35 @@ impl Comp {
         Some(n)
     }
     pub(super) fn stmt(&mut self, s: &Value) {
+        if matches!(ty(s), "ForStatement" | "ForInStatement" | "ForOfStatement") {
+            let hd = head_decls(s);
+            if !hd.is_empty() {
+                let g = self.enter_block(&hd, any_closure(&s["body"]), false, false);
+                self.stmt_inner(s);
+                self.leave_block(g, false);
+                return;
+            }
+        }
+        self.stmt_inner(s)
+    }
+    fn stmt_inner(&mut self, s: &Value) {
         if matches!(ty(s), "ForStatement" | "WhileStatement" | "DoWhileStatement" | "ForInStatement" | "ForOfStatement") {
-            if let Some(n) = self.iter_scope(s) { self.stmt(&n); return; }
+            if let Some(n) = self.iter_scope(s) { self.stmt_inner(&n); return; }
         }
         match ty(s) {
             "ExpressionStatement" => self.expr_drop(&s["expression"]),
             "VariableDeclaration" => for d in s["declarations"].as_array().unwrap() {
-                if !d["init"].is_null() { if let Some(n) = d["id"]["name"].as_str() { self.name_next(&d["init"], n) } self.expr(&d["init"]); self.bind(&d["id"]); }
-                else if s["kind"] != "var" && ty(&d["id"]) == "Identifier" { self.e(Op::Undef, 0); self.bind(&d["id"]); }
+                if !d["init"].is_null() { if let Some(n) = d["id"]["name"].as_str() { self.name_next(&d["init"], n) } self.expr(&d["init"]); self.declaring = true; self.bind(&d["id"]); self.declaring = false; }
+                else if s["kind"] != "var" && ty(&d["id"]) == "Identifier" { self.e(Op::Undef, 0); self.declaring = true; self.bind(&d["id"]); self.declaring = false; }
+                if s["kind"] != "var" { let mut ns = Vec::new(); pat_names(&d["id"], &mut ns); self.tdz_done(&ns); }
             },
-            "BlockStatement" => for x in s["body"].as_array().unwrap() { self.stmt(x); },
+            "BlockStatement" => {
+                let xs = s["body"].as_array().unwrap();
+                let ds = lex_decls(xs);
+                let g = self.enter_block(&ds, if ds.is_empty() { false } else { any_closure(&s["body"]) }, true, false);
+                for x in xs { self.stmt(x); }
+                self.leave_block(g, false);
+            }
             "IfStatement" => {
                 let (le, lx) = (self.label(), self.label());
                 self.expr(&s["test"]); self.e(Op::JF, le); self.stmt(&s["consequent"]);
@@ -100,7 +119,7 @@ impl Comp {
                 self.e(if ty(s) == "ForInStatement" { Op::IterKeys } else { Op::IterVals }, 0); self.store(&tmp, false);
                 self.place(lt); self.load(&tmp); self.e(Op::IterNext, lx);
                 let l = &s["left"];
-                if ty(l) == "VariableDeclaration" { self.bind(&l["declarations"][0]["id"]) } else { self.bind(l) }
+                if ty(l) == "VariableDeclaration" { self.declaring = true; self.bind(&l["declarations"][0]["id"]); self.declaring = false } else { self.bind(l) }
                 self.loop_push(lx, lt); self.stmt(&s["body"]); self.f().loops.pop();
                 self.e(Op::Jmp, lt); self.place(lx);
                 if ty(s) == "ForOfStatement" { self.load(&tmp); self.e(Op::IterEnd, 0); }
@@ -117,7 +136,11 @@ impl Comp {
                 }
                 self.e(Op::Jmp, def);
                 self.loop_push(lx, NOC);
+                let all: Vec<Value> = cases.iter().flat_map(|c| c["consequent"].as_array().unwrap().iter().cloned()).collect();
+                let ds = lex_decls(&all);
+                let g = self.enter_block(&ds, !ds.is_empty() && any_closure(&s["cases"]), true, false);
                 for (c, &l) in cases.iter().zip(&ls) { self.place(l); for x in c["consequent"].as_array().unwrap() { self.stmt(x); } }
+                self.leave_block(g, false);
                 self.f().loops.pop(); self.place(lx);
             }
             "LabeledStatement" => {
@@ -143,8 +166,11 @@ impl Comp {
                 if !h.is_null() {
                     let lf = self.label();
                     if has_fin { self.e(Op::TryPush, lf); self.f().tries.push((true, fin.clone(), depth)); }
-                    if h["param"].is_null() { self.e(Op::Pop, 0) } else { self.bind(&h["param"]) }
+                    let cd: Vec<(String, bool)> = if h["param"].is_null() { Vec::new() } else { let mut ns = Vec::new(); pat_names(&h["param"], &mut ns); ns.into_iter().map(|n| (n.to_string(), false)).collect() };
+                    let g = self.enter_block(&cd, !cd.is_empty() && any_closure(&h["body"]), false, false);
+                    if h["param"].is_null() { self.e(Op::Pop, 0) } else { self.declaring = true; self.bind(&h["param"]); self.declaring = false }
                     self.stmt(&h["body"]);
+                    self.leave_block(g, false);
                     if has_fin { self.f().tries.pop(); self.e(Op::TryPop, 0); self.stmt(fin); self.e(Op::Jmp, lx); }
                     self.place(lf);
                 }
@@ -172,7 +198,7 @@ impl Comp {
                     self.e(Op::Jmp, t)
                 } _ => self.bad(s, false) }
             }
-            "ClassDeclaration" => { self.class(s); let n = s["id"]["name"].as_str().unwrap_or(" ").to_string(); self.store(&n, false); }
+            "ClassDeclaration" => { self.class(s); let n = s["id"]["name"].as_str().unwrap_or(" ").to_string(); self.declaring = true; self.store(&n, false); self.declaring = false; self.tdz_done(&[&n]); }
             "FunctionDeclaration" | "EmptyStatement" | "DebuggerStatement" => {}
             _ => self.bad(s, false),
         }

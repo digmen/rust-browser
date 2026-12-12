@@ -35,7 +35,7 @@ impl Comp {
             f["body"]["body"].as_array_mut().unwrap().insert(0, call);
         }
         let fid = self.func(&f, false); self.e(Op::Closure, fid); self.store(&cn, false);
-        if ty(c) == "ClassDeclaration" { if let Some(nm) = c["id"]["name"].as_str() { self.load(&cn); self.store(nm, false); } }
+        if ty(c) == "ClassDeclaration" { if let Some(nm) = c["id"]["name"].as_str() { self.load(&cn); self.declaring = true; self.store(nm, false); self.declaring = false; self.tdz_done(&[nm]); } }
         if derived { self.load(&cn); self.load(&sn); self.e(Op::ClsExt, 0); }
         for m in meths {
             let st = tru(&m["static"]); self.cls.last_mut().unwrap().2 = st;
