@@ -1,0 +1,17 @@
+# ожидания по text.html; box = getBoundingClientRect из Chrome (окно 800x600)
+box #w 10 10 150 60
+box #nw 10 100 100 20
+box #ne 10 140 100 20
+box #c 10 180 200 20
+box #r 10 220 200 20
+lines #w 3
+lines #nw 1
+text #nw …
+ink 10 100 100 20 20 2500
+ink 110 100 100 20 0 0
+ink 110 140 100 20 0 0
+ink 10 140 100 20 20 2500
+ink 10 180 80 20 0 0
+ink 95 180 45 20 20 300
+ink 10 220 150 20 0 0
+ink 185 220 25 20 10 300

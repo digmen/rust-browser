@@ -1,0 +1,23 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>flex</title>
+<style>
+body{margin:0;background:#fff;font:16px/20px Arial}
+.row{position:absolute;left:10px;width:300px;display:flex;background:#eeeeee}
+.row div{height:20px}
+#r1{top:10px}#r1 div{flex:1 1 0}
+#r2{top:50px;gap:10px}#r2 div{width:50px}
+#r3{top:90px;justify-content:space-between}#r3 div{width:40px}
+#r4{top:130px;height:60px;align-items:center}#r4 div{width:30px}
+#r5{top:210px;flex-wrap:wrap;width:100px}#r5 div{width:40px}
+#r6{top:290px;flex-direction:column;height:100px;width:60px}#r6 div{height:20px}
+#r7{top:410px}#r7 .g{flex-grow:1;width:0}#r7 .f{width:50px}
+</style></head>
+<body>
+<div class="row" id="r1"><div id="r1a" style="background:#ff0000"></div><div id="r1b" style="background:#00ff00"></div><div id="r1c" style="background:#0000ff"></div></div>
+<div class="row" id="r2"><div id="r2a" style="background:#ff0000"></div><div id="r2b" style="background:#00ff00"></div></div>
+<div class="row" id="r3"><div id="r3a" style="background:#ff0000"></div><div id="r3b" style="background:#00ff00"></div><div id="r3c" style="background:#0000ff"></div></div>
+<div class="row" id="r4"><div id="r4a" style="background:#ff0000"></div></div>
+<div class="row" id="r5"><div id="r5a" style="background:#ff0000"></div><div id="r5b" style="background:#00ff00"></div><div id="r5c" style="background:#0000ff"></div></div>
+<div class="row" id="r6"><div id="r6a" style="background:#ff0000"></div><div id="r6b" style="background:#00ff00"></div></div>
+<div class="row" id="r7"><div class="f" id="r7a" style="background:#ff0000"></div><div class="g" id="r7b" style="background:#00ff00"></div><div class="f" id="r7c" style="background:#0000ff"></div></div>
+</body></html>

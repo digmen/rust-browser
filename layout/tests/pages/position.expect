@@ -1,0 +1,18 @@
+# ожидания по position.html; box = getBoundingClientRect из Chrome (окно 800x600)
+box #rel 20 10 50 50
+box #box 100 100 200 200
+box #abs 110 120 50 50
+box #abr 240 240 50 50
+box #fix 730 5 50 50
+box #st 0 450 50 50
+box #z1 400 50 50 50
+box #z2 420 70 50 50
+fill 20 10 50 50 ff0000
+px 105 105 eeeeee
+fill 110 120 50 50 00ff00
+fill 240 240 50 50 0000ff
+fill 730 5 50 50 ff00ff
+# z-index: красный с z-index 1 поверх синего
+px 430 80 ff0000
+px 460 110 0000ff
+fill 0 450 50 50 ffff00

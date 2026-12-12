@@ -1,0 +1,266 @@
+//! Стили: из правил css и дерева получить для каждого узла вычисленный `Style`.
+//!
+//! `values` — длины, calc(), цвета; `vars` — подстановка var(); `shorthands` — раскрытие margin/border/flex…;
+//! `cascade` — какие объявления победили и наследование; `hints` — атрибуты html, действующие как стили;
+//! `compute` — строки свойств → поля `Style`.
+
+mod cascade;
+mod compute;
+mod grid;
+mod hints;
+mod pseudo;
+mod shadow;
+pub mod xform;
+mod shorthands;
+mod values;
+mod vars;
+
+pub use cascade::{compute_all, INHERITED};
+pub use grid::{GridDef, Place, Sz, Track, TrackItem};
+pub use shadow::Shadow;
+pub use pseudo::expand as with_pseudo;
+pub use shorthands::expand;
+pub use values::{parse_color, parse_len, parse_num, Ctx};
+pub use vars::subst;
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+#[derive(Clone, Debug)]
+pub enum Calc {
+    Px(f32),
+    Pct(f32),
+    Num(f32),
+    Add(Box<Calc>, Box<Calc>),
+    Sub(Box<Calc>, Box<Calc>),
+    Mul(Box<Calc>, Box<Calc>),
+    Div(Box<Calc>, Box<Calc>),
+    Min(Vec<Calc>),
+    Max(Vec<Calc>),
+    Clamp(Box<[Calc; 3]>),
+}
+
+impl Calc {
+    pub fn eval(&self, base: Option<f32>) -> Option<f32> {
+        Some(match self {
+            Calc::Px(x) | Calc::Num(x) => *x,
+            Calc::Pct(p) => base? * p / 100.0,
+            Calc::Add(a, b) => a.eval(base)? + b.eval(base)?,
+            Calc::Sub(a, b) => a.eval(base)? - b.eval(base)?,
+            Calc::Mul(a, b) => a.eval(base)? * b.eval(base)?,
+            Calc::Div(a, b) => {
+                let d = b.eval(base)?;
+                if d == 0.0 {
+                    return None;
+                }
+                a.eval(base)? / d
+            }
+            Calc::Min(v) => {
+                v.iter().map(|x| x.eval(base)).collect::<Option<Vec<_>>>()?.into_iter().fold(f32::INFINITY, f32::min)
+            }
+            Calc::Max(v) => v
+                .iter()
+                .map(|x| x.eval(base))
+                .collect::<Option<Vec<_>>>()?
+                .into_iter()
+                .fold(f32::NEG_INFINITY, f32::max),
+            Calc::Clamp(c) => {
+                let (lo, v, hi) = (c[0].eval(base)?, c[1].eval(base)?, c[2].eval(base)?);
+                v.min(hi).max(lo)
+            }
+        })
+    }
+    fn has_pct(&self) -> bool {
+        match self {
+            Calc::Pct(_) => true,
+            Calc::Px(_) | Calc::Num(_) => false,
+            Calc::Add(a, b) | Calc::Sub(a, b) | Calc::Mul(a, b) | Calc::Div(a, b) => a.has_pct() || b.has_pct(),
+            Calc::Min(v) | Calc::Max(v) => v.iter().any(Calc::has_pct),
+            Calc::Clamp(c) => c.iter().any(Calc::has_pct),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum Val {
+    Auto,
+    None,
+    Px(f32),
+    Pct(f32),
+    Calc(Rc<Calc>),
+    Content,
+}
+
+impl Val {
+    pub fn resolve(&self, base: Option<f32>) -> Option<f32> {
+        match self {
+            Val::Px(x) => Some(*x),
+            Val::Pct(p) => base.map(|b| b * p / 100.0),
+            Val::Calc(c) => c.eval(base),
+            _ => None,
+        }
+    }
+    pub fn or0(&self, base: f32) -> f32 {
+        self.resolve(Some(base)).unwrap_or(0.0)
+    }
+    pub fn is_auto(&self) -> bool {
+        matches!(self, Val::Auto | Val::Content)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Disp {
+    None,
+    Block,
+    Inline,
+    InlineBlock,
+    Flex,
+    InlineFlex,
+    Grid,
+    InlineGrid,
+    Contents,
+    WebkitBox,
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Pos {
+    Static,
+    Relative,
+    Absolute,
+    Fixed,
+    Sticky,
+}
+
+/// Значение `line_height` для `normal` (отрицательное — множитель кегля; это число так не задают).
+pub const LH_NORMAL: f32 = -1.149;
+
+#[derive(Clone)]
+pub struct Style {
+    pub display: Disp,
+    pub position: Pos,
+    pub border_box: bool,
+    pub width: Val,
+    pub height: Val,
+    pub min_w: Val,
+    pub min_h: Val,
+    pub max_w: Val,
+    pub max_h: Val,
+    pub margin: [Val; 4],
+    pub padding: [Val; 4],
+    pub border: [f32; 4],
+    pub inset: [Val; 4],
+    pub column: bool,
+    pub reverse: bool,
+    pub wrap: bool,
+    pub grow: f32,
+    pub shrink: f32,
+    pub basis: Val,
+    pub justify: u8,
+    pub align_items: u8,
+    pub align_self: u8,
+    pub gap_row: Val,
+    pub gap_col: Val,
+    pub order: i32,
+    pub font_size: f32,
+    pub line_height: f32,
+    pub bold: bool,
+    pub nowrap: bool,
+    pub pre: bool,
+    pub text_align: u8,
+    pub overflow_hidden: bool,
+    pub ellipsis: bool,
+    pub visible: bool,
+    pub color: [u8; 4],
+    pub bg: [u8; 4],
+    pub border_color: [u8; 4],
+    pub radius: [f32; 4],
+    pub aspect: Option<f32>,
+    pub tr: Option<(Val, Val)>,
+    pub line_clamp: u32,
+    pub opacity: f32,
+    pub shadows: Vec<Shadow>,
+    pub xform: Option<Rc<xform::XForm>>,
+    pub z: i32,
+    pub float: u8,
+    /// сетка контейнера (`display: grid`); `None` — шаблона нет, одна неявная колонка
+    pub grid: Option<Rc<GridDef>>,
+    /// положение элемента в сетке родителя
+    pub grid_col: Place,
+    pub grid_row: Place,
+    pub custom: Rc<HashMap<String, String>>,
+}
+
+impl Style {
+    pub fn initial() -> Style {
+        let z = || [Val::Px(0.0), Val::Px(0.0), Val::Px(0.0), Val::Px(0.0)];
+        Style {
+            display: Disp::Inline,
+            position: Pos::Static,
+            border_box: false,
+            width: Val::Auto,
+            height: Val::Auto,
+            min_w: Val::Auto,
+            min_h: Val::Auto,
+            max_w: Val::None,
+            max_h: Val::None,
+            margin: z(),
+            padding: z(),
+            border: [0.0; 4],
+            inset: [Val::Auto, Val::Auto, Val::Auto, Val::Auto],
+            column: false,
+            reverse: false,
+            wrap: false,
+            grow: 0.0,
+            shrink: 1.0,
+            basis: Val::Auto,
+            justify: 0,
+            align_items: 0,
+            align_self: 255,
+            gap_row: Val::Px(0.0),
+            gap_col: Val::Px(0.0),
+            order: 0,
+            font_size: 16.0,
+            line_height: LH_NORMAL,
+            bold: false,
+            nowrap: false,
+            pre: false,
+            text_align: 0,
+            overflow_hidden: false,
+            ellipsis: false,
+            visible: true,
+            color: [0, 0, 0, 255],
+            bg: [0, 0, 0, 0],
+            border_color: [0, 0, 0, 0],
+            radius: [0.0; 4],
+            aspect: None,
+            tr: None,
+            line_clamp: 0,
+            opacity: 1.0,
+            shadows: vec![],
+            xform: None,
+            z: 0,
+            float: 0,
+            grid: None,
+            grid_col: Place::default(),
+            grid_row: Place::default(),
+            custom: Rc::new(HashMap::new()),
+        }
+    }
+    /// высота строки в пикселях
+    pub fn lh(&self) -> f32 {
+        if self.line_height == LH_NORMAL {
+            // line-height: normal = ascent + descent + lineGap шрифта (Arial), каждое округляется, как в Chrome
+            let fs = self.font_size;
+            (fs * 0.9053).round() + (fs * 0.2119).round() + (fs * 0.0327).round()
+        } else if self.line_height < 0.0 {
+            -self.line_height * self.font_size
+        } else {
+            self.line_height
+        }
+    }
+    pub fn out_of_flow(&self) -> bool {
+        matches!(self.position, Pos::Absolute | Pos::Fixed)
+    }
+    pub fn positioned(&self) -> bool {
+        self.position != Pos::Static
+    }
+}

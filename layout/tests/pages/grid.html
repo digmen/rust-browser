@@ -1,0 +1,20 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>grid</title>
+<style>
+body{margin:0;background:#fff;font:16px/20px Arial}
+.g{position:absolute;left:10px;display:grid;background:#eeeeee}
+.g div{min-height:20px}
+#g1{top:10px;width:300px;grid-template-columns:100px 1fr 2fr}
+#g2{top:60px;width:300px;grid-template-columns:repeat(3,1fr);gap:10px}
+#g3{top:130px;width:300px;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:5px}
+#g4{top:230px;width:300px;grid-template-columns:100px 100px 100px}
+#g4 .s{grid-column:span 2}
+#g5{top:300px;width:300px;grid-template-columns:1fr 1fr;column-gap:20px;row-gap:10px}
+</style></head>
+<body>
+<div class="g" id="g1"><div id="g1a" style="background:#ff0000"></div><div id="g1b" style="background:#00ff00"></div><div id="g1c" style="background:#0000ff"></div></div>
+<div class="g" id="g2"><div id="g2a" style="background:#ff0000"></div><div id="g2b" style="background:#00ff00"></div><div id="g2c" style="background:#0000ff"></div><div id="g2d" style="background:#ffff00"></div></div>
+<div class="g" id="g3"><div id="g3a" style="background:#ff0000"></div><div id="g3b" style="background:#00ff00"></div><div id="g3c" style="background:#0000ff"></div><div id="g3d" style="background:#ffff00"></div><div id="g3e" style="background:#ff00ff"></div></div>
+<div class="g" id="g4"><div class="s" id="g4a" style="background:#ff0000"></div><div id="g4b" style="background:#00ff00"></div><div id="g4c" style="background:#0000ff"></div></div>
+<div class="g" id="g5"><div id="g5a" style="background:#ff0000"></div><div id="g5b" style="background:#00ff00"></div><div id="g5c" style="background:#0000ff"></div></div>
+</body></html>

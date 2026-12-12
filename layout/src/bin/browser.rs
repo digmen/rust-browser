@@ -139,7 +139,7 @@ fn start(url: &str, gen: u32, proxy: impl Fn(Ev) + Send + 'static) -> Engine {
             let dom = layout::html::parse(j["html"].as_str().unwrap_or(""));
             let list = css_list(&dom, &url, &mut css);
             let nav = j["nav"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-            proxy(Ev::Frame { gen, page: Page { dom, list }, title: j["title"].as_str().unwrap_or("").to_string(), url, nav });
+            proxy(Ev::Frame { gen, page: Page { dom, list, url: url.clone() }, title: j["title"].as_str().unwrap_or("").to_string(), url, nav });
         }
     });
     Engine { child, stdin, busy: true }

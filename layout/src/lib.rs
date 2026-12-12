@@ -1,7 +1,9 @@
+pub mod check;
 pub mod css;
 pub mod html;
 pub mod layout;
 pub mod paint;
+pub mod snapshot;
 pub mod style;
 pub mod svg;
 
@@ -19,9 +21,13 @@ h4 { margin-top: 1.33em; margin-bottom: 1.33em; font-weight: bold }
 b, strong, th { font-weight: bold }
 pre, code, kbd, samp, tt { font-family: monospace }
 pre { white-space: pre; margin: 1em 0 }
-button { display: inline-block; padding: 1px 6px; border: 2px outset; font-size: 13.333px }
-input, select, textarea { display: inline-block; font-size: 13.333px }
+button, input, select, textarea { display: inline-block; margin: 0; font-size: 13.333px; line-height: normal }
+button { padding: 1px 6px; border: 2px outset; box-sizing: border-box; text-align: center }
 input { padding: 1px 2px; border: 2px inset }
+input[type=button], input[type=submit], input[type=reset], select { box-sizing: border-box }
+input[type=checkbox], input[type=radio] { margin: 3px 3px 3px 4px; padding: 0; border: 0; box-sizing: border-box }
+input[type=radio] { margin: 3px 3px 0 5px }
+textarea { padding: 2px; border: 1px solid; font-family: monospace }
 img, svg, video, canvas, iframe { display: inline-block }
 svg:not(:root) { overflow: hidden }
 iframe { border: 2px inset }
@@ -34,15 +40,30 @@ caption { text-align: center }
 hr { border: 1px inset; margin: .5em auto }
 "#;
 
-
-pub struct Page { pub dom: Vec<html::Node>, pub list: Vec<(String, String)> }
+/// Страница на входе слоя вёрстки: дерево, файлы стилей и адрес (от него считаются относительные ссылки).
+pub struct Page {
+    pub dom: Vec<html::Node>,
+    pub list: Vec<(String, String)>,
+    pub url: String,
+}
 
 /// Загружает отчёт jsvm (поле html) и список css-файлов страницы.
 pub fn load(rep: &str, cssdir: Option<&str>) -> Page {
     let j: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(rep).unwrap()).unwrap();
     let dom = html::parse(j["html"].as_str().expect("в отчёте нет html"));
-    let list = cssdir.map(|d| std::fs::read_to_string(format!("{d}/list.txt")).unwrap_or_default().lines().filter_map(|l| { let (i, u) = l.split_once(' ')?; Some((u.to_string(), format!("{d}/{i}.css"))) }).collect()).unwrap_or_default();
-    Page { dom, list }
+    let list = cssdir
+        .map(|d| {
+            std::fs::read_to_string(format!("{d}/list.txt"))
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|l| {
+                    let (i, u) = l.split_once(' ')?;
+                    Some((u.to_string(), format!("{d}/{i}.css")))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Page { dom, list, url: j["url"].as_str().unwrap_or("").to_string() }
 }
 
 /// Таблица стилей в порядке документа: <link rel=stylesheet> → файл, <style> → текст.
@@ -56,12 +77,106 @@ pub fn sheet(p: &Page, env: &css::Env) -> (css::Sheet, usize) {
             // текст стиля лежит в дочерних текстовых узлах
             let t: String = nd.kids.iter().map(|&k| p.dom[k].text.as_str()).collect::<Vec<_>>().concat();
             let t = if t.is_empty() { nd.text.clone() } else { t };
-            sheet.add_css(&t, env, 1); ncss += t.len();
+            sheet.add_css(&t, env, 1);
+            ncss += t.len();
         }
         if nd.tag == "link" && nd.attr("rel").map_or(false, |r| r.contains("stylesheet")) {
-            if let Some(h) = nd.attr("href") { if let Some((u, f)) = p.list.iter().find(|(u, _)| u == h || u.ends_with(h) || h.ends_with(u.as_str())) { if used.insert(u.clone()) { if let Ok(t) = std::fs::read_to_string(f) { ncss += t.len(); sheet.add_css(&t, env, 1); } } } }
+            if let Some(h) = nd.attr("href") {
+                if let Some((u, f)) = p.list.iter().find(|(u, _)| u == h || u.ends_with(h) || h.ends_with(u.as_str())) {
+                    if used.insert(u.clone()) {
+                        if let Ok(t) = std::fs::read_to_string(f) {
+                            ncss += t.len();
+                            sheet.add_css(&t, env, 1);
+                        }
+                    }
+                }
+            }
         }
     }
-    for (u, f) in &p.list { if !used.contains(u) { if let Ok(t) = std::fs::read_to_string(f) { ncss += t.len(); sheet.add_css(&t, env, 1); } } }
+    for (u, f) in &p.list {
+        if !used.contains(u) {
+            if let Ok(t) = std::fs::read_to_string(f) {
+                ncss += t.len();
+                sheet.add_css(&t, env, 1);
+            }
+        }
+    }
     (sheet, ncss)
+}
+
+/// Подготовленные стили: разобранная таблица и ключ, по которому её можно не разбирать заново.
+/// Ключ — хэш текстов <style>, адресов и размеров/дат css-файлов и размеров окна (от них зависят @media).
+/// Пока ключ тот же, кадр берёт готовую таблицу; изменился любой стиль или размер окна — разбор заново.
+#[derive(Default)]
+pub struct StyleCache {
+    key: Option<u64>,
+    sheet: css::Sheet,
+    /// сколько раз таблицу пришлось разбирать (для замеров и тестов)
+    pub parses: usize,
+}
+
+impl StyleCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Готовая таблица стилей страницы; разбирает css только если ключ изменился.
+    pub fn get(&mut self, p: &Page, env: &css::Env) -> &css::Sheet {
+        let k = style_key(p, env);
+        if self.key != Some(k) {
+            self.sheet = sheet(p, env).0;
+            self.key = Some(k);
+            self.parses += 1;
+        }
+        &self.sheet
+    }
+}
+
+/// Хэш всего, от чего зависит таблица стилей. Файлы css не читаются, берутся только размер и дата.
+pub fn style_key(p: &Page, env: &css::Env) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (env.vw.to_bits(), env.vh.to_bits(), env.dpr.to_bits()).hash(&mut h);
+    for nd in &p.dom {
+        if nd.tag == "style" {
+            nd.text.hash(&mut h);
+            for &k in &nd.kids {
+                p.dom[k].text.hash(&mut h);
+            }
+        } else if nd.tag == "link" {
+            nd.attr("rel").hash(&mut h);
+            nd.attr("href").hash(&mut h);
+        }
+    }
+    for (u, f) in &p.list {
+        u.hash(&mut h);
+        f.hash(&mut h);
+        if let Ok(m) = std::fs::metadata(f) {
+            m.len().hash(&mut h);
+            m.modified().ok().hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page(css: &str) -> Page {
+        Page { dom: html::parse(&format!("<style>{css}</style><p>x</p>")), list: vec![], url: String::new() }
+    }
+
+    #[test]
+    fn style_cache_parses_once_per_change() {
+        let mut c = StyleCache::new();
+        let env = css::Env { vw: 800.0, vh: 600.0, dpr: 1.0 };
+        c.get(&page("p{color:red}"), &env);
+        c.get(&page("p{color:red}"), &env);
+        assert_eq!(c.parses, 1);
+        c.get(&page("p{color:blue}"), &env);
+        assert_eq!(c.parses, 2);
+        c.get(&page("p{color:blue}"), &css::Env { vw: 400.0, vh: 600.0, dpr: 1.0 });
+        assert_eq!(c.parses, 3);
+    }
 }

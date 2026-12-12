@@ -1,0 +1,13 @@
+//! Рисование: сцена (что рисовать) и холст (как рисовать).
+//!
+//! `scene` собирает из раскладки список коробок и текстов по слоям, `raster` и `text` рисуют его в буфер
+//! пикселей, `image` грузит картинки.
+
+mod image;
+mod raster;
+mod scene;
+mod text;
+
+pub use image::{load_img, natural_size, resolve, Images, Img};
+pub use raster::{Canvas, Glyphs};
+pub use scene::{build, build_cached, build_with, inter, rgb, Item, Scene, Txt};
