@@ -29,6 +29,14 @@ impl Comp {
                 "arguments":[{"type":"SpreadElement","argument":{"type":"Identifier","name":" args"}}]}}]}})
         } else { json!({"type":"FunctionExpression","params":[],"body":{"type":"BlockStatement","body":[]}}) });
         if !c["id"].is_null() { f["id"] = c["id"].clone(); } else if let Some(p) = pend { self.fn_name = Some(p); }
+        // вызов класса без new
+        {
+            let cname = c["id"]["name"].as_str().map(String::from).or_else(|| self.fn_name.clone()).unwrap_or_default();
+            let msg = format!("Class constructor {} cannot be invoked without 'new'", cname);
+            let chk = json!({"type":"IfStatement","test":{"type":"BinaryExpression","operator":"===","left":{"type":"MetaProperty","meta":{"type":"Identifier","name":"new"},"property":{"type":"Identifier","name":"target"}},"right":{"type":"Identifier","name":"undefined"}},
+                "consequent":{"type":"ThrowStatement","argument":{"type":"NewExpression","callee":{"type":"Identifier","name":"TypeError"},"arguments":[{"type":"Literal","value":msg.clone(),"raw":serde_json::to_string(&msg).unwrap()}]}},"alternate":null});
+            f["body"]["body"].as_array_mut().unwrap().insert(0, chk);
+        }
         if !derived && has_init {
             let call = json!({"type":"ExpressionStatement","expression":{"type":"CallExpression","callee":{"type":"MemberExpression","object":{"type":"Identifier","name":inm},
                 "property":{"type":"Identifier","name":"call"},"computed":false},"arguments":[{"type":"ThisExpression"}]}});

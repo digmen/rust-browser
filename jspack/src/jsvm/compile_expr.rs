@@ -218,6 +218,13 @@ impl Comp {
                 self.expr(&w)
             }
             "FunctionExpression" | "ArrowFunctionExpression" => { let mark = self.tdz_hits.len(); let fid = self.func(e, false); self.tdz_mark(mark); self.e(Op::Closure, fid) }
+            "ClassExpression" if e["id"]["name"].is_string() && self_ref(e) => {
+                // имя классового выражения видно внутри него: оборачиваем в функцию с объявлением класса
+                let mut d = e.clone(); d["type"] = json!("ClassDeclaration"); let n = e["id"]["name"].clone();
+                let w = json!({"type":"CallExpression","arguments":[],"optional":false,"callee":{"type":"FunctionExpression","params":[],"body":{"type":"BlockStatement","body":[
+                    d, {"type":"ReturnStatement","argument":{"type":"Identifier","name":n}}]}}});
+                self.expr(&w)
+            }
             "ClassExpression" => self.class(e),
             "AwaitExpression" => { self.expr(&e["argument"]); self.e(Op::Yield, 0); }
             "YieldExpression" if self.f().kind == 3 => {
