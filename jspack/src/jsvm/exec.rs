@@ -11,14 +11,14 @@ impl VM {
         let head = if info.arrow { "(" } else if text.starts_with('(') {
             match (info.async_, info.gen_) { (false, false) => "(function", (false, true) => "(function*", (true, false) => "(async function", (true, true) => "(async function*" }
         } else { "(" };
-        let w = format!("{}{})", head, text);
+        let w: Rc<str> = format!("{}{})", head, text).into();
         let thr = self.host.lazy_thr;
         let tree = parse_tree_opt(&w, thr, true);
         let mut node: Option<&Value> = tree.as_ref().and_then(|t| t["body"].get(0)).map(|s| &s["expression"]);
         while let Some(n) = node { if ty(n) == "ParenthesizedExpression" { node = Some(&n["expression"]) } else { break } }
         let Some(node) = node.filter(|n| is_fn(ty(n))) else { self.host.comp = Some(cp); return };
-        cp.cur_src = Some(info.src.clone());
-        cp.cur_shift = info.start as i64 - head.len() as i64;
+        // вложенные отложенные функции берут срезы того же текста w, он живёт, пока живы они
+        cp.cur_src = Some(w.clone()); cp.cur_shift = 0; cp.slice = false;
         // стек областей имён: от самой внешней к ближайшей
         let mut chain = Vec::new(); let mut sc = Some(info.scope.clone());
         while let Some(x) = sc { sc = x.parent.clone(); chain.push(x); }
@@ -29,7 +29,7 @@ impl VM {
         for i in cp.strs.len()..self.keys.len() { let s = self.keys[i].to_string(); cp.str_id.insert(s.clone(), i as u32); cp.strs.push(s); }
         let f0 = cp.fns.len();
         let nfid = cp.func(node, false);
-        cp.fs = saved;
+        cp.fs = saved; cp.cur_src = None;
         let mut stat = std::mem::take(&mut self.host.stat);
         install(self, &mut cp, f0, false, false, &mut stat);
         self.host.stat = stat;

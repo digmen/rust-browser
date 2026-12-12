@@ -83,7 +83,7 @@ pub(super) fn install(vm: &mut VM, cp: &mut Comp, f0: usize, plain: bool, nofuse
         }
     }
     let n_ins = seq.len();
-    st.all_ins += n_ins; if f0 == 0 { st.prog_ins = n_ins; }
+    st.all_ins += n_ins; if vm.segs.is_empty() { st.prog_ins = n_ins; }
     st.plain_bytes += seq.iter().map(|&t| varint(t)).sum::<usize>();
     let nterm = ins.len() as u32;
     let t = Instant::now(); let rules = if plain { Vec::new() } else { repair(&mut seq, &mut mark, nterm) }; pt_add(4, t);
@@ -107,5 +107,7 @@ pub(super) fn install(vm: &mut VM, cp: &mut Comp, f0: usize, plain: bool, nofuse
     }
     assert!(st.depth < 60, "правила слишком глубокие для курсора");
     vm.segs.push(Box::new(code));
+    // переведённые функции живут в исполнителе; их описания в переводчике больше не нужны (fid считается от fn_base)
+    cp.fn_base += cp.fns.len(); cp.fns = Vec::new();
     for (fid, info) in cp.lazies.drain(..) { vm.fns[fid as usize].lazy = true; vm.host.lazy.insert(fid, info); }
 }
