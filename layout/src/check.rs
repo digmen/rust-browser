@@ -73,7 +73,7 @@ fn near(a: u32, b: u32, tol: i32) -> bool {
 }
 
 /// Прогнать строки ожиданий; вернёт (прошло, не прошло, отчёт построчно).
-pub fn run_spec(page: &Page, r: &Rendered, spec: &str) -> (usize, usize, Vec<String>) {
+pub fn run_spec(r: &Rendered, spec: &str) -> (usize, usize, Vec<String>) {
     let d = Dom { n: &r.dom };
     let (mut ok, mut bad) = (0, 0);
     let mut report = vec![];
@@ -199,7 +199,7 @@ pub fn check_file(file: &str, vw: f32, vh: f32, verbose: bool) -> usize {
     let page = Page { dom: crate::html::parse(&html), list: vec![], url: format!("file://{abs}") };
     let spec = std::fs::read_to_string(file.replace(".html", ".expect")).unwrap_or_default();
     let rendered = render(&page, vw, vh);
-    let (ok, bad, report) = run_spec(&page, &rendered, &spec);
+    let (ok, bad, report) = run_spec(&rendered, &spec);
     let name = std::path::Path::new(file).file_stem().and_then(|s| s.to_str()).unwrap_or(file);
     println!("{} {name}: прошло {ok}, не прошло {bad}", if bad == 0 { "ПРОШЛО  " } else { "НЕ ПРОШЛО" });
     if verbose || bad > 0 {
