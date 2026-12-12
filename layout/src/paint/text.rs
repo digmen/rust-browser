@@ -1,6 +1,7 @@
 //! Рисование текста: глифы из шрифта с кэшем покрытия.
 
-use super::raster::{blend, Canvas, Glyphs};
+use super::cover::blend;
+use super::raster::{Canvas, Glyphs};
 use super::scene::{rgb, Txt};
 use crate::layout::Rect;
 use ab_glyph::{point, Font, FontVec, PxScale, ScaleFont};

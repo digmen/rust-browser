@@ -1,0 +1,18 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>inset</title>
+<style>
+body{margin:0;background:#fff;font:16px/20px Arial}
+div{position:absolute;width:100px;height:60px;background:#ffffff}
+#a{left:10px;top:10px;box-shadow:inset 0 0 0 10px #ff0000}
+#b{left:210px;top:10px;box-shadow:inset 10px 10px 0 0 #0000ff}
+#c{left:10px;top:100px;box-shadow:inset 0 0 20px #000000}
+#d{left:210px;top:100px;border:5px solid #00ff00;box-shadow:inset 0 0 0 5px #ff0000}
+#e{left:410px;top:10px;box-shadow:0 0 0 10px #0000ff, inset 0 0 0 10px #ff0000;margin:10px}
+</style></head>
+<body>
+<div id="a"></div>
+<div id="b"></div>
+<div id="c"></div>
+<div id="d"></div>
+<div id="e"></div>
+</body></html>

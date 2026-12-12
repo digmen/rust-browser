@@ -157,7 +157,7 @@ fn main() {
     for (i, r) in l.rects.iter().enumerate() {
         if let Some(r) = r {
             let s = &styles[i];
-            boxes.push(serde_json::json!({"n": i, "tag": dom[i].tag, "id": dom[i].attr("id"), "r": [r.x, r.y, r.w, r.h], "bg": s.bg, "bc": s.border_color, "b": s.border, "rad": s.radius, "op": s.opacity, "vis": s.visible, "clip": s.overflow_hidden}));
+            boxes.push(serde_json::json!({"n": i, "tag": dom[i].tag, "id": dom[i].attr("id"), "r": [r.x, r.y, r.w, r.h], "bg": s.bg, "bc": s.border_colors, "b": s.border, "rad": s.radius, "op": s.opacity, "vis": s.visible, "clip": s.overflow_hidden}));
         }
     }
     let texts: Vec<_> = l.texts.iter().map(|t| { let s = &styles[t.node]; serde_json::json!({"t": t.text, "r": [t.x, t.y, t.w, t.h], "fs": s.font_size, "b": s.bold, "c": s.color, "vis": s.visible}) }).collect();

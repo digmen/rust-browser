@@ -3,9 +3,13 @@
 //! `scene` собирает из раскладки список коробок и текстов по слоям, `raster` и `text` рисуют его в буфер
 //! пикселей, `image` грузит картинки.
 
+mod controls;
+mod cover;
+mod gradient;
 mod image;
 mod raster;
 mod scene;
+mod shadow;
 mod text;
 
 pub use image::{load_img, natural_size, resolve, Images, Img};

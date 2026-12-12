@@ -9,19 +9,14 @@ use crate::html::Node;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// первый цвет градиента: linear-gradient(to right, #fff 0%, ...) → #fff
-fn gradient_first(g: &str) -> Option<[u8; 4]> {
+/// Первый цвет внутри градиента: `radial-gradient(circle, #fff 0%, ...)` → `#fff`.
+fn first_color(g: &str, cur: [u8; 4]) -> Option<[u8; 4]> {
     let open = g.find('(')?;
     let inner = &g[open + 1..g.rfind(')')?];
-    for part in crate::css::split_top(inner, b',') {
-        let t = part.trim();
-        if let Some(tok) = crate::css::split_top(t, b' ').into_iter().next() {
-            if let Some(c) = parse_color(&tok.to_ascii_lowercase(), [0; 4]) {
-                return Some(c);
-            }
-        }
-    }
-    None
+    crate::css::split_top(inner, b',').into_iter().find_map(|part| {
+        let tok = crate::css::split_top(part.trim(), b' ').into_iter().next()?;
+        parse_color(tok, cur)
+    })
 }
 
 fn kw(map: &HashMap<String, String>, k: &str) -> Option<String> {
@@ -149,6 +144,13 @@ pub(super) fn compute(
             _ => {}
         }
     }
+    let wb = kw(map, "word-break");
+    s.break_all = wb.as_deref() == Some("break-all");
+    s.break_word = wb.as_deref() == Some("break-word")
+        || matches!(
+            kw(map, "overflow-wrap").or_else(|| kw(map, "word-wrap")).as_deref(),
+            Some("break-word" | "anywhere")
+        );
     if let Some(v) = kw(map, "visibility") {
         s.visible = v == "visible";
     }
@@ -208,7 +210,6 @@ pub(super) fn compute(
     s.min_h = len("min-height", Val::Auto);
     s.max_w = len("max-width", Val::None);
     s.max_h = len("max-height", Val::None);
-    let mut bc_set = false;
     for i in 0..4 {
         s.margin[i] = len(&format!("margin-{}", SIDES[i]), Val::Px(0.0));
         s.padding[i] = len(&format!("padding-{}", SIDES[i]), Val::Px(0.0));
@@ -222,14 +223,11 @@ pub(super) fn compute(
                 .and_then(|l| l.resolve(None))
                 .unwrap_or(3.0)
                 .max(0.0);
-            if !bc_set {
-                bc_set = true;
-                s.border_color = map
-                    .get(&format!("border-{}-color", SIDES[i]))
-                    .and_then(|v| parse_color(v, s.color))
-                    .unwrap_or(s.color);
-            }
         }
+        s.border_colors[i] = map
+            .get(&format!("border-{}-color", SIDES[i]))
+            .and_then(|v| parse_color(v, s.color))
+            .unwrap_or(s.color);
     }
     if let Some(v) = kw(map, "flex-direction") {
         s.column = v.starts_with("column");
@@ -289,11 +287,12 @@ pub(super) fn compute(
             s.bg = col;
         }
     }
-    // градиент рисовать пока не умеем: берём первый цвет, чтобы кнопка и плашка не пропадали
-    if s.bg[3] == 0 {
-        if let Some(g) = map.get("background-image").filter(|g| g.contains("gradient(")) {
-            if let Some(c) = gradient_first(g) {
-                s.bg = c;
+    if let Some(v) = map.get("background-image").filter(|g| g.contains("gradient(")) {
+        s.bg_grad = super::gradient::parse(v, &c, s.color);
+        // градиенты, которых мы не разбираем (радиальные, повторяющиеся): берём первый цвет, чтобы плашка не пропала
+        if s.bg_grad.is_none() && s.bg[3] == 0 {
+            if let Some(col) = first_color(v, s.color) {
+                s.bg = col;
             }
         }
     }

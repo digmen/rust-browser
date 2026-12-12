@@ -9,6 +9,9 @@ pub(super) struct RunState {
     space: bool,
 }
 
+/// Ширина зоны со стрелкой справа в выпадающем списке.
+pub(crate) const SELECT_ARROW: f32 = 20.0;
+
 impl<'a> L<'a> {
     pub(super) fn edges(&self, n: usize, cbw: f32) -> ([f32; 4], [bool; 4], [f32; 4], [f32; 4]) {
         let s = &self.st[n];
@@ -144,7 +147,14 @@ impl<'a> L<'a> {
                 _ => (fs * 10.875, (fs * 1.15).round()),
             },
             "textarea" => (fs * 13.5, fs * 2.3),
-            "select" => (fs * 5.0, (fs * 1.15).round()),
+            // ширина по самому длинному пункту плюс поле слева и место под стрелку справа
+            "select" => {
+                let widest = crate::html::select_items(self.dom, n)
+                    .iter()
+                    .map(|(t, _)| self.fonts.width(t, fs, false))
+                    .fold(0.0f32, f32::max);
+                (widest + SELECT_ARROW + 4.0, (fs * 1.15).round() + 2.0)
+            }
             _ => (0.0, 0.0),
         }
     }

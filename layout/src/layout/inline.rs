@@ -127,19 +127,31 @@ impl<'a> L<'a> {
         let mut lines: Vec<(usize, usize, f32)> = vec![];
         let (mut start, mut x) = (0usize, 0.0f32);
         let nowrap = st[blk].nowrap;
-        for i in 0..pcs.len() {
-            let w = pw(&pcs[i]);
+        let mut i = 0;
+        while i < pcs.len() {
+            let mut w = pw(&pcs[i]);
             match &pcs[i] {
                 Pc::Br => {
                     lines.push((start, i + 1, x));
                     start = i + 1;
                     x = 0.0;
+                    i += 1;
                     continue;
                 }
                 Pc::Space { .. } if x == 0.0 => {
+                    i += 1;
                     continue;
                 }
-                Pc::Word { .. } | Pc::Atom { .. } if !nowrap && x > 0.0 && x + w > cw + 0.01 => {
+                _ => {}
+            }
+            let breakable = !nowrap && matches!(pcs[i], Pc::Word { .. } | Pc::Atom { .. });
+            let mut split = false;
+            if breakable && x > 0.0 && x + w > cw + 0.01 {
+                // break-all: сначала заполняем остаток строки началом слова
+                if let Some(w2) = self.split_word(&mut pcs, i, cw - x, false) {
+                    w = w2;
+                    split = true;
+                } else {
                     let mut lw = x;
                     if let Some(Pc::Space { w: sw }) =
                         pcs[..i].iter().rev().find(|p| !matches!(p, Pc::Open(..) | Pc::Close(..)))
@@ -150,9 +162,15 @@ impl<'a> L<'a> {
                     start = i;
                     x = 0.0;
                 }
-                _ => {}
+            }
+            // слово шире целой строки: рвём, если разрешено
+            if breakable && !split && x == 0.0 && w > cw + 0.01 {
+                if let Some(w2) = self.split_word(&mut pcs, i, cw, true) {
+                    w = w2;
+                }
             }
             x += w;
+            i += 1;
         }
         if start < pcs.len() {
             let mut lw = x;
@@ -250,6 +268,44 @@ impl<'a> L<'a> {
             }
         }
         total
+    }
+
+    /// Режет слово `pcs[i]`: слева остаётся начало шириной не больше `room`, остаток встаёт следующим элементом.
+    /// `wide` — слово уже стоит в начале строки, но шире неё (тогда годится `overflow-wrap`, не только `break-all`).
+    /// Возвращает ширину оставшегося начала или `None`, если резать нельзя или нечем.
+    fn split_word(&self, pcs: &mut Vec<Pc>, i: usize, room: f32, wide: bool) -> Option<f32> {
+        let Pc::Word { t, node, .. } = &pcs[i] else { return None };
+        let s = &self.st[*node];
+        if !(s.break_all || (wide && s.break_word)) || s.pre {
+            return None;
+        }
+        let chars: Vec<(usize, char)> = t.char_indices().collect();
+        let width = |n: usize| {
+            let end = chars.get(n).map_or(t.len(), |c| c.0);
+            self.fonts.width(&t[..end], s.font_size, s.bold)
+        };
+        // наибольшее число букв, помещающихся в `room` (бинарный поиск по ширине начала)
+        let (mut lo, mut hi) = (0usize, chars.len());
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2;
+            if width(mid) <= room + 0.01 {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        // в начале строки надо оставить хотя бы одну букву, иначе зацикливаемся
+        let n = if wide { lo.max(1) } else { lo };
+        if n == 0 || n >= chars.len() {
+            return None;
+        }
+        let at = chars[n].0;
+        let (head, tail) = (t[..at].to_string(), t[at..].to_string());
+        let (hw, tw) = (width(n), self.fonts.width(&tail, s.font_size, s.bold));
+        let node = *node;
+        pcs[i] = Pc::Word { t: head, w: hw, node };
+        pcs.insert(i + 1, Pc::Word { t: tail, w: tw, node });
+        Some(hw)
     }
 
     pub(super) fn text_h(&mut self, k: usize, w: f32) -> f32 {

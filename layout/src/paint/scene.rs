@@ -1,7 +1,7 @@
 //! Сцена: из раскладки и стилей собирает список коробок и текстов по слоям (что и в каком порядке рисовать).
 
 use super::image::Img;
-use crate::layout::{Fonts, Rect, L};
+use crate::layout::{Fonts, Rect, L, SELECT_ARROW};
 use crate::style::xform::{mul, Mat};
 use crate::style::{Pos, Style};
 use crate::{css, style, Page};
@@ -19,7 +19,10 @@ fn xform_text(m: &Option<Mat>, r: Rect, fs: f32) -> (Rect, f32) {
 pub struct Item {
     pub r: Rect,
     pub bg: [u8; 4],
+    /// цвет рамки: у первой видимой стороны (для отладки); цвета по сторонам — в `bcs`
     pub bc: [u8; 4],
+    /// цвета рамки по сторонам: верх, право, низ, лево
+    pub bcs: [[u8; 4]; 4],
     pub b: [f32; 4],
     pub rad: [f32; 4],
     pub a: f32,
@@ -29,9 +32,28 @@ pub struct Item {
     pub src: Option<String>,
     pub svg: Option<std::sync::Arc<Img>>,
     pub shadows: Vec<crate::style::Shadow>,
+    /// линейный градиент поверх фона
+    pub grad: Option<crate::style::Gradient>,
+    /// значок элемента формы (галочка, точка, стрелка списка)
+    pub mark: Option<Mark>,
     /// Преобразование (scale/rotate) в координатах страницы; `None` — коробка стоит как есть.
     pub m: Option<Mat>,
 }
+/// Значок элемента формы, который рисуется поверх его коробки.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mark {
+    Checkbox(bool),
+    Radio(bool),
+    Arrow,
+}
+
+impl Item {
+    /// Цвет первой стороны рамки, которую видно (есть толщина и цвет не прозрачный).
+    pub fn visible_border_color(&self) -> Option<[u8; 4]> {
+        (0..4).find(|&i| self.b[i] > 0.0 && self.bcs[i][3] > 0).map(|i| self.bcs[i])
+    }
+}
+
 #[derive(Clone)]
 pub struct Txt {
     pub r: Rect,
@@ -54,6 +76,16 @@ pub struct Scene {
 /// `<input type=submit|button|reset>`: рисуется как кнопка, надпись по центру.
 fn is_button_input(d: &crate::html::Node) -> bool {
     d.tag == "input" && matches!(d.attr("type"), Some("submit" | "button" | "reset"))
+}
+
+/// Значок для флажка, радиокнопки и списка.
+fn control_mark(d: &crate::html::Node) -> Option<Mark> {
+    match (d.tag.as_str(), d.attr("type")) {
+        ("input", Some("checkbox")) => Some(Mark::Checkbox(d.attr("checked").is_some())),
+        ("input", Some("radio")) => Some(Mark::Radio(d.attr("checked").is_some())),
+        ("select", _) => Some(Mark::Arrow),
+        _ => None,
+    }
 }
 
 pub fn rgb(c: [u8; 4]) -> u32 {
@@ -169,7 +201,15 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
         } else {
             None
         };
-        if s.bg[3] == 0 && s.border.iter().all(|&b| b == 0.0) && !ph && svg.is_none() && s.shadows.is_empty() {
+        let mark = control_mark(&dom[i]);
+        if s.bg[3] == 0
+            && s.bg_grad.is_none()
+            && s.border.iter().all(|&b| b == 0.0)
+            && !ph
+            && svg.is_none()
+            && s.shadows.is_empty()
+            && mark.is_none()
+        {
             continue;
         }
         let src = if dom[i].tag == "img" && ph {
@@ -184,7 +224,8 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
             Item {
                 r,
                 bg: s.bg,
-                bc: s.border_color,
+                bc: (0..4).find(|&k| s.border[k] > 0.0).map_or([0; 4], |k| s.border_colors[k]),
+                bcs: s.border_colors,
                 b: s.border,
                 rad: s.radius.map(|v| if v < 0.0 { -v * r.w.min(r.h) } else { v }),
                 a: alpha[i],
@@ -194,6 +235,8 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
                 src,
                 svg,
                 shadows: s.shadows.clone(),
+                grad: s.bg_grad.clone(),
+                mark,
                 m: xf[i],
             },
         ));
@@ -264,6 +307,33 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
                 fs: s.font_size,
                 bold: false,
                 c,
+                a: alpha[i],
+                clip: inter(clip[i], r),
+                fixed: fixed[i],
+            },
+        ));
+    }
+    // надпись закрытого списка: выбранный пункт слева от стрелки
+    for i in 0..n {
+        if dom[i].tag != "select" || !st[i].visible {
+            continue;
+        }
+        let (Some(r), t) = (l.rects[i], crate::html::select_label(dom, i)) else { continue };
+        if t.is_empty() {
+            continue;
+        }
+        let s = &st[i];
+        let lh = s.lh();
+        let pl = s.border[3] + 4.0;
+        texts.push((
+            layer[i],
+            l.texts.len() + n + i,
+            Txt {
+                r: Rect { x: r.x + pl, y: r.y + ((r.h - lh) / 2.0).max(0.0), w: (r.w - pl - SELECT_ARROW).max(0.0), h: lh },
+                t,
+                fs: s.font_size,
+                bold: false,
+                c: s.color,
                 a: alpha[i],
                 clip: inter(clip[i], r),
                 fixed: fixed[i],

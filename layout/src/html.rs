@@ -33,6 +33,39 @@ impl Node {
     }
 }
 
+/// Пункты выпадающего списка `<select>` `sel`: текст каждого `<option>` (в том числе внутри `<optgroup>`) и признак «выбран».
+pub fn select_items(dom: &[Node], sel: usize) -> Vec<(String, bool)> {
+    fn text_of(dom: &[Node], n: usize, out: &mut String) {
+        for &k in &dom[n].kids {
+            if dom[k].tag == "#text" {
+                out.push_str(&dom[k].text);
+            } else {
+                text_of(dom, k, out);
+            }
+        }
+    }
+    let mut items = vec![];
+    let mut stack: Vec<usize> = dom[sel].kids.iter().rev().copied().collect();
+    while let Some(i) = stack.pop() {
+        match dom[i].tag.as_str() {
+            "option" => {
+                let mut t = String::new();
+                text_of(dom, i, &mut t);
+                items.push((t.split_whitespace().collect::<Vec<_>>().join(" "), dom[i].attr("selected").is_some()));
+            }
+            "optgroup" => stack.extend(dom[i].kids.iter().rev().copied()),
+            _ => {}
+        }
+    }
+    items
+}
+
+/// Надпись закрытого списка: выбранный пункт, а если такого нет — первый.
+pub fn select_label(dom: &[Node], sel: usize) -> String {
+    let items = select_items(dom, sel);
+    items.iter().find(|x| x.1).or(items.first()).map(|x| x.0.clone()).unwrap_or_default()
+}
+
 const VOID: &[&str] = &[
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr", "param",
     "keygen",

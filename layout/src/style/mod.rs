@@ -6,6 +6,7 @@
 
 mod cascade;
 mod compute;
+mod gradient;
 mod grid;
 mod hints;
 mod pseudo;
@@ -16,6 +17,7 @@ mod values;
 mod vars;
 
 pub use cascade::{compute_all, INHERITED};
+pub use gradient::{Dir, Gradient};
 pub use grid::{GridDef, Place, Sz, Track, TrackItem};
 pub use shadow::Shadow;
 pub use pseudo::expand as with_pseudo;
@@ -165,13 +167,20 @@ pub struct Style {
     pub bold: bool,
     pub nowrap: bool,
     pub pre: bool,
+    /// `word-break: break-all`: слово можно рвать в любом месте
+    pub break_all: bool,
+    /// `overflow-wrap: break-word | anywhere` (и `word-break: break-word`): слово, не влезающее в строку, рвётся
+    pub break_word: bool,
     pub text_align: u8,
     pub overflow_hidden: bool,
     pub ellipsis: bool,
     pub visible: bool,
     pub color: [u8; 4],
     pub bg: [u8; 4],
-    pub border_color: [u8; 4],
+    /// цвет рамки по сторонам: верх, право, низ, лево
+    pub border_colors: [[u8; 4]; 4],
+    /// линейный градиент поверх `bg`
+    pub bg_grad: Option<Gradient>,
     pub radius: [f32; 4],
     pub aspect: Option<f32>,
     pub tr: Option<(Val, Val)>,
@@ -223,13 +232,16 @@ impl Style {
             bold: false,
             nowrap: false,
             pre: false,
+            break_all: false,
+            break_word: false,
             text_align: 0,
             overflow_hidden: false,
             ellipsis: false,
             visible: true,
             color: [0, 0, 0, 255],
             bg: [0, 0, 0, 0],
-            border_color: [0, 0, 0, 0],
+            border_colors: [[0, 0, 0, 0]; 4],
+            bg_grad: None,
             radius: [0.0; 4],
             aspect: None,
             tr: None,
