@@ -27,18 +27,27 @@ impl<'a> oxc::ast_visit::VisitMut<'a> for Fl {
     fn visit_new_target(&mut self, _: &mut oxc::ast::ast::NewTarget) { self.f |= 2 }
 }
 pub(super) static STUB_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub(super) struct Stubber { pub(super) thr: u32, pub(super) no_stub: u32, pub(super) skip_next: bool, pub(super) why: [(u64, u64); 4] }
+pub(super) struct Stubber { pub(super) thr: u32, pub(super) no_stub: u32, pub(super) skip_next: bool, pub(super) why: [(u64, u64); 4], pub(super) pre: Vec<(u32, u8)>, pub(super) hits: usize, pub(super) hit_at: Vec<u32>, pub(super) rng: Vec<(u32, u32)> }
 pub(super) fn fnlike(e: &oxc::ast::ast::Expression) -> bool {
     use oxc::ast::ast::Expression as E;
     match e { E::FunctionExpression(_) | E::ArrowFunctionExpression(_) => true, E::ParenthesizedExpression(p) => fnlike(&p.expression),
         E::StaticMemberExpression(m) => fnlike(&m.object), _ => false }
 }
 impl Stubber {
+    // тело уже вырезано предразбором (в нём одни пробелы): ставим метку по записанным флагам
+    fn pre_mark(&mut self, b: &mut oxc::ast::ast::FunctionBody) -> bool {
+        if self.pre.is_empty() { return false; }
+        let Ok(k) = self.pre.binary_search_by_key(&b.span.start, |x| x.0) else { return false };
+        let f = self.pre[k].1;
+        b.span.start |= (f as u32) << 28; b.span.end |= LZ_BIT; b.statements.clear(); self.hits += 1; self.hit_at.push(b.span.start & 0x0FFF_FFFF);
+        true
+    }
     // вынести тело, если оно достаточно большое
-    pub(super) fn cut(&self, b: &mut oxc::ast::ast::FunctionBody) -> Option<u8> {
+    pub(super) fn cut(&mut self, b: &mut oxc::ast::ast::FunctionBody) -> Option<u8> {
         if b.span.end - b.span.start < self.thr { return None; }
         let mut c = Fl::default(); oxc::ast_visit::VisitMut::visit_function_body(&mut c, b);
         if c.sup { return None; }
+        if !self.pre.is_empty() { self.rng.push((b.span.start, b.span.end)); }
         STUB_BYTES.fetch_add((b.span.end - b.span.start) as u64, std::sync::atomic::Ordering::Relaxed);
         b.span.start |= (c.f as u32) << 28; b.span.end |= LZ_BIT; b.statements.clear();
         Some(c.f)
@@ -51,6 +60,7 @@ impl<'a> oxc::ast_visit::VisitMut<'a> for Stubber {
         oxc::ast_visit::walk_mut::walk_call_expression(self, it);
     }
     fn visit_function(&mut self, it: &mut oxc::ast::ast::Function<'a>, fl: oxc::syntax::scope::ScopeFlags) {
+        if let Some(b) = it.body.as_mut() { if self.pre_mark(b) { return; } }
         let skip = std::mem::take(&mut self.skip_next);
         // у именованного выражения имя видно внутри (self_ref), внутри него ничего не откладываем
         let named = it.r#type == oxc::ast::ast::FunctionType::FunctionExpression && it.id.is_some();
@@ -63,6 +73,7 @@ impl<'a> oxc::ast_visit::VisitMut<'a> for Stubber {
         if named { self.no_stub -= 1; }
     }
     fn visit_arrow_function_expression(&mut self, it: &mut oxc::ast::ast::ArrowFunctionExpression<'a>) {
+        if let oxc::ast::ast::ArrowFunctionBody::FunctionBody(b) = &mut it.body { if self.pre_mark(b) { return; } }
         let skip = std::mem::take(&mut self.skip_next);
         if !skip && self.no_stub == 0 {
             if let oxc::ast::ast::ArrowFunctionBody::FunctionBody(b) = &mut it.body { if self.cut(b).is_some() { return; } }

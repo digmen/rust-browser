@@ -32,20 +32,76 @@ pub(super) fn fix_surrogates(j: String) -> String {
 pub(super) fn parse_tree(src: &str) -> Option<Value> { parse_tree_opt(src, 0, false) }
 // thr > 0: тела функций от thr байт выносятся (см. выше); root: самую первую функцию не выносить (её разбирают как раз ради тела)
 pub(super) fn parse_tree_opt(src: &str, thr: u32, root: bool) -> Option<Value> {
+    // предразбор: большие тела функций вырезаются до oxc (JSVM_PRESCAN=0 — выключить, =check — сверить с полным разбором)
+    if thr > 0 && !root && src.len() >= std::env::var("JSVM_PRESCAN_MIN").ok().and_then(|v| v.parse().ok()).unwrap_or(200_000usize) {
+        let mode = std::env::var("JSVM_PRESCAN").unwrap_or_default();
+        if mode != "0" {
+            let pp = prescan::prescan(src, thr);
+            if pp.is_none() && std::env::var("PROG_DBG").is_ok() { let at = prescan::LAST.load(std::sync::atomic::Ordering::Relaxed); eprintln!("MEM parse: предразбор остановился на {}: {:?}", at, &src[at.saturating_sub(60)..(at + 60).min(src.len())]); }
+            if let Some(p) = pp {
+                if let Some(v) = parse_with(src, &p.text, thr, root, &p.cuts) {
+                    if mode == "check" {
+                        let full = parse_with(src, src, thr, root, &[]);
+                        if let Some(f) = full.as_ref() { if f != &v { let mut p = String::new(); first_diff(&v, f, &mut p); eprintln!("PRESCAN первое отличие: {}", p); } }
+                        eprintln!("PRESCAN check {} байт, тел вырезано {}: {}", src.len(), p.cuts.len(), if full.as_ref() == Some(&v) { "деревья равны" } else { "ДЕРЕВЬЯ РАЗНЫЕ" });
+                    }
+                    return Some(v);
+                }
+            }
+            if std::env::var("PROG_DBG").is_ok() { eprintln!("MEM parse: предразбор не подошёл, разбираем целиком"); }
+        }
+    }
+    parse_with(src, src, thr, root, &[])
+}
+fn first_diff(a: &Value, b: &Value, path: &mut String) -> bool {
+    match (a, b) {
+        (Value::Object(x), Value::Object(y)) => {
+            if x.iter().count() != y.iter().count() { path.push_str(" (число ключей)"); return true; }
+            for ((k1, v1), (k2, v2)) in x.iter().zip(y.iter()) {
+                if k1 != k2 { path.push_str(&format!(".{}≠{}", k1, k2)); return true; }
+                let n = path.len(); path.push_str(&format!(".{}", k1));
+                if first_diff(v1, v2, path) { return true; } path.truncate(n);
+            }
+            false
+        }
+        (Value::Array(x), Value::Array(y)) => {
+            if x.len() != y.len() { path.push_str(&format!(" (длина {} ≠ {})", x.len(), y.len())); return true; }
+            for (i, (v1, v2)) in x.iter().zip(y.iter()).enumerate() { let n = path.len(); path.push_str(&format!("[{}]", i)); if first_diff(v1, v2, path) { return true; } path.truncate(n); }
+            false
+        }
+        _ => if a != b { path.push_str(&format!(" = {:?} ≠ {:?}", a, b)); true } else { false },
+    }
+}
+// text — исходник для oxc (с вырезанными телами, длина та же), cuts — вырезанные тела (начало, флаги)
+fn parse_with(src: &str, text: &str, thr: u32, root: bool, cuts: &[(u32, u8)]) -> Option<Value> {
     let t = Instant::now();
     let alloc = Allocator::default();
-    let mut ret = Parser::new(&alloc, src, SourceType::script()).parse();
+    let mut ret = Parser::new(&alloc, text, SourceType::script()).parse();
     let alloc2 = Allocator::default();
     if ret.diagnostics.has_errors() {
-        ret = Parser::new(&alloc2, src, SourceType::mjs()).parse();
-        if ret.diagnostics.has_errors() { return None; }
+        ret = Parser::new(&alloc2, text, SourceType::mjs()).parse();
+        if ret.diagnostics.has_errors() {
+            if std::env::var("PRESCAN_DBG").is_ok() { for d in ret.diagnostics.iter().take(3) { eprintln!("PRESCAN ошибка oxc: {:?}", d); } }
+            return None;
+        }
     }
     pt_add(0, t); let t = Instant::now();
     let dbg = src.len() > 1_000_000 && std::env::var("PROG_DBG").is_ok();
     if dbg { eprintln!("MEM parse {} байт: после oxc (арена {} МБ): {}", src.len(), alloc.used_bytes() / 1_000_000, mem_line()); }
     if thr > 0 {
-        let mut s = Stubber { thr, no_stub: 0, skip_next: root, why: [(0, 0); 4] };
+        let mut s = Stubber { thr, no_stub: 0, skip_next: root, why: [(0, 0); 4], pre: cuts.to_vec(), hits: 0, hit_at: Vec::new(), rng: Vec::new() };
         oxc::ast_visit::VisitMut::visit_program(&mut s, &mut ret.program);
+        if s.hits != cuts.len() {
+            // не посещённые вырезы обязаны лежать внутри тел, которые Stubber вынес сам (внутрь он не заходит)
+            s.rng.sort_unstable(); s.hit_at.sort_unstable();
+            let mut bad = 0;
+            for c in cuts {
+                if s.hit_at.binary_search(&c.0).is_ok() { continue; }
+                let k = s.rng.partition_point(|r| r.0 <= c.0);
+                if k == 0 || s.rng[k - 1].1 <= c.0 { bad += 1; if std::env::var("PRESCAN_DBG").is_ok() { let a = c.0 as usize; eprintln!("PRESCAN не найдено тело на {}: {:?}", a, &src[a.saturating_sub(100)..(a + 40).min(src.len())]); } }
+            }
+            if bad > 0 { if dbg { eprintln!("MEM parse: предразбор расходится с разбором ({} тел не найдено)", bad); } return None; }
+        }
         if dbg { eprintln!("MEM parse: вынесено тел {} МБ из {} МБ исходника", STUB_BYTES.swap(0, std::sync::atomic::Ordering::Relaxed) / 1_000_000, src.len() / 1_000_000); }
         if dbg { eprintln!("MEM parse: крупные функции без заглушки (число, байт): вызываемая сразу {:?}, внутри именованной/класса {:?}, именованная {:?}, не вынесена (super) {:?}", s.why[0], s.why[1], s.why[2], s.why[3]); }
     }
