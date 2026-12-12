@@ -4,3 +4,14 @@ ytcode/
 
 # дописано repo.py
 .env
+
+# кэши, временные и локальные файлы
+*.log
+*.tmp
+*.swp
+*~
+Thumbs.db
+.idea/
+.vscode/
+node_modules/
+*.rep.json
