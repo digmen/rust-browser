@@ -31,6 +31,8 @@ impl VM {
                 if n == CharCodeAt && st.is_ascii() { let i = args.first().map_or(0.0, to_n); return if i >= 0.0 && (i as usize) < st.len() { V::F(st.as_bytes()[i as usize] as f64) } else if i.is_nan() && !st.is_empty() { V::F(st.as_bytes()[0] as f64) } else { V::F(f64::NAN) }; }
                 // предел длины строки, как в V8: RangeError вместо гигабайтной аллокации
                 if let Some(m) = str_len_error(n, &st, args) { return self.throw_err(2, &m); }
+                if n == LocaleCompare { let o = self.to_str(&a(0)); return V::F(locale_cmp(&st, &o) as f64); }
+                if n == Normalize { let f = match a(0) { V::U => "NFC".to_string(), v => self.to_str(&v).to_string() }; if !matches!(f.as_str(), "NFC" | "NFD" | "NFKC" | "NFKD") { return self.throw_err(2, &format!("The normalization form should be one of NFC, NFD, NFKC, NFKD.")); } return V::S(normalize_str(&st, &f).into()); }
                 // не нужен текст по единицам: работаем с самой строкой
                 if matches!(n, ToLower | ToUpper | Trim | TrimStart | TrimEnd | Repeat | Concat | Normalize | StrValue) { return str_native::<u16>(n, &[], &st, args); }
                 // латиница: индекс байта = индекс единицы UTF-16, перекодировать не надо
@@ -40,6 +42,18 @@ impl VM {
                     None => { let w: Vec<u16> = st.encode_utf16().collect(); str_native::<u16>(n, &w, &st, args) }
                     Some(w) => str_native::<u16>(n, &w, &st, args),
                 }
+            }
+            IsWF | ToWF => {
+                if matches!(this, V::U | V::N) { return self.throw_err(1, "String.prototype method called on null or undefined"); }
+                let st = self.to_str(&this);
+                if n == IsWF { V::B(!st.contains('\u{fffd}')) } else { V::S(st) }
+            }
+            StrHtml(i) => {
+                if matches!(this, V::U | V::N) { return self.throw_err(1, "String.prototype method called on null or undefined"); }
+                let st = self.to_str(&this);
+                let (tag, attr) = [("a", "name"), ("big", ""), ("blink", ""), ("b", ""), ("tt", ""), ("font", "color"), ("font", "size"), ("i", ""), ("a", "href"), ("small", ""), ("strike", ""), ("sub", ""), ("sup", "")][i as usize];
+                let open = if attr.is_empty() { format!("<{}>", tag) } else { let v = self.to_str(&a(0)); format!("<{} {}=\"{}\">", tag, attr, v.replace('"', "&quot;")) };
+                V::S(format!("{}{}</{}>", open, st, tag).into())
             }
             StrIter => { let s = self.to_str(&this); let xs = s.chars().map(|c| V::S(c.to_string().into())).collect(); self.mk_iter_t(xs, 1) }
             LogErr => { let mut s = String::new(); for (i, x) in args.iter().enumerate() { if i > 0 { s.push(' ') } let t = self.to_str(x); s.push_str(&t); } eprintln!("{}", s); V::U }
@@ -81,6 +95,9 @@ impl VM {
             OKeys | OValues | OEntries => {
                 let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); }
                 let ks = self.own_keys(&o, true); let mut out = Vec::with_capacity(ks.len());
+                // строка и String-обёртка: индексы символов идут первыми
+                let sv: Option<Rc<str>> = match &o { V::S(t) => Some(t.clone()), V::O(m) => match &m.borrow().kind { Kind::Prim(V::S(t)) => Some(t.clone()), _ => None }, _ => None };
+                if let Some(t) = sv { let cs: Vec<u16> = t.encode_utf16().collect(); for (i, c) in cs.iter().enumerate() { let kv = V::S(i.to_string().into()); let ch = V::S(String::from_utf16_lossy(&[*c]).into()); out.push(match n { OKeys => kv, OValues => ch, _ => arr(vec![kv, ch]) }); } }
                 for k in ks {
                     let kv = V::S(self.keys[k as usize].clone());
                     match n { OKeys => out.push(kv), _ => { let v = self.get_prop(&o, k); if self.exc.is_some() { return V::U; } out.push(if n == OValues { v } else { arr(vec![kv, v]) }) } }

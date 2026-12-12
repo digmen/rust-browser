@@ -1895,7 +1895,23 @@ G.Intl = G.Intl || {};
   function RelativeTimeFormat(l, o) { this._o = o || {}; }
   RelativeTimeFormat.prototype.format = function (v, u) { u = String(u).replace(/s$/, ''); const a = Math.abs(v); const t = a + ' ' + u + (a === 1 ? '' : 's'); return v < 0 ? t + ' ago' : 'in ' + t; };
   function Collator(l, o) { this._o = o || {}; }
-  Collator.prototype.compare = function (a, b) { a = String(a); b = String(b); if (this._o.sensitivity === 'base' || this._o.sensitivity === 'accent') { a = a.toLowerCase(); b = b.toLowerCase(); } return a < b ? -1 : a > b ? 1 : 0; };
+  var nativeLC = String.prototype.localeCompare;
+  var noAcc = function (s) { return s.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); };
+  Collator.prototype.compare = function (a, b) {
+    a = String(a); b = String(b); var sv = this._o.sensitivity;
+    if (sv === 'base' || sv === 'accent') { a = a.toLowerCase(); b = b.toLowerCase(); }
+    if (sv === 'base' || sv === 'case') { a = noAcc(a); b = noAcc(b); }
+    if (this._o.numeric) {
+      var ra = a.match(/\d+|\D+/g) || [], rb = b.match(/\d+|\D+/g) || [];
+      for (var i = 0; i < ra.length && i < rb.length; i++) {
+        var x = ra[i], y = rb[i], dx = x.charCodeAt(0) >= 48 && x.charCodeAt(0) <= 57, dy = y.charCodeAt(0) >= 48 && y.charCodeAt(0) <= 57, r;
+        if (dx && dy) { r = +x < +y ? -1 : +x > +y ? 1 : 0; } else { r = nativeLC.call(x, y); }
+        if (r) return r;
+      }
+      return ra.length < rb.length ? -1 : ra.length > rb.length ? 1 : 0;
+    }
+    return nativeLC.call(a, b);
+  };
   function Segmenter() {} Segmenter.prototype.segment = function (s) { return Array.from(String(s)).map((c, i) => ({ segment: c, index: i, input: s })); };
   Object.assign(G.Intl, { NumberFormat, DateTimeFormat, PluralRules, ListFormat, RelativeTimeFormat, Collator, Segmenter, getCanonicalLocales: (l) => [].concat(l || []), supportedValuesOf: () => [] });
   const def = (o, n, f) => Object.defineProperty(o, n, { value: f, writable: true, configurable: true, enumerable: false });

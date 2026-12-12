@@ -28,6 +28,7 @@ impl VM {
             ("toLowerCase", ToLower), ("toUpperCase", ToUpper), ("toLocaleLowerCase", ToLower), ("toLocaleUpperCase", ToUpper), ("trim", Trim), ("trimStart", TrimStart), ("trimEnd", TrimEnd),
             ("trimLeft", TrimStart), ("trimRight", TrimEnd), ("charAt", CharAt), ("startsWith", StartsWith), ("endsWith", EndsWith), ("includes", Includes), ("padStart", PadStart), ("padEnd", PadEnd),
             ("repeat", Repeat), ("codePointAt", CodePointAt), ("at", At), ("localeCompare", LocaleCompare), ("concat", Concat), ("normalize", Normalize), ("toString", StrValue), ("valueOf", StrValue),
+            ("isWellFormed", IsWF), ("toWellFormed", ToWF), ("anchor", StrHtml(0)), ("big", StrHtml(1)), ("blink", StrHtml(2)), ("bold", StrHtml(3)), ("fixed", StrHtml(4)), ("fontcolor", StrHtml(5)), ("fontsize", StrHtml(6)), ("italics", StrHtml(7)), ("link", StrHtml(8)), ("small", StrHtml(9)), ("strike", StrHtml(10)), ("sub", StrHtml(11)), ("sup", StrHtml(12)),
             ("match", Match), ("matchAll", MatchAll), ("replace", Replace), ("replaceAll", ReplaceAll), ("split", Split), ("search", Search)]);
         self.define_own(&pr.string, it, V::Nat(StrIter), true);
         meths(self, &pr.number, &[("toString", NToString), ("toFixed", ToFixed), ("toPrecision", NToPrec), ("toExponential", NToExp), ("valueOf", ValueOf), ("toLocaleString", NToString)]);
