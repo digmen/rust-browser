@@ -29,7 +29,7 @@ impl Comp {
         rw_body(&mut body, false, false, &mut c);
         if !c.ok { return None; }
         let outer = c.outer;
-        let mut stmts = if ty(&body) == "BlockStatement" { body["body"].as_array()?.clone() } else { vec![body] };
+        let mut stmts = if ty(&body) == "BlockStatement" { body["body"].as_array()?.to_vec() } else { vec![body] };
         let mut done = vec![lit_n(0), Value::Null]; for x in &vars { done.push(ident(x)); }
         stmts.push(json!({"type":"ReturnStatement","argument":{"type":"ArrayExpression","elements":done}}));
         self.ncls += 1; let r = format!(" r{}", self.ncls); self.declare(&r);
