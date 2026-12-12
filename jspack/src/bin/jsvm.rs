@@ -5,11 +5,13 @@ use oxc::allocator::Allocator;
 use oxc::parser::Parser;
 use oxc::span::SourceType;
 use rustc_hash::{FxHashMap, FxHashSet};
-use serde_json::{Value, json};
 use std::cell::{RefCell, UnsafeCell};
 use std::rc::{Rc, Weak};
 use std::time::Instant;
 #[path = "../jsre.rs"] mod jsre;
+// компактное дерево разбора (замена serde_json::Value, см. jtree.rs); макрос json! — оттуда же
+#[macro_use] #[path = "../jtree.rs"] mod jtree;
+use jtree::Value;
 // Аллокатор-счётчик: считает живые байты и их пик (нужно для замеров памяти, PROG_DBG=1)
 struct Counting;
 static LIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -160,10 +162,28 @@ fn parse_tree_opt(src: &str, thr: u32, root: bool) -> Option<Value> {
     }
     let j = fix_surrogates(ret.program.to_estree_json(false, false));
     if dbg { eprintln!("MEM parse: JSON-строка {} МБ: {}", j.len() / 1_000_000, mem_line()); }
+    // арена разбора больше не нужна: освобождаем до построения дерева, чтобы пики не складывались
+    drop(ret); drop(alloc); drop(alloc2);
+    if dbg { eprintln!("MEM parse: после освобождения арены: {}", mem_line()); }
     pt_add(1, t); let t = Instant::now();
     let mut de = serde_json::Deserializer::from_str(&j);
     de.disable_recursion_limit();
-    let v = Value::deserialize(&mut de).unwrap(); pt_add(2, t); Some(v)
+    let v = Value::deserialize(&mut de).unwrap(); pt_add(2, t);
+    if dbg {
+        eprintln!("MEM parse: дерево Value построено: {}", mem_line());
+        // из чего состоит дерево: число узлов по типам (только для отладки)
+        fn walk(v: &Value, c: &mut std::collections::HashMap<String, usize>, n: &mut usize) {
+            match v {
+                Value::Object(m) => { *n += 1; if let Some(Value::String(t)) = m.get("type") { *c.entry(t.clone()).or_default() += 1; } for x in m.values() { walk(x, c, n); } }
+                Value::Array(a) => { for x in a { walk(x, c, n); } }
+                _ => {}
+            }
+        }
+        let (mut c, mut n) = (std::collections::HashMap::new(), 0usize); walk(&v, &mut c, &mut n);
+        let mut cv: Vec<_> = c.into_iter().collect(); cv.sort_by(|a, b| b.1.cmp(&a.1));
+        eprintln!("MEM parse: узлов {} ({} байт JSON на узел); топ: {:?}", n, j.len() / n.max(1), &cv[..cv.len().min(12)]);
+    }
+    Some(v)
 }
 fn unescape(s: &str) -> String {
     let c: Vec<char> = s.chars().collect(); let mut o = String::with_capacity(s.len()); let mut i = 0;
@@ -310,7 +330,7 @@ fn self_ref(f: &Value) -> bool {
         match v {
             Value::Object(m) => {
                 if m.get("type").and_then(|t| t.as_str()) == Some("Identifier") && m.get("name").and_then(|x| x.as_str()) == Some(n) { return true; }
-                m.iter().any(|(k, x)| k != "id" && walk(x, n))
+                m.iter().any(|(k, x)| *k != "id" && walk(x, n))
             }
             Value::Array(xs) => xs.iter().any(|x| walk(x, n)),
             _ => false,
