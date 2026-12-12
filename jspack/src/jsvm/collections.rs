@@ -3,14 +3,14 @@ use super::*;
 
 // ключ словаря Map/Set: равенство SameValueZero
 #[derive(Hash, PartialEq, Eq)]
-pub(super) enum MK { U, N, B(bool), F(u64), S(Rc<str>), P(usize), Nat(Nat), Sym(u32), Big(i128) }
+pub(super) enum MK { U, N, B(bool), F(u64), S(Rc<str>), P(usize), Nat(Nat), Sym(u32), Big(Bi) }
 #[derive(Default)]
 pub(super) struct MapData { pub(super) ents: Vec<Option<(V, V)>>, pub(super) idx: FxHashMap<MK, usize>, pub(super) live: usize }
 pub(super) fn mk(v: &V) -> MK {
     match v {
         V::U | V::H => MK::U, V::N => MK::N, V::B(b) => MK::B(*b),
         V::F(f) => MK::F(if *f == 0.0 { 0 } else if f.is_nan() { f64::NAN.to_bits() } else { f.to_bits() }),
-        V::S(s) => MK::S(s.clone()), V::Nat(n) => MK::Nat(*n), V::Sym(k) => MK::Sym(*k), V::Big(b) => MK::Big(**b),
+        V::S(s) => MK::S(s.clone()), V::Nat(n) => MK::Nat(*n), V::Sym(k) => MK::Sym(*k), V::Big(b) => MK::Big((**b).clone()),
         V::A(a) => MK::P(Rc::as_ptr(a) as *const u8 as usize), V::O(o) => MK::P(Rc::as_ptr(o) as *const u8 as usize),
         V::C(c) => MK::P(Rc::as_ptr(c) as *const u8 as usize), V::Re(r) => MK::P(Rc::as_ptr(r) as *const u8 as usize),
         V::It(i) => MK::P(Rc::as_ptr(i) as *const u8 as usize), V::Acc(a) => MK::P(Rc::as_ptr(a) as *const u8 as usize),

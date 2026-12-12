@@ -4,7 +4,7 @@ use super::*;
 // ---------- значения ----------
 #[derive(Clone)]
 pub(super) enum V { U, H, N, B(bool), F(f64), S(Rc<str>), A(Rc<RefCell<Vec<V>>>), O(Rc<RefCell<Obj>>), C(Rc<Clo>), Nat(Nat), It(Rc<RefCell<(Vec<V>, usize)>>), Re(Rc<ReObj>),
-    Sym(u32), Acc(Rc<(V, V)>), Big(Rc<i128>) }
+    Sym(u32), Acc(Rc<(V, V)>), Big(Rc<Bi>) }
 // объект: свойства в порядке добавления, прототип, особый вид; hidden — неперечисляемые ключи
 // свойства объекта: список по порядку добавления; у больших объектов поверх него строится хэш-индекс
 #[derive(Default)]

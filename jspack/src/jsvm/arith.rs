@@ -16,7 +16,7 @@ pub(super) fn binop(op: u32, a: &V, b: &V) -> V {
     binop_slow(op, a, b)
 }
 pub(super) fn binop_slow(op: u32, a: &V, b: &V) -> V {
-    if matches!(a, V::Big(_)) || matches!(b, V::Big(_)) { if let Some(r) = big_bin(op, a, b) { return r; } }
+    if matches!(a, V::Big(_)) || matches!(b, V::Big(_)) { match big_bin(op, a, b) { Ok(Some(r)) => return r, Err(_) => return V::U, _ => {} } }
     match op {
         0 => match (a, b) { (V::S(_), _) | (_, V::S(_)) => { let mut s = String::with_capacity(32); push_s(&mut s, a); push_s(&mut s, b); V::S(s.into()) }, _ => V::F(to_n(a) + to_n(b)) },
         1 => V::F(to_n(a) - to_n(b)), 2 => V::F(to_n(a) * to_n(b)), 3 => V::F(to_n(a) / to_n(b)), 4 => V::F(to_n(a) % to_n(b)),
@@ -35,7 +35,7 @@ pub(super) fn binop_slow(op: u32, a: &V, b: &V) -> V {
     }
 }
 
-// BigInt: 128 бит хватает для всего, что делает YouTube (64-битные поля protobuf)
+// разбор литерала BigInt в 128 бит (компилятор кладёт его в таблицу констант); остальное — в bigint.rs
 pub(super) fn big_parse(s: &str) -> Option<i128> {
     let t: String = s.trim().trim_end_matches('n').chars().filter(|c| *c != '_').collect();
     let (neg, t) = if let Some(r) = t.strip_prefix('-') { (true, r.to_string()) } else { (false, t.trim_start_matches('+').to_string()) };
@@ -43,37 +43,6 @@ pub(super) fn big_parse(s: &str) -> Option<i128> {
     let v = if let Some(h) = l.strip_prefix("0x") { u128::from_str_radix(h, 16).ok()? as i128 } else if let Some(o) = l.strip_prefix("0o") { i128::from_str_radix(o, 8).ok()? }
         else if let Some(b) = l.strip_prefix("0b") { i128::from_str_radix(b, 2).ok()? } else if l.is_empty() { 0 } else { l.parse::<i128>().ok()? };
     Some(if neg { v.wrapping_neg() } else { v })
-}
-pub(super) fn big_of(v: &V) -> Option<i128> {
-    match v { V::Big(b) => Some(**b), V::B(b) => Some(*b as i128), V::F(f) if f.is_finite() && *f == f.trunc() => Some(*f as i128), V::S(s) => big_parse(s), _ => None }
-}
-pub(super) fn big_bin(op: u32, a: &V, b: &V) -> Option<V> {
-    let big = |x: i128| V::Big(Rc::new(x));
-    match op {
-        0 if matches!(a, V::S(_)) || matches!(b, V::S(_)) => None,
-        5..=8 => { let (x, y) = (big_of(a).map(|v| v as f64).unwrap_or_else(|| to_n(a)), big_of(b).map(|v| v as f64).unwrap_or_else(|| to_n(b)));
-            if let (Some(p), Some(q)) = (big_of(a), big_of(b)) { return Some(V::B(match op { 5 => p < q, 6 => p > q, 7 => p <= q, _ => p >= q })); }
-            Some(V::B(match op { 5 => x < y, 6 => x > y, 7 => x <= y, _ => x >= y })) }
-        9 | 10 | 11 | 12 => None,
-        _ => {
-            let (x, y) = (big_of(a)?, big_of(b)?);
-            Some(match op {
-                0 => big(x.wrapping_add(y)), 1 => big(x.wrapping_sub(y)), 2 => big(x.wrapping_mul(y)),
-                3 => big(if y == 0 { 0 } else { x.wrapping_div(y) }), 4 => big(if y == 0 { 0 } else { x.wrapping_rem(y) }),
-                41 => big(x.wrapping_pow(y.clamp(0, 127) as u32)),
-                13 => big(x & y), 14 => big(x | y), 15 => big(x ^ y),
-                16 => big(if y >= 0 { x.wrapping_shl(y.min(127) as u32) } else { x >> (-y).min(127) as u32 }),
-                17 => big(if y >= 0 { x >> y.min(127) as u32 } else { x.wrapping_shl((-y).min(127) as u32) }),
-                _ => return None,
-            })
-        }
-    }
-}
-pub(super) fn big_as_n(bits: f64, x: i128, signed: bool) -> i128 {
-    let n = bits.max(0.0) as u32;
-    if n == 0 { return 0; } if n >= 127 { return x; }
-    let m = (1i128 << n) - 1; let u = x & m;
-    if signed && n > 0 && (u >> (n - 1)) & 1 == 1 { u - (1i128 << n) } else { u }
 }
 impl VM {
     pub(super) fn bin_slow(&mut self, op: u32, a: &V, b: &V) -> V {
@@ -88,6 +57,7 @@ impl VM {
             }
         }
         let obj = |v: &V| matches!(v, V::O(_) | V::C(_) | V::A(_) | V::Re(_));
+        if (matches!(a, V::Big(_)) || matches!(b, V::Big(_))) && !obj(a) && !obj(b) { if let Some(r) = self.big_arith(op, a, b) { return r; } }
         let nul = |v: &V| matches!(v, V::U | V::N);
         let conv = match op { 9 | 10 => obj(a) != obj(b) && !nul(a) && !nul(b), 11 | 12 => false, _ => obj(a) || obj(b) };
         if conv {
@@ -98,6 +68,7 @@ impl VM {
             let pa = self.to_prim(&a, ha); if self.exc.is_some() { return V::U; }
             let pb = self.to_prim(&b, hb); if self.exc.is_some() { return V::U; }
             if op == 0 && cat_over(&pa, &pb) { return self.throw_err(2, "Invalid string length"); }
+            if matches!(pa, V::Big(_)) || matches!(pb, V::Big(_)) { if let Some(r) = self.big_arith(op, &pa, &pb) { return r; } }
             return binop_slow(op, &pa, &pb);
         }
         if op == 0 && (matches!(a, V::A(_)) || matches!(b, V::A(_))) {

@@ -45,7 +45,7 @@ impl VM {
             LogErr => { let mut s = String::new(); for (i, x) in args.iter().enumerate() { if i > 0 { s.push(' ') } let t = self.to_str(x); s.push_str(&t); } eprintln!("{}", s); V::U }
             Log => { let mut s = String::new(); for (i, x) in args.iter().enumerate() { if i > 0 { s.push(' ') } let t = self.to_str(x); s.push_str(&t); } self.out.push_str(&s); self.out.push('\n'); V::U }
             M1(c) => {
-                let x = args.first().map_or(f64::NAN, |v| self.num(v));
+                let x = args.first().map_or(f64::NAN, |v| self.numx(v));
                 V::F(match c {
                     0 => x.floor(), 1 => x.ceil(), 2 => { let r = (x + 0.5).floor(); if r == 0.0 && x < 0.0 { -0.0 } else if r - x > 0.5 { r - 1.0 } else { r } }, 3 => x.trunc(), 4 => x.sqrt(), 5 => x.abs(),
                     6 => x.sin(), 7 => x.cos(), 8 => x.tan(), 9 => x.atan(), 10 => x.exp(), 11 => x.ln(), 12 => if x.is_nan() || x == 0.0 { x } else { x.signum() },
@@ -56,14 +56,14 @@ impl VM {
             }
             Max | Min => {
                 let mut r = if n == Max { f64::NEG_INFINITY } else { f64::INFINITY };
-                for x in args { let f = self.num(x); if f.is_nan() { r = f64::NAN; } else if !r.is_nan() { r = if n == Max { if f > r || (f == 0.0 && r == 0.0 && r.is_sign_negative()) { f } else { r } } else if f < r || (f == 0.0 && r == 0.0 && f.is_sign_negative()) { f } else { r }; } }
+                for x in args { let f = self.numx(x); if f.is_nan() { r = f64::NAN; } else if !r.is_nan() { r = if n == Max { if f > r || (f == 0.0 && r == 0.0 && r.is_sign_negative()) { f } else { r } } else if f < r || (f == 0.0 && r == 0.0 && f.is_sign_negative()) { f } else { r }; } }
                 V::F(r)
             }
-            Pow => { let (x, y) = (self.num(&a(0)), self.num(&a(1))); V::F(if y.is_nan() || (x.abs() == 1.0 && y.is_infinite()) { f64::NAN } else { x.powf(y) }) }
+            Pow => { let (x, y) = (self.numx(&a(0)), self.numx(&a(1))); V::F(if y.is_nan() || (x.abs() == 1.0 && y.is_infinite()) { f64::NAN } else { x.powf(y) }) }
             Random => { self.rng ^= self.rng << 13; self.rng ^= self.rng >> 7; self.rng ^= self.rng << 17; V::F((self.rng >> 11) as f64 / (1u64 << 53) as f64) }
             Imul => V::F(i32_(&a(0)).wrapping_mul(i32_(&a(1))) as f64),
-            Atan2 => V::F(self.num(&a(0)).atan2(self.num(&a(1)))),
-            Hypot => { let mut s = 0.0; for x in args { let f = self.num(x); s += f * f; } V::F(s.sqrt()) }
+            Atan2 => { let (y, x) = (self.numx(&a(0)), self.numx(&a(1))); V::F(y.atan2(x)) },
+            Hypot => { let mut s = 0.0; for x in args { let f = self.numx(x); s += f * f; } V::F(s.sqrt()) }
             StrRaw => {
                 let kr = self.ks("raw"); let raw = self.get_prop(&a(0), kr);
                 let parts = self.arr_like(&raw).unwrap_or_default(); let mut out = String::new();
@@ -189,15 +189,14 @@ impl VM {
                     _ => match big_of(&x) { Some(v) => V::Big(Rc::new(v)), None => self.throw_err(3, &format!("Cannot convert {} to a BigInt", to_s(&x))) },
                 }
             }
+            BigValueOf => match &this { V::Big(_) => this.clone(), V::O(o) => match &o.borrow().kind { Kind::Prim(v @ V::Big(_)) => v.clone(), _ => return self.throw_err(1, "BigInt.prototype.valueOf requires that 'this' be a BigInt") }, _ => return self.throw_err(1, "BigInt.prototype.valueOf requires that 'this' be a BigInt") },
             BigToString => {
-                let x = match &this { V::Big(b) => **b, V::O(o) => match &o.borrow().kind { Kind::Prim(V::Big(b)) => **b, _ => 0 }, _ => return self.throw_err(1, "BigInt.prototype.toString requires that 'this' be a BigInt") };
+                let x: Bi = match &this { V::Big(b) => (**b).clone(), V::O(o) => match &o.borrow().kind { Kind::Prim(V::Big(b)) => (**b).clone(), _ => return self.throw_err(1, "BigInt.prototype.toString requires that 'this' be a BigInt") }, _ => return self.throw_err(1, "BigInt.prototype.toString requires that 'this' be a BigInt") };
                 let r = match a(0) { V::U => 10, v => to_n(&v) as u32 };
                 if !(2..=36).contains(&r) { return self.throw_err(2, "toString() radix must be between 2 and 36"); }
-                let (neg, mut u) = (x < 0, x.unsigned_abs()); let mut d = Vec::new();
-                loop { d.push(std::char::from_digit((u % r as u128) as u32, r).unwrap()); u /= r as u128; if u == 0 { break; } }
-                if neg { d.push('-'); } d.reverse(); V::S(d.into_iter().collect::<String>().into())
+                V::S(big_radix(&x, r).into())
             }
-            BigAsN(signed) => { let bits = to_n(&a(0)); match big_of(&a(1)) { Some(x) if matches!(a(1), V::Big(_)) => V::Big(Rc::new(big_as_n(bits, x, signed))), _ => self.throw_err(1, "Cannot convert to a BigInt") } }
+            BigAsN(signed) => { let bits = to_n(&a(0)); match big_of(&a(1)) { Some(x) if matches!(a(1), V::Big(_)) => V::Big(Rc::new(big_as_n(bits, &x, signed))), _ => self.throw_err(1, "Cannot convert to a BigInt") } }
             IsProtoOf => { let v = a(0); let mut q = self.proto_of(&v); for _ in 0..10000 { if matches!(q, V::N | V::U) { break; } if seq_eq(&q, &this) { return V::B(true); } q = self.proto_of(&q); } V::B(false) }
             PropIsEnum => { let k = self.prop_key(&a(0)); let ks = self.own_keys(&this, true); V::B(ks.contains(&k)) }
             FCall => { let th = a(0); self.new_target = false; self.call_fn(&this, th, args.iter().skip(1).cloned().collect()).unwrap_or(V::U) }

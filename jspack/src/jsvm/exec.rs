@@ -145,7 +145,7 @@ impl VM {
         macro_rules! jump { ($l:expr) => {{ c.pos = unsafe { *f.labels.get_unchecked($l as usize) }; c.sp = 0; }} }
         macro_rules! bin { ($op:expr, $x:expr, $y:expr) => {{ let (op, x, y): (u32, &V, &V) = ($op, $x, $y);
             if let (V::F(_), V::F(_)) = (x, y) { binop(op, x, y) }
-            else if op != 39 && op != 40 && !matches!(x, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_)) && !matches!(y, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_)) && !(op == 0 && cat_over(x, y)) { binop_slow(op, x, y) }
+            else if op != 39 && op != 40 && !matches!(x, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_) | V::Big(_)) && !matches!(y, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_) | V::Big(_)) && !(op == 0 && cat_over(x, y)) { binop_slow(op, x, y) }
             else { sync!(); let r = self.bin_slow(op, x, y); check!(); r } }} }
         loop {
             let t = code.next(&mut c);
@@ -162,8 +162,8 @@ impl VM {
                 Op::LBin => { let x = last!(); if a & 0xff == 0 && matches!(x, V::S(_)) && self.str_append(code, &c, x, unsafe { &*slots.add((a >> 8) as usize) }, slots, env) { continue; } let r = bin!(a & 0xff, &*x, unsafe { &*slots.add((a >> 8) as usize) }); set_v(x, r) }
                 Op::IBin => { let x = last!(); let yv = V::F((a >> 8) as f64); let r = bin!(a & 0xff, &*x, &yv); set_v(x, r) }
                 Op::BinJF => { let b = pop!(); let x = pop!(); let r = bin!(a & 0xff, &x, &b); let t = truthy(&r); drop_v(r); drop_v(x); drop_v(b); if !t { jump!(a >> 8) } }
-                Op::IncL => { let x = unsafe { &mut *slots.add(a as usize) }; let r = if let V::Big(b) = x { V::Big(Rc::new(**b + 1)) } else { V::F(to_n(x) + 1.0) }; set_v(x, r) }
-                Op::DecL => { let x = unsafe { &mut *slots.add(a as usize) }; let r = if let V::Big(b) = x { V::Big(Rc::new(**b - 1)) } else { V::F(to_n(x) - 1.0) }; set_v(x, r) }
+                Op::IncL => { let x = unsafe { &mut *slots.add(a as usize) }; let r = if let V::Big(b) = x { V::Big(Rc::new(&**b + 1)) } else { V::F(to_n(x) + 1.0) }; set_v(x, r) }
+                Op::DecL => { let x = unsafe { &mut *slots.add(a as usize) }; let r = if let V::Big(b) = x { V::Big(Rc::new(&**b - 1)) } else { V::F(to_n(x) - 1.0) }; set_v(x, r) }
                 Op::LBinJF => { let x = pop!(); let r = bin!(b & 0xff, &x, unsafe { &*slots.add((b >> 8) as usize) }); let t = truthy(&r); drop_v(r); drop_v(x); if !t { jump!(a) } }
                 Op::IBinJF => { let x = pop!(); let yv = V::F((b >> 8) as f64); let r = bin!(b & 0xff, &x, &yv); let t = truthy(&r); drop_v(r); drop_v(x); if !t { jump!(a) } }
                 Op::SetElemP => { let v = pop!(); let k = pop!(); let o = pop!(); sync!(); self.set_elem_fast(&o, &k, v); drop_v(k); check!() }
@@ -174,10 +174,11 @@ impl VM {
                 Op::Bin => { let b = pop!(); let x = last!(); if a == 0 && matches!(x, V::S(_)) && self.str_append(code, &c, x, &b, slots, env) { drop_v(b); continue; } let r = bin!(a, &*x, &b); set_v(x, r); drop_v(b) }
                 Op::Un => {
                     let x = pop!();
+                    if a == 0 && matches!(x, V::Big(_)) { sync!(); self.throw_err(1, "Cannot convert a BigInt value to a number"); check!(); }
                     let xn = if (a == 0 || a == 1 || a == 37) && matches!(x, V::O(_) | V::A(_)) { sync!(); let r = self.num(&x); check!(); V::F(r) } else { x };
                     let x = xn;
                     push!(match a {
-                        1 if matches!(x, V::Big(_)) => if let V::Big(b) = &x { V::Big(Rc::new(b.wrapping_neg())) } else { V::U }, 37 if matches!(x, V::Big(_)) => if let V::Big(b) = &x { V::Big(Rc::new(!**b)) } else { V::U },
+                        1 if matches!(x, V::Big(_)) => if let V::Big(b) = &x { V::Big(Rc::new(-&**b)) } else { V::U }, 37 if matches!(x, V::Big(_)) => if let V::Big(b) = &x { V::Big(Rc::new(-&**b - 1)) } else { V::U },
                         35 => V::B(!truthy(&x)), 1 => V::F(-to_n(&x)), 0 => V::F(to_n(&x)), 37 => V::F(!i32_(&x) as f64), 38 => V::U,
                         36 => V::S(match &x { V::U | V::H => "undefined", V::B(_) => "boolean", V::F(_) => "number", V::S(_) => "string", V::Sym(_) => "symbol", V::Big(_) => "bigint", V::C(_) | V::Nat(_) => "function",
                             V::O(o) if matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)) => "function", _ => "object" }.into()),
@@ -185,8 +186,8 @@ impl VM {
                     })
                 }
                 Op::ToNum => { let x = last!(); if !matches!(x, V::F(_) | V::Big(_)) { *x = V::F(to_n(x)); } }
-                Op::Inc => { let x = last!(); let r = if let V::Big(b) = x { V::Big(Rc::new(**b + 1)) } else { V::F(to_n(x) + 1.0) }; set_v(x, r) }
-                Op::Dec => { let x = last!(); let r = if let V::Big(b) = x { V::Big(Rc::new(**b - 1)) } else { V::F(to_n(x) - 1.0) }; set_v(x, r) }
+                Op::Inc => { let x = last!(); let r = if let V::Big(b) = x { V::Big(Rc::new(&**b + 1)) } else { V::F(to_n(x) + 1.0) }; set_v(x, r) }
+                Op::Dec => { let x = last!(); let r = if let V::Big(b) = x { V::Big(Rc::new(&**b - 1)) } else { V::F(to_n(x) - 1.0) }; set_v(x, r) }
                 Op::Undef => push!(if a == 1 { V::H } else { V::U }), Op::Null => push!(V::N),
                 Op::True => push!(V::B(true)), Op::False => push!(V::B(false)),
                 Op::Const => push!(self.consts[a as usize].clone()),

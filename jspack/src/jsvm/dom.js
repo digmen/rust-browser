@@ -1840,7 +1840,9 @@ G.Intl = G.Intl || {};
   const seps = (l) => /^(ru|uk|be|pl|cs|sk|bg|fr|nb|no|sv|fi|kk|ky)/.test(l) ? [/^(fr)/.test(l) ? ' ' : ' ', ','] : /^(de|es|it|pt|tr|nl|id|da|el|ro|hr|sl|sr)/.test(l) ? ['.', ','] : [',', '.'];
   const compactWords = (l) => /^ru/.test(l) ? [[1e12, ' трлн'], [1e9, ' млрд'], [1e6, ' млн'], [1e3, ' тыс.']] : [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
   function fmt(x, l, o) {
-    o = o || {}; x = Number(x);
+    o = o || {};
+    if (typeof x === 'bigint') { let b = x < 0n ? -x : x, t = b.toString(); if (o.useGrouping !== false) t = t.replace(/\B(?=(\d{3})+(?!\d))/g, seps(l)[0]); return (x < 0n ? '-' : '') + t; }
+    x = Number(x);
     if (x !== x) return 'NaN'; if (x === Infinity) return '∞'; if (x === -Infinity) return '-∞';
     const [g, d] = seps(l); let suffix = '', neg = x < 0; x = Math.abs(x);
     let minF = o.minimumFractionDigits, maxF = o.maximumFractionDigits;
@@ -1919,6 +1921,7 @@ G.Intl = G.Intl || {};
   Object.assign(G.Intl, { NumberFormat, DateTimeFormat, PluralRules, ListFormat, RelativeTimeFormat, Collator, Segmenter, DisplayNames, getCanonicalLocales: (l) => [].concat(l || []).map((x) => String(x).split('-').map((p, i) => i === 0 ? p.toLowerCase() : p.length === 2 ? p.toUpperCase() : p.length === 4 ? p[0].toUpperCase() + p.slice(1).toLowerCase() : p).join('-')), supportedValuesOf: () => [] });
   const def = (o, n, f) => Object.defineProperty(o, n, { value: f, writable: true, configurable: true, enumerable: false });
   def(Number.prototype, 'toLocaleString', function (l, o) { return fmt(this, loc(l), o); });
+  def(BigInt.prototype, 'toLocaleString', function (l, o) { return fmt(this.valueOf(), loc(l), o); });
   def(Date.prototype, 'toLocaleDateString', function (l, o) { return dfmt(this, loc(l), o, 'date'); });
   def(Date.prototype, 'toLocaleTimeString', function (l, o) { return dfmt(this, loc(l), o, 'time'); });
   def(Date.prototype, 'toLocaleString', function (l, o) { return dfmt(this, loc(l), o, 'both'); });
