@@ -235,7 +235,7 @@ impl Comp {
                 self.e(Op::MkArr, xs.len() as u32);
             }
             "ObjectExpression" => {
-                self.e(Op::NewObj, 0);
+                self.e(Op::NewObj, e["properties"].as_array().map_or(0, |a| a.len().min(64)) as u32);
                 let home = e["properties"].as_array().unwrap().iter().any(|p| ty(p) == "Property" && ty(&p["value"]) == "FunctionExpression" && has_super(&p["value"]));
                 if home { self.ncls += 1; let t = format!(" o{}", self.ncls); self.declare(&t); self.e(Op::Dup, 0); self.store(&t, false); self.cls.push((Some(t), None, false)); }
                 for p in e["properties"].as_array().unwrap() {

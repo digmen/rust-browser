@@ -22,8 +22,18 @@ impl Props {
     pub(super) fn push(&mut self, x: (u32, V)) { let n = self.v.len() as u32; let k = x.0; self.v.push(x); match &mut self.idx { Some(m) => { m.insert(k, n); } None => if self.v.len() == Self::BIG { self.reindex(); } } }
     pub(super) fn retain(&mut self, f: impl FnMut(&(u32, V)) -> bool) { self.v.retain(f); self.reindex(); }
 }
-pub(super) struct Obj { pub(super) props: Props, pub(super) proto: V, pub(super) kind: Kind, pub(super) hidden: Vec<u32> }
-pub(super) enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), NatD(Nat, Rc<Vec<V>>), Promise(Rc<RefCell<Prom>>), Map(MapData), Set(MapData), Iter(Vec<V>, usize), Date(f64), Err, Prim(V), Buf(Bytes), Typed(TA), DView(TA), Gen(Rc<RefCell<GenSt>>) }
+// неперечисляемые и служебные ключи: у большинства объектов пусто, поэтому один указатель вместо вектора
+#[derive(Default)]
+pub(super) struct Hidden(Option<Box<Vec<u32>>>);
+impl Hidden {
+    pub(super) fn new() -> Hidden { Hidden(None) }
+    pub(super) fn push(&mut self, k: u32) { self.0.get_or_insert_with(Default::default).push(k) }
+    pub(super) fn retain(&mut self, f: impl FnMut(&u32) -> bool) { if let Some(v) = &mut self.0 { v.retain(f); if v.is_empty() { self.0 = None; } } }
+}
+impl std::ops::Deref for Hidden { type Target = [u32]; fn deref(&self) -> &[u32] { match &self.0 { Some(v) => &v[..], None => &[] } } }
+impl IntoIterator for Hidden { type Item = u32; type IntoIter = std::vec::IntoIter<u32>; fn into_iter(self) -> Self::IntoIter { self.0.map_or_else(Vec::new, |b| *b).into_iter() } }
+pub(super) struct Obj { pub(super) props: Props, pub(super) proto: V, pub(super) kind: Kind, pub(super) hidden: Hidden }
+pub(super) enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), NatD(Nat, Rc<Vec<V>>), Promise(Rc<RefCell<Prom>>), Map(Box<MapData>), Set(Box<MapData>), Iter(Vec<V>, usize), Date(f64), Err, Prim(V), Buf(Bytes), Typed(TA), DView(TA), Gen(Rc<RefCell<GenSt>>) }
 #[derive(Clone)]
 pub(super) struct Protos {
     pub(super) object: V,
@@ -54,7 +64,7 @@ pub(super) struct Frame { pub(super) s: UnsafeCell<Vec<V>>, pub(super) up: Optio
 #[inline(always)] pub(super) fn drop_v(v: V) { if heap(&v) { drop(v) } else { std::mem::forget(v) } }
 #[inline(always)] pub(super) fn set_v(x: &mut V, r: V) { if heap(x) { *x = r } else { unsafe { std::ptr::write(x, r) } } }
 pub(super) const FROZEN: u32 = u32::MAX; pub(super) const NOEXT: u32 = u32::MAX - 1;
-pub(super) fn new_o(proto: &V, kind: Kind) -> V { V::O(Rc::new(RefCell::new(Obj { props: Props::default(), proto: proto.clone(), kind, hidden: Vec::new() }))) }
+pub(super) fn new_o(proto: &V, kind: Kind) -> V { V::O(Rc::new(RefCell::new(Obj { props: Props::default(), proto: proto.clone(), kind, hidden: Hidden::new() }))) }
 pub(super) fn callable(v: &V) -> bool { match v { V::C(_) | V::Nat(_) => true, V::O(o) => matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)), _ => false } }
 pub(super) fn is_index(s: &str) -> bool { !s.is_empty() && s.len() < 11 && s.bytes().all(|b| b.is_ascii_digit()) && (s == "0" || !s.starts_with('0')) && s.parse::<u64>().map_or(false, |x| x < u32::MAX as u64) }
 // дырка в массиве читается как undefined

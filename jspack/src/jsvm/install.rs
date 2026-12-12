@@ -57,18 +57,18 @@ pub(super) struct Stat {
 
 // перевести разобранный скрипт в команды, сжать отдельным куском и подключить к исполнителю
 pub(super) fn load_script(vm: &mut VM, cp: &mut Comp, tree: &Value, plain: bool, nofuse: bool, st: &mut Stat) -> (u32, Vec<(String, u32)>) {
-    for i in cp.strs.len()..vm.keys.len() { let s = vm.keys[i].to_string(); cp.str_id.insert(s.clone(), i as u32); cp.strs.push(s); }
+    for i in cp.strs.len()..vm.keys.len() { let s = vm.keys[i].clone(); cp.str_id.insert(s.clone(), i as u32); cp.strs.push(s); }
     let f0 = cp.fns.len();
     let t = Instant::now(); let pfid = cp.func(tree, true); pt_add(3, t);
-    let top: Vec<(String, u32)> = cp.last_top.iter().map(|&(k, x)| (cp.strs[k as usize].clone(), x)).collect();
+    let top: Vec<(String, u32)> = cp.last_top.iter().map(|&(k, x)| (cp.strs[k as usize].to_string(), x)).collect();
     install(vm, cp, f0, plain, nofuse, st);
     (pfid, top)
 }
 
 // подключить переведённые функции cp.fns[f0..] к исполнителю: общие таблицы, склейка, сжатие отдельным куском
 pub(super) fn install(vm: &mut VM, cp: &mut Comp, f0: usize, plain: bool, nofuse: bool, st: &mut Stat) {
-    for i in vm.keys.len()..cp.strs.len() { let k = vm.key(cp.strs[i].as_str().into()); debug_assert_eq!(k as usize, i); }
-    for k in &cp.consts[vm.consts.len()..] { vm.consts.push(match k { K::F(f) => V::F(*f), K::S(s) => V::S(s.as_str().into()), K::Big(b) => V::Big(Rc::new(*b)) }); }
+    for i in vm.keys.len()..cp.strs.len() { let k = vm.key(cp.strs[i].clone()); debug_assert_eq!(k as usize, i); }
+    for k in &cp.consts[vm.consts.len()..] { vm.consts.push(match k { KC::F(f) => V::F(*f), KC::S(s) => V::S(s.clone()), KC::Big(b) => V::Big(Rc::new(*b)) }); }
     vm.re_lit.resize(vm.consts.len(), None);
     vm.gcache.resize(vm.keys.len(), u32::MAX);
     if !nofuse { for f in cp.fns[f0..].iter_mut() { fuse(f); fuse(f); fuse(f); } }
@@ -83,7 +83,7 @@ pub(super) fn install(vm: &mut VM, cp: &mut Comp, f0: usize, plain: bool, nofuse
         }
     }
     let n_ins = seq.len();
-    st.all_ins += n_ins; if f0 == 0 { st.prog_ins = n_ins; }
+    st.all_ins += n_ins; if vm.segs.is_empty() { st.prog_ins = n_ins; }
     st.plain_bytes += seq.iter().map(|&t| varint(t)).sum::<usize>();
     let nterm = ins.len() as u32;
     let t = Instant::now(); let rules = if plain { Vec::new() } else { repair(&mut seq, &mut mark, nterm) }; pt_add(4, t);
@@ -107,5 +107,7 @@ pub(super) fn install(vm: &mut VM, cp: &mut Comp, f0: usize, plain: bool, nofuse
     }
     assert!(st.depth < 60, "правила слишком глубокие для курсора");
     vm.segs.push(Box::new(code));
+    // переведённые функции живут в исполнителе; их описания в переводчике больше не нужны (fid считается от fn_base)
+    cp.fn_base += cp.fns.len(); cp.fns = Vec::new();
     for (fid, info) in cp.lazies.drain(..) { vm.fns[fid as usize].lazy = true; vm.host.lazy.insert(fid, info); }
 }

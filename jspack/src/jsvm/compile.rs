@@ -58,21 +58,36 @@ pub(super) fn has_use_strict(body: &Value) -> bool {
 
 pub(super) const NOC: u32 = u32::MAX;
 
+// константа в таблице переводчика: строки делят память с таблицей исполнителя (V::S), своей копии нет
+pub(super) enum KC { F(f64), S(Rc<str>), Big(i128) }
 #[derive(Default)]
-pub(super) struct Comp { pub(super) strs: Vec<String>, pub(super) str_id: FxHashMap<String, u32>, pub(super) consts: Vec<K>, pub(super) const_id: FxHashMap<String, u32>,
-    pub(super) fns: Vec<FnOut>, pub(super) fs: Vec<FnC>, pub(super) lazies: Vec<(u32, LazyInfo)>, pub(super) cur_src: Option<Rc<str>>, pub(super) cur_shift: i64, pub(super) bad: FxHashMap<String, usize>, pub(super) bad_nodes: usize, pub(super) last_top: Vec<(u32, u32)>,
+pub(super) struct Comp { pub(super) strs: Vec<Rc<str>>, pub(super) str_id: FxHashMap<Rc<str>, u32>, pub(super) consts: Vec<KC>, pub(super) const_s: FxHashMap<Rc<str>, u32>, pub(super) const_n: FxHashMap<(bool, u64, i128), u32>,
+    pub(super) fns: Vec<FnOut>, pub(super) fs: Vec<FnC>, pub(super) lazies: Vec<(u32, LazyInfo)>, pub(super) cur_src: Option<Rc<str>>, pub(super) cur_shift: i64, pub(super) slice: bool, pub(super) fn_base: usize, pub(super) bad: FxHashMap<String, usize>, pub(super) bad_nodes: usize, pub(super) last_top: Vec<(u32, u32)>,
     pub(super) unsup: FxHashMap<String, usize>, pub(super) unsup_nodes: usize, pub(super) chain: Vec<u32>, pub(super) tmp: u32, pub(super) regexes: Vec<String>,
     pub(super) cls: Vec<(Option<String>, Option<String>, bool)>, pub(super) ncls: u32, pub(super) fn_name: Option<String>,
     pub(super) decls: Vec<Decls>, pub(super) active: Vec<(usize, u32)>, pub(super) tdz: FxHashSet<(usize, u32)>, pub(super) tdz_hits: Vec<(usize, u32)>, pub(super) nochk: u32, pub(super) ovl: u32, pub(super) declaring: bool, pub(super) in_class: u32 }
 impl Comp {
     pub(super) fn name(&mut self, s: &str) -> u32 {
         if let Some(&i) = self.str_id.get(s) { return i; }
-        let i = self.strs.len() as u32; self.strs.push(s.to_string()); self.str_id.insert(s.to_string(), i); i
+        let i = self.strs.len() as u32; let r: Rc<str> = Rc::from(s); self.strs.push(r.clone()); self.str_id.insert(r, i); i
     }
     pub(super) fn konst(&mut self, k: K) -> u32 {
-        let key = match &k { K::F(f) => format!("f{}", f.to_bits()), K::S(s) => format!("s{}", s), K::Big(b) => format!("n{}", b) };
-        if let Some(&i) = self.const_id.get(&key) { return i; }
-        let i = self.consts.len() as u32; self.consts.push(k); self.const_id.insert(key, i); i
+        let i = self.consts.len() as u32;
+        match k {
+            K::S(s) => {
+                if let Some(&i) = self.const_s.get(s.as_str()) { return i; }
+                let r: Rc<str> = Rc::from(s); self.consts.push(KC::S(r.clone())); self.const_s.insert(r, i);
+            }
+            K::F(f) => {
+                if let Some(&i) = self.const_n.get(&(false, f.to_bits(), 0)) { return i; }
+                self.consts.push(KC::F(f)); self.const_n.insert((false, f.to_bits(), 0), i);
+            }
+            K::Big(b) => {
+                if let Some(&i) = self.const_n.get(&(true, 0, b)) { return i; }
+                self.consts.push(KC::Big(b)); self.const_n.insert((true, 0, b), i);
+            }
+        }
+        i
     }
     pub(super) fn f(&mut self) -> &mut FnC { self.fs.last_mut().unwrap() }
     pub(super) fn e(&mut self, op: Op, a: u32) { self.f().code.push(Ins { op, a, b: 0 }); }
@@ -210,8 +225,10 @@ impl Comp {
         let (gen_, async_) = (tru(&node["generator"]), tru(&node["async"]));
         let src = self.cur_src.clone().expect("нет исходника для ленивой функции");
         let st = (node["start"].as_i64().unwrap() + self.cur_shift) as u32; let en = (node["end"].as_i64().unwrap() + self.cur_shift) as u32;
+        // верхний уровень скрипта: у каждой отложенной функции свой срез текста, целый исходник после перевода освобождается
+        let (src, st, en): (Rc<str>, u32, u32) = if self.slice { let t: Rc<str> = Rc::from(&src[st as usize..en as usize]); (t, 0, en - st) } else { (src, st, en) };
         self.fns.push(FnOut { nslots: 0, nparams: if rest { np - 1 } else { np }, code: vec![Ins { op: Op::RetU, a: 0, b: 0 }], labels: Vec::new(), args_slot: u32::MAX, sloppy: !strict && !arrow, rest, name: fname, kind: (gen_ as u8) | ((async_ as u8) << 1) });
-        let fid = (self.fns.len() - 1) as u32;
+        let fid = (self.fn_base + self.fns.len() - 1) as u32;
         let scope = if self.ovl > 0 { self.snap_scope() } else { self.fs.last().unwrap().sc.clone() };
         self.lazies.push((fid, LazyInfo { src, start: st, end: en, async_, gen_, arrow, scope, strict }));
         fid
@@ -264,6 +281,6 @@ impl Comp {
         let f = self.fs.pop().unwrap();
         if program { self.last_top = f.sc.names.borrow().iter().map(|(&k, &v)| (k, v)).collect(); }
         self.fns.push(FnOut { nslots: f.nslots, nparams: f.nparams, code: f.code, labels: f.labels.into_iter().map(|l| l.unwrap()).collect(), args_slot: f.args_slot, sloppy: !f.strict && !f.arrow, rest: f.rest, name: fname, kind: f.kind });
-        (self.fns.len() - 1) as u32
+        (self.fn_base + self.fns.len() - 1) as u32
     }
 }

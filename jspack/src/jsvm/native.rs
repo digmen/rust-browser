@@ -330,7 +330,7 @@ impl VM {
             MGroupBy => {
                 let Some(items) = self.iterate(&a(0)) else { return V::U };
                 let f = a(1); if !callable(&f) { return self.throw_err(1, "callback is not a function"); }
-                let m = new_o(&self.pr.map, Kind::Map(MapData::default()));
+                let m = new_o(&self.pr.map, Kind::Map(Box::new(MapData::default())));
                 for (i, it) in items.into_iter().enumerate() {
                     let Some(k) = self.call_fn(&f, V::U, vec![it.clone(), V::F(i as f64)]) else { return V::U };
                     let V::O(mo) = &m else { unreachable!() };
@@ -344,7 +344,7 @@ impl VM {
                 if !nt { return self.throw_err(1, "Constructor Map requires 'new'"); }
                 let weak = matches!(n, WMapCtor(_));
                 let o = if let V::O(_) = this { this } else { new_o(&self.pr.map, Kind::Plain) };
-                if let V::O(m) = &o { let mut d = MapData::default(); d.weak = weak; m.borrow_mut().kind = if set { Kind::Set(d) } else { Kind::Map(d) }; }
+                if let V::O(m) = &o { m.borrow_mut().kind = { let d = Box::new(if weak { MapData::new_weak() } else { MapData::default() }); if set { Kind::Set(d) } else { Kind::Map(d) } }; }
                 if !matches!(a(0), V::U | V::N) {
                     let Some(items) = self.iterate(&a(0)) else { return V::U };
                     let V::O(m) = &o else { unreachable!() };
@@ -359,7 +359,7 @@ impl VM {
                 let V::O(m) = &this else { return self.throw_err(1, "Method Map.prototype called on incompatible receiver") };
                 let mut mb = m.borrow_mut();
                 let (d, set) = match &mut mb.kind { Kind::Map(d) => (d, false), Kind::Set(d) => (d, true), _ => { drop(mb); return self.throw_err(1, "Method Map.prototype called on incompatible receiver"); } };
-                if matches!(n, MSet | SAdd) && d.weak && !matches!(a(0), V::O(_) | V::A(_) | V::C(_) | V::Re(_)) {
+                if matches!(n, MSet | SAdd) && d.weak.is_some() && !matches!(a(0), V::O(_) | V::A(_) | V::C(_) | V::Re(_)) {
                     drop(mb); return self.throw_err(1, if set { "Invalid value used in weak set" } else { "Invalid value used as weak map key" });
                 }
                 match n {
@@ -367,8 +367,8 @@ impl VM {
                     MSet | SAdd => { if set { d.set(a(0), V::U) } else { d.set(a(0), a(1)) } drop(mb); this }
                     MHas => V::B(d.get(&a(0)).is_some()),
                     MDelete => V::B(d.del(&a(0))),
-                    MClear => { *d = MapData::default(); V::U }
-                    MSize => V::F(d.live as f64),
+                    MClear => { **d = if d.weak.is_some() { MapData::new_weak() } else { MapData::default() }; V::U }
+                    MSize => V::F(d.live() as f64),
                     MKeys | MValues | MEntries => {
                         let items = d.items(); drop(mb);
                         let xs = items.into_iter().map(|(k, v)| match (n, set) { (MKeys, _) | (MValues, true) => k, (MValues, false) => v, (_, true) => arr(vec![k.clone(), k]), _ => arr(vec![k, v]) }).collect();
