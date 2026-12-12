@@ -54,8 +54,8 @@ impl VM {
     pub(super) fn dbg_sizes(&self) -> String {
         let (nseq, nrules, nins) = self.segs.iter().fold((0, 0, 0), |a, c| (a.0 + c.seq.len(), a.1 + c.rules.len(), a.2 + c.ins.len()));
         let (cs, cn, cf) = self.host.comp.as_ref().map_or((0, 0, 0), |c| (c.strs.len(), c.consts.len(), c.fn_base + c.fns.len()));
-        format!("ключей {} констант {} функций {} (в переводчике: имён {} констант {} функций {}) отложенных {} кусков {} seq {} правил {} команд {}",
-            self.keys.len(), self.consts.len(), self.fns.len(), cs, cn, cf, self.host.lazy.len(), self.segs.len(), nseq, nrules, nins)
+        format!("размеры: Obj {} Kind {} V {} MapData {}; ключей {} констант {} функций {} (в переводчике: имён {} констант {} функций {}) отложенных {} кусков {} seq {} правил {} команд {}",
+            std::mem::size_of::<Obj>(), std::mem::size_of::<Kind>(), std::mem::size_of::<V>(), std::mem::size_of::<MapData>(), self.keys.len(), self.consts.len(), self.fns.len(), cs, cn, cf, self.host.lazy.len(), self.segs.len(), nseq, nrules, nins)
     }
     pub(super) fn net_pending(&self) -> bool { !self.host.net_cbs.is_empty() || !self.host.net_ready.is_empty() }
     pub(super) fn host_native(&mut self, n: Nat, this: V, args: &[V]) -> V {
