@@ -11,14 +11,14 @@ impl VM {
         let head = if info.arrow { "(" } else if text.starts_with('(') {
             match (info.async_, info.gen_) { (false, false) => "(function", (false, true) => "(function*", (true, false) => "(async function", (true, true) => "(async function*" }
         } else { "(" };
-        let w = format!("{}{})", head, text);
+        let w: Rc<str> = format!("{}{})", head, text).into();
         let thr = self.host.lazy_thr;
         let tree = parse_tree_opt(&w, thr, true);
         let mut node: Option<&Value> = tree.as_ref().and_then(|t| t["body"].get(0)).map(|s| &s["expression"]);
         while let Some(n) = node { if ty(n) == "ParenthesizedExpression" { node = Some(&n["expression"]) } else { break } }
         let Some(node) = node.filter(|n| is_fn(ty(n))) else { self.host.comp = Some(cp); return };
-        cp.cur_src = Some(info.src.clone());
-        cp.cur_shift = info.start as i64 - head.len() as i64;
+        // вложенные отложенные функции берут срезы того же текста w, он живёт, пока живы они
+        cp.cur_src = Some(w.clone()); cp.cur_shift = 0; cp.slice = false;
         // стек областей имён: от самой внешней к ближайшей
         let mut chain = Vec::new(); let mut sc = Some(info.scope.clone());
         while let Some(x) = sc { sc = x.parent.clone(); chain.push(x); }
@@ -26,10 +26,10 @@ impl VM {
         for x in chain.into_iter().rev() {
             cp.fs.push(FnC { strict: x.strict, arrow: x.arrow, sc: x, nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, rest: false, kind: 0 });
         }
-        for i in cp.strs.len()..self.keys.len() { let s = self.keys[i].to_string(); cp.str_id.insert(s.clone(), i as u32); cp.strs.push(s); }
+        for i in cp.strs.len()..self.keys.len() { let s = self.keys[i].clone(); cp.str_id.insert(s.clone(), i as u32); cp.strs.push(s); }
         let f0 = cp.fns.len();
         let nfid = cp.func(node, false);
-        cp.fs = saved;
+        cp.fs = saved; cp.cur_src = None;
         let mut stat = std::mem::take(&mut self.host.stat);
         install(self, &mut cp, f0, false, false, &mut stat);
         self.host.stat = stat;
@@ -77,7 +77,10 @@ impl VM {
                 let slots = unsafe { (*frame.s.get()).as_mut_ptr() };
                 let r = self.run(clo.fid, slots, frame.up.as_ref(), &frame.this, Some(&frame));
                 if self.st.len() > base { self.st.truncate(base) }
-                if let Ok(x) = Rc::try_unwrap(frame) { let mut v = x.s.into_inner(); v.clear(); if self.pool.len() < 256 { self.pool.push(v) } }
+                match Rc::try_unwrap(frame) {
+                    Ok(x) => { let mut v = x.s.into_inner(); v.clear(); if self.pool.len() < 256 { self.pool.push(v) } }
+                    Err(fr) => break_frame_cycle(fr),
+                }
                 r
             }
             V::Nat(nat) => { let args: Vec<V> = self.st.drain(base..).collect(); self.native(nat, this, &args, nt) }
@@ -288,7 +291,7 @@ impl VM {
                     let li = raw.rfind('/').unwrap();
                     push!(V::Re(Rc::new(ReObj { pat: raw[1..li].into(), flags: raw[li + 1..].into(), comp: cell, last: std::cell::Cell::new(0), obj: Default::default() })))
                 }
-                Op::NewObj => push!(V::O(Rc::new(RefCell::new(Obj { props: Props::default(), proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Vec::new() })))),
+                Op::NewObj => push!(V::O(Rc::new(RefCell::new(Obj { props: Props { v: Vec::with_capacity(a as usize), idx: None }, proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Hidden::new() })))),
                 Op::InitProp => { let v = pop!(); let o = last!().clone(); if a == self.kk.proto { if let V::O(m) = &o { if matches!(v, V::O(_) | V::N | V::C(_)) { m.borrow_mut().proto = v; } } } else { self.define_own(&o, a, v, false) } }
                 Op::InitElem => { let v = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); self.define_own(&o, kid, v, false) }
                 Op::InitAcc => { let fv = pop!(); let o = last!().clone(); self.init_acc(&o, a, b, fv) }
@@ -395,4 +398,15 @@ impl VM {
             }
         }
     }
+}
+
+// кадр пережил выход из функции только потому, что в его ячейках лежат замыкания на него самого (вложенные функции),
+// и больше на эти замыкания никто не ссылается: цикл Rc недостижим, его нужно разорвать, иначе память течёт на каждом вызове
+#[inline(never)]
+fn break_frame_cycle(fr: Rc<Frame>) {
+    let sc = Rc::strong_count(&fr);
+    let slots = unsafe { &mut *fr.s.get() };
+    let mut k = 0usize;
+    for v in slots.iter() { if let V::C(c) = v { if Rc::strong_count(c) == 1 && Rc::ptr_eq(&c.env, &fr) { k += 1; } } }
+    if k > 0 && sc == 1 + k { let old = std::mem::take(slots); drop(old); }
 }

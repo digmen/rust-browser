@@ -1,6 +1,9 @@
 // Хозяин страницы: обращения dom.js к движку, загрузка скриптов, сеть, eval.
 use super::*;
 
+// после перевода скрипта такого размера (байт) возвращаем освобождённую память ОС
+pub(super) const TRIM_MIN: usize = 100_000;
+
 // ---------- обращения страницы к движку ----------
 #[derive(Default)]
 pub(super) struct Host {
@@ -46,6 +49,13 @@ impl VM {
             self.drain_micro();
         }
         n
+    }
+    // PROG_DBG=1: размеры таблиц движка одной строкой
+    pub(super) fn dbg_sizes(&self) -> String {
+        let (nseq, nrules, nins) = self.segs.iter().fold((0, 0, 0), |a, c| (a.0 + c.seq.len(), a.1 + c.rules.len(), a.2 + c.ins.len()));
+        let (cs, cn, cf) = self.host.comp.as_ref().map_or((0, 0, 0), |c| (c.strs.len(), c.consts.len(), c.fn_base + c.fns.len()));
+        format!("размеры: Obj {} Kind {} V {} MapData {}; ключей {} констант {} функций {} (в переводчике: имён {} констант {} функций {}) отложенных {} кусков {} seq {} правил {} команд {}",
+            std::mem::size_of::<Obj>(), std::mem::size_of::<Kind>(), std::mem::size_of::<V>(), std::mem::size_of::<MapData>(), self.keys.len(), self.consts.len(), self.fns.len(), cs, cn, cf, self.host.lazy.len(), self.segs.len(), nseq, nrules, nins)
     }
     pub(super) fn net_pending(&self) -> bool { !self.host.net_cbs.is_empty() || !self.host.net_ready.is_empty() }
     pub(super) fn host_native(&mut self, n: Nat, this: V, args: &[V]) -> V {
@@ -139,7 +149,7 @@ impl VM {
         let t0 = Instant::now();
         // большие скрипты переводятся лениво: тела функций разбираются при первом вызове (память и время загрузки)
         let thr = lazy_thr(src.len());
-        if thr > 0 { self.host.lazy_thr = thr; cp.cur_src = Some(Rc::from(src)); cp.cur_shift = 0; }
+        if thr > 0 { self.host.lazy_thr = thr; cp.cur_src = Some(Rc::from(src)); cp.cur_shift = 0; cp.slice = true; }
         let Some(mut tree) = parse_tree_opt(src, thr, false) else {
             self.host.comp = Some(cp);
             if with_value { self.throw_err(3, "Invalid or unexpected token"); }
@@ -161,11 +171,14 @@ impl VM {
         if !with_value { prog("compile", src.len(), self.host.ok + self.host.failed.len() + 1); }
         let mut stat = std::mem::take(&mut self.host.stat);
         let (pfid, top) = load_script(self, &mut cp, &tree, false, false, &mut stat);
+        cp.cur_src = None; cp.slice = false;
         self.host.stat = stat; self.host.comp = Some(cp);
         if dbg_big { eprintln!("MEM script {} байт: после перевода (дерево ещё живо): {}", src.len(), mem_line()); }
         // большое дерево освобождаем в другом потоке, чтобы не ждать
-        if src.len() > 50_000 { std::thread::spawn(move || drop(tree)); } else { drop(tree); }
+        // для крупных скриптов ждём освобождения: чужие потоки возвращают блоки хозяину лениво, а trim_memory должен их увидеть
+        if src.len() > 50_000 { let h = std::thread::spawn(move || drop(tree)); if src.len() >= TRIM_MIN { let _ = h.join(); } } else { drop(tree); }
         if dbg_big { eprintln!("MEM script {} байт: после освобождения дерева: {}", src.len(), mem_line()); }
+        if src.len() >= TRIM_MIN { trim_memory(); if dbg_big { eprintln!("MEM script {} байт: после trim: {}", src.len(), mem_line()); } }
         self.host.src_bytes += src.len(); self.host.t_compile += t0.elapsed().as_secs_f64() * 1000.0;
         let t1 = Instant::now();
         let k = self.ks(rk);
@@ -174,6 +187,8 @@ impl VM {
         let saved = self.exc.take();
         let r = exec_script_keep(self, pfid, &top);
         self.host.t_exec += t1.elapsed().as_secs_f64() * 1000.0;
+        // выполнение больших скриптов оставляет после себя разобранные заново тела и временные значения
+        if src.len() >= TRIM_MIN { trim_memory(); }
         if !with_value { prog("run", self.host.src_bytes, self.host.ok + self.host.failed.len() + 1); }
         match r {
             None => { if saved.is_some() { self.exc = saved; } if with_value { let g = self.global.clone(); Ok(self.get_prop(&g, k)) } else { Ok(V::U) } }

@@ -93,6 +93,7 @@ fn open_page(vm: &mut VM, mut cp: Comp, args: &Args, dir: &str, live: bool) {
     let ks = vm.ks("stringify"); let fs = vm.get_prop(&js, ks);
     vm.st.push(rep); vm.st.push(V::N); vm.st.push(V::F(1.0));
     let txt = vm.invoke(fs, js, 3); let txt = vm.to_str(&txt).to_string();
+    mem_dbg("end"); if *PROG_DBG.get_or_init(|| std::env::var("PROG_DBG").is_ok()) { eprintln!("MEM sizes: {}", vm.dbg_sizes()); }
     print!("{}", vm.out);
     if let Some(p) = args.opt("--report") { std::fs::write(p, &txt).unwrap(); }
     eprintln!("страница: объекты браузера {:.0} мс, разбор и скрипты {:.0} мс, всего {:.0} мс; скриптов без ошибок {}, с ошибкой {}; задач из очереди {}; исходник {} байт, перевод {:.0} мс, выполнение {:.0} мс, сеть {:.0} мс за {} запросов",
@@ -119,9 +120,10 @@ fn program(vm: &mut VM, cp: &mut Comp, st: &mut Stat, args: &Args, plain: bool, 
 let prog = args.positional();
 let psrc = std::fs::read_to_string(prog).unwrap();
 let lz = std::env::var("JSVM_LAZY").map_or(false, |v| v == "1");
-if lz { vm.host.lazy_thr = 1; cp.cur_src = Some(Rc::from(psrc.as_str())); cp.cur_shift = 0; }
+if lz { vm.host.lazy_thr = 1; cp.cur_src = Some(Rc::from(psrc.as_str())); cp.cur_shift = 0; cp.slice = true; }
 let v = parse_tree_opt(&psrc, if lz { 1 } else { 0 }, false).expect("программа не разобралась");
 let (pfid, top) = load_script(vm, cp, &v, plain, nofuse, st);
+drop(v); cp.cur_src = None; cp.slice = false; mem_dbg("loaded");
 if !cp.bad.is_empty() || !cp.unsup.is_empty() { eprintln!("предупреждение: не поддержано: {:?} {:?}", cp.bad, cp.unsup); }
 let (mut src_bytes, mut yt_nodes, mut yt_files) = (0usize, 0usize, 0usize);
 if let Some(dir) = args.opt("--with") {
@@ -141,10 +143,11 @@ for _ in 0..reps {
     vm.event_loop();
     best = best.min(t0.elapsed().as_secs_f64() * 1000.0);
 }
+mem_dbg("end");
 print!("{}", vm.out);
 eprintln!("ms {:.1}  ({}; команд программы {}, всего команд {}, видов команд {}, правил {}, глубина {}, байт без сжатия {}, сжато {})",
     best, if plain { "без сжатия" } else { "из сжатого" }, st.prog_ins, st.all_ins, st.kinds, st.rules, st.depth, st.plain_bytes, st.comp_bytes);
-let str_bytes: usize = cp.strs.iter().map(|s| s.len() + 1).sum::<usize>() + cp.consts.iter().map(|k| match k { K::F(_) | K::Big(_) => 8, K::S(s) => s.len() + 1 }).sum::<usize>();
+let str_bytes: usize = cp.strs.iter().map(|s| s.len() + 1).sum::<usize>() + cp.consts.iter().map(|k| match k { KC::F(_) | KC::Big(_) => 8, KC::S(s) => s.len() + 1 }).sum::<usize>();
 eprintln!("размер: поток+правила {:.2} МБ, таблица команд {:.2} МБ, строки и числа {:.2} МБ, итого {:.2} МБ",
     st.comp_bytes as f64 / 1e6, st.ins_bytes as f64 / 1e6, str_bytes as f64 / 1e6, (st.comp_bytes + st.ins_bytes + str_bytes) as f64 / 1e6);
 if yt_files > 0 {

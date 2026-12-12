@@ -10,7 +10,7 @@ impl VM {
     // t: 0 Array, 1 String, 2 Map, 3 Set, 4 RegExp String — разный toStringTag
     pub(super) fn mk_iter_t(&self, xs: Vec<V>, t: usize) -> V { new_o(&self.itp[t], Kind::Iter(xs, 0)) }
     pub(super) fn iter_result(&self, v: V, done: bool) -> V {
-        V::O(Rc::new(RefCell::new(Obj { props: Props::from_vec(vec![(self.kk.value, v), (self.kk.done, V::B(done))]), proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Vec::new() })))
+        V::O(Rc::new(RefCell::new(Obj { props: Props::from_vec(vec![(self.kk.value, v), (self.kk.done, V::B(done))]), proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Hidden::new() })))
     }
     // всё, что отдаёт перебор for-of / Array.from / spread
     pub(super) fn iterate(&mut self, v: &V) -> Option<Vec<V>> {
