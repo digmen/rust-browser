@@ -77,7 +77,10 @@ impl VM {
                 let slots = unsafe { (*frame.s.get()).as_mut_ptr() };
                 let r = self.run(clo.fid, slots, frame.up.as_ref(), &frame.this, Some(&frame));
                 if self.st.len() > base { self.st.truncate(base) }
-                if let Ok(x) = Rc::try_unwrap(frame) { let mut v = x.s.into_inner(); v.clear(); if self.pool.len() < 256 { self.pool.push(v) } }
+                match Rc::try_unwrap(frame) {
+                    Ok(x) => { let mut v = x.s.into_inner(); v.clear(); if self.pool.len() < 256 { self.pool.push(v) } }
+                    Err(fr) => break_frame_cycle(fr),
+                }
                 r
             }
             V::Nat(nat) => { let args: Vec<V> = self.st.drain(base..).collect(); self.native(nat, this, &args, nt) }
@@ -352,4 +355,15 @@ impl VM {
             }
         }
     }
+}
+
+// кадр пережил выход из функции только потому, что в его ячейках лежат замыкания на него самого (вложенные функции),
+// и больше на эти замыкания никто не ссылается: цикл Rc недостижим, его нужно разорвать, иначе память течёт на каждом вызове
+#[inline(never)]
+fn break_frame_cycle(fr: Rc<Frame>) {
+    let sc = Rc::strong_count(&fr);
+    let slots = unsafe { &mut *fr.s.get() };
+    let mut k = 0usize;
+    for v in slots.iter() { if let V::C(c) = v { if Rc::strong_count(c) == 1 && Rc::ptr_eq(&c.env, &fr) { k += 1; } } }
+    if k > 0 && sc == 1 + k { let old = std::mem::take(slots); drop(old); }
 }
