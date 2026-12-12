@@ -1297,34 +1297,64 @@ function deliverMutations() {
   for (const o of list) { const q = o.takeRecords(); if (q.length) try { o._cb.call(o, q, o); } catch (e) { report(e); } }
 }
 
-// ---------- наблюдатели размеров и видимости (без раскладки: всё нулевое) ----------
-const ResizeObserver = iface('ResizeObserver', null, function ResizeObserver(cb) { hide(this, '_cb', cb); hide(this, '_t', []); });
-def(ResizeObserver.prototype, {
-  observe(t) { if (this._t.indexOf(t) >= 0) return; this._t.push(t); requestAnimationFrame(() => { if (this._t.indexOf(t) < 0) return; const w = estW(t); const r = mkRect(0, 0, w, 0); const sz = [{ inlineSize: w, blockSize: 0 }]; try { this._cb([{ target: t, contentRect: r, borderBoxSize: sz, contentBoxSize: sz, devicePixelContentBoxSize: sz }], this); } catch (e) { report(e); } }); },
-  unobserve(t) { const i = this._t.indexOf(t); if (i >= 0) this._t.splice(i, 1); }, disconnect() { this._t = []; },
+// ---------- наблюдатели размеров и видимости ----------
+// Порядок как у браузера на каждом кадре: обратные вызовы requestAnimationFrame -> ResizeObserver -> IntersectionObserver,
+// всё это одной задачей «конец кадра» (после всех rAF этого кадра). Раскладки в движке нет: размеры и видимость оценочные.
+const afterFrame = G.__afterFrame; delete G.__afterFrame;
+const postTask = G.setImmediate; // задачи без зажима по времени (MessageChannel); у страницы setImmediate убирается в host.load, как в браузере
+let feT = 0;
+function feKick() { if (!feT) feT = afterFrame(frameEnd); }
+function frameEnd() { feT = 0; roRun(); ioRun(); }
+const roLive = new Set();
+const ResizeObserver = iface('ResizeObserver', null, function ResizeObserver(cb) {
+  if (arguments.length < 1) throw new TypeError("Failed to construct 'ResizeObserver': 1 argument required, but only 0 present.");
+  if (typeof cb !== 'function') throw new TypeError("Failed to construct 'ResizeObserver': The callback provided as parameter 1 is not a function.");
+  hide(this, '_cb', cb); hide(this, '_t', []); hide(this, '_last', new Map());
 });
-const IntersectionObserver = iface('IntersectionObserver', null, function IntersectionObserver(cb, o) { hide(this, '_cb', cb); hide(this, '_t', []); this.root = (o && o.root) || null; this.rootMargin = (o && o.rootMargin) || '0px 0px 0px 0px'; this.thresholds = [].concat((o && o.threshold) || 0); });
+function roEntry(t, w) {
+  const e = Object.create(G.ResizeObserverEntry.prototype); const sz = Object.freeze([Object.freeze({ inlineSize: w, blockSize: 0 })]);
+  hide(e, '_c', { target: t, contentRect: mkRect(0, 0, w, 0), borderBoxSize: sz, contentBoxSize: sz, devicePixelContentBoxSize: sz }); return e;
+}
+function roRun() {
+  for (const o of Array.from(roLive)) {
+    const ch = [];
+    for (const t of o._t) { const w = estW(t); if (o._last.get(t) !== w) { o._last.set(t, w); ch.push(roEntry(t, w)); } }
+    if (ch.length) try { o._cb.call(o, ch, o); } catch (e) { report(e); }
+  }
+}
+def(ResizeObserver.prototype, {
+  observe(t, o) {
+    if (arguments.length < 1) throw new TypeError("Failed to execute 'observe' on 'ResizeObserver': 1 argument required, but only 0 present.");
+    if (!(t instanceof Element)) throw new TypeError("Failed to execute 'observe' on 'ResizeObserver': parameter 1 is not of type 'Element'.");
+    if (this._t.indexOf(t) >= 0) return; this._t.push(t); roLive.add(this); feKick();
+  },
+  unobserve(t) { const i = this._t.indexOf(t); if (i >= 0) { this._t.splice(i, 1); this._last.delete(t); } if (!this._t.length) roLive.delete(this); },
+  disconnect() { this._t = []; this._last.clear(); roLive.delete(this); },
+});
+const IntersectionObserver = iface('IntersectionObserver', null, function IntersectionObserver(cb, o) {
+  if (typeof cb !== 'function') throw new TypeError("Failed to construct 'IntersectionObserver': The callback provided as parameter 1 is not a function.");
+  hide(this, '_cb', cb); hide(this, '_t', []); hide(this, '_q', []); this.root = (o && o.root) || null; this.rootMargin = (o && o.rootMargin) || '0px 0px 0px 0px'; this.thresholds = [].concat((o && o.threshold) || 0);
+});
 // раскладки в движке нет: картинку на видимом месте считаем попавшей в окно (ленивые превью), остальное — нет
 // (бесконечная подгрузка не запускается сама). Состояние пересматривается, пока за целью следят, как в браузере.
-const ioLive = new Set(); let ioTimer = 0;
+const ioLive = new Set(); let ioPoll = 0;
 function ioVis(t) { return t.localName === 'img' ? estW(t) : 0; }
 function ioEntry(t, w) { const r = mkRect(0, 0, w, w ? 1 : 0); const e = Object.create(G.IntersectionObserverEntry.prototype); hide(e, '_i', w > 0); return Object.assign(e, { target: t, time: performance.now(), rootBounds: mkRect(0, 0, G.innerWidth, G.innerHeight), boundingClientRect: r, intersectionRect: r, isVisible: w > 0 }); }
-function ioScan() {
-  ioTimer = 0;
-  for (const o of ioLive) {
-    const ch = [];
-    for (const t of o._t) { const w = ioVis(t); const was = o._s.get(t); if (was === undefined || (was > 0) !== (w > 0)) { o._s.set(t, w); ch.push(ioEntry(t, w)); } }
-    if (ch.length) try { o._cb(ch, o); } catch (e) { report(e); }
+function ioRun() {
+  for (const o of Array.from(ioLive)) {
+    for (const t of o._t) { const w = ioVis(t); const was = o._s.get(t); if (was === undefined || (was > 0) !== (w > 0)) { o._s.set(t, w); o._q.push(ioEntry(t, w)); } }
+    const ch = o._q; o._q = [];
+    if (ch.length) try { o._cb.call(o, ch, o); } catch (e) { report(e); }
     if (!o._t.length) ioLive.delete(o);
   }
-  if (!ioTimer && ioLive.size && [...ioLive].some(o => o._t.some(t => t.localName === 'img'))) ioTimer = setTimeout(ioScan, 100);
+  if (!ioPoll && ioLive.size && [...ioLive].some(o => o._t.some(t => t.localName === 'img'))) ioPoll = setTimeout(() => { ioPoll = 0; feKick(); }, 100);
 }
-function ioKick() { if (!ioTimer) ioTimer = setTimeout(ioScan, 0); }
 def(IntersectionObserver.prototype, {
-  observe(t) { if (!this._s) hide(this, '_s', new Map()); if (this._t.indexOf(t) >= 0) return; this._t.push(t); this._s.delete(t); ioLive.add(this); ioKick(); },
-  unobserve(t) { const i = this._t.indexOf(t); if (i >= 0) this._t.splice(i, 1); if (this._s) this._s.delete(t); }, disconnect() { this._t = []; if (this._s) this._s.clear(); ioLive.delete(this); }, takeRecords() { return []; },
+  observe(t) { if (!(t instanceof Element)) throw new TypeError("Failed to execute 'observe' on 'IntersectionObserver': parameter 1 is not of type 'Element'."); if (!this._s) hide(this, '_s', new Map()); if (this._t.indexOf(t) >= 0) return; this._t.push(t); this._s.delete(t); ioLive.add(this); feKick(); },
+  unobserve(t) { const i = this._t.indexOf(t); if (i >= 0) this._t.splice(i, 1); if (this._s) this._s.delete(t); }, disconnect() { this._t = []; this._q = []; if (this._s) this._s.clear(); ioLive.delete(this); }, takeRecords() { const q = this._q; this._q = []; return q; },
 });
 iface('IntersectionObserverEntry', null); iface('ResizeObserverEntry', null);
+for (const k of ['target', 'contentRect', 'borderBoxSize', 'contentBoxSize', 'devicePixelContentBoxSize']) Object.defineProperty(G.ResizeObserverEntry.prototype, k, { get() { return this._c[k]; }, enumerable: true, configurable: true });
 // по этим полям в прототипе страницы узнают «настоящий» IntersectionObserver и не ставят свою замену
 Object.defineProperty(G.IntersectionObserverEntry.prototype, 'isIntersecting', { get() { return this._i; }, configurable: true });
 Object.defineProperty(G.IntersectionObserverEntry.prototype, 'intersectionRatio', { get() { return this._i ? 1 : 0; }, configurable: true });
@@ -2231,7 +2261,7 @@ G.structuredClone = function (v) { return structuredClone(v); };
 const MessagePort = iface('MessagePort', EventTarget);
 onProps(MessagePort.prototype, ['message', 'messageerror']);
 def(MessagePort.prototype, {
-  postMessage(m) { const other = this._other; if (!other) return; const d = structuredClone(m); setTimeout(() => fire(other, 'message', { data: d }, MessageEvent), 0); },
+  postMessage(m) { const other = this._other; if (!other) return; const d = structuredClone(m); postTask(() => fire(other, 'message', { data: d }, MessageEvent)); },
   start() {}, close() { this._other = null; },
 });
 const MessageChannel = iface('MessageChannel', null, function MessageChannel() { const a = Object.create(MessagePort.prototype), b = Object.create(MessagePort.prototype); hide(a, '_other', b); hide(b, '_other', a); this.port1 = a; this.port2 = b; });
@@ -2657,7 +2687,7 @@ if (!G.atob) G.atob = function atob(s) { s = String(s).replace(/[\t\n\f\r ]/g, '
     scrollTo() {}, scrollBy() {}, scroll() {}, moveTo() {}, moveBy() {}, resizeTo() {}, resizeBy() {}, focus() {}, blur() {}, stop() {}, print() {}, close() {},
     alert(m) { console.log('[alert] ' + m); }, confirm(m) { console.log('[confirm] ' + m); return false; }, prompt(m) { console.log('[prompt] ' + m); return null; },
     open(u) { netLog.push('OPEN ' + u); return null; }, find() { return false; }, captureEvents() {}, releaseEvents() {},
-    postMessage(m, o) { const d = structuredClone(m); setTimeout(() => fire(G, 'message', { data: d, origin: PAGE.origin, source: G }, MessageEvent), 0); },
+    postMessage(m, o) { const d = structuredClone(m); postTask(() => fire(G, 'message', { data: d, origin: PAGE.origin, source: G }, MessageEvent)); },
     atob: G.atob, btoa: G.btoa, getScreenDetails() { return Promise.reject(domErr('', 'NotAllowedError')); }, queryLocalFonts() { return Promise.resolve([]); },
     showOpenFilePicker() { return Promise.reject(domErr('', 'AbortError')); }, showSaveFilePicker() { return Promise.reject(domErr('', 'AbortError')); }, showDirectoryPicker() { return Promise.reject(domErr('', 'AbortError')); },
     webkitRequestAnimationFrame: G.requestAnimationFrame, webkitCancelAnimationFrame: G.cancelAnimationFrame,
@@ -2754,6 +2784,7 @@ function maybeLoad() {
 const document = newDocument(true);
 G.document = document;
 host.load = function (html, url) {
+  delete G.setImmediate; delete G.clearImmediate;
   PAGE.url = url; PAGE.origin = new URLp(url).origin; G.origin = PAGE.origin; hist.stack[0].url = url;
   document._ready = 'loading';
   const b = new TreeBuilder(document, null);
