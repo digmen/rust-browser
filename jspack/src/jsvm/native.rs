@@ -33,7 +33,11 @@ impl VM {
                     return self.throw_err(1, &m);
                 }
             }
-            if let Some(v) = self.arr_native(n, &this, args) { return v; }
+            if let Some(v) = self.arr_native(n, &this, args) {
+                // подкласс Array: map/filter/slice… возвращают экземпляр того же подкласса
+                if !self.arr_protos.is_empty() && matches!(n, Map | Filter | Slice | Splice | Concat | Flat | FlatMap) { if let V::A(r) = &v { let p = self.arr_proto(arc); self.set_arr_proto(r, p); } }
+                return v;
+            }
         }
         else if n == Push && is_proxy(&this) { return self.px_push(&this, args); }
         if let Some(t) = ta_of(&this) { if let Some(v) = self.ta_arr_method(n, &this, t, args) { return v; } }
@@ -162,7 +166,7 @@ impl VM {
                 if matches!(o, V::U | V::N) { return self.throw_err(1, "Object.setPrototypeOf called on null or undefined"); }
                 if !matches!(p, V::O(_) | V::N | V::C(_)) { return self.throw_err(1, "Object prototype may only be an Object or null"); }
                 if let Some(m) = self.proto_set_error(&o, &p) { return self.throw_err(1, m); }
-                match &o { V::O(m) => m.borrow_mut().proto = p, V::C(c) => self.fobj(c).borrow_mut().proto = p, V::Re(r) => self.reobj(r).borrow_mut().proto = p, _ => {} }
+                match &o { V::O(m) => m.borrow_mut().proto = p, V::C(c) => self.fobj(c).borrow_mut().proto = p, V::Re(r) => self.reobj(r).borrow_mut().proto = p, V::A(x) => self.set_arr_proto(x, p), _ => {} }
                 o
             }
             OFreeze(l) => {
@@ -205,7 +209,7 @@ impl VM {
                 o
             }
             ProtoGet => { if matches!(this, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } self.proto_of(&this) }
-            ProtoSet => { let p = a(0); if matches!(p, V::O(_) | V::N | V::C(_)) { if let Some(m) = self.proto_set_error(&this, &p) { return self.throw_err(1, m); } match &this { V::O(m) => m.borrow_mut().proto = p, V::C(c) => self.fobj(c).borrow_mut().proto = p, V::Re(r) => self.reobj(r).borrow_mut().proto = p, _ => {} } } V::U }
+            ProtoSet => { let p = a(0); if matches!(p, V::O(_) | V::N | V::C(_)) { if let Some(m) = self.proto_set_error(&this, &p) { return self.throw_err(1, m); } match &this { V::O(m) => m.borrow_mut().proto = p, V::C(c) => self.fobj(c).borrow_mut().proto = p, V::Re(r) => self.reobj(r).borrow_mut().proto = p, V::A(x) => self.set_arr_proto(x, p), _ => {} } } V::U }
             RApply => { let xs = match a(2) { V::U | V::N => vec![], v => match self.arr_like(&v) { Some(x) => x, None => return V::U } }; let f = a(0); if !callable(&f) { return self.throw_err(1, "Function.prototype.apply was called on a non-function"); } self.call_fn(&f, a(1), xs).unwrap_or(V::U) }
             RConstruct => {
                 let f = a(0); if !callable(&f) { return self.throw_err(1, "Reflect.construct target is not a constructor"); }
@@ -337,6 +341,12 @@ impl VM {
             }
             ArrayCtor => { if args.len() == 1 { if let V::F(f) = args[0] { if f < 0.0 || f != f.trunc() || f > 4.0e9 || f as usize > super::object::MAX_DENSE { return self.throw_err(2, "Invalid array length"); } return arr(vec![V::H; f as usize]); } } arr(args.to_vec()) }
             IsArray => V::B(matches!(a(0), V::A(_)) || (is_proxy(&a(0)) && matches!(proxy_target(&a(0)), V::A(_)))),
+            ArrFrom | ArrOf if matches!(this, V::C(_)) => {
+                // Class.from / Class.of у подкласса Array: результат принадлежит подклассу
+                let r = self.native(n, V::U, args, nt); let kp = self.kk.prototype; let pr = self.get_prop(&this, kp);
+                if let (V::A(x), V::O(_)) = (&r, &pr) { self.set_arr_proto(x, pr.clone()); }
+                r
+            }
             ArrFrom => {
                 let src = a(0); if matches!(src, V::U | V::N) { return self.throw_err(1, "undefined is not iterable"); }
                 let has_iter = matches!(src, V::A(_) | V::S(_)) || { let f = self.get_prop(&src, self.kk.iter); callable(&f) } || matches!(&src, V::O(o) if matches!(o.borrow().kind, Kind::Map(_) | Kind::Set(_) | Kind::Iter(..)));

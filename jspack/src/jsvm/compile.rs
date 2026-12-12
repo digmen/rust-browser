@@ -280,6 +280,7 @@ impl Comp {
         if !arrow && !program && flags & 1 != 0 { let s = self.declare("arguments"); self.f().args_slot = s; }
         if !arrow && !program && flags & 2 != 0 { let s = self.declare(" nt"); self.e(Op::NewTarget, 0); self.e(Op::Store, s); }
         if !arrow && flags & 4 != 0 { let s = self.declare(" this"); self.e(Op::This, 0); self.e(Op::Store, s); }
+        if !arrow && !program && node.get(" derived").is_some() { let s = self.declare(" sc"); self.e(Op::False, 0); self.e(Op::Store, s); }
         // параметры с образцами недоступны, пока не вычислены (f(a = b, b = 1) бросает ReferenceError)
         let plvl = self.fs.len() - 1;
         if pats.iter().any(|(_, p)| ty(p) == "AssignmentPattern") {

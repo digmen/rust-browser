@@ -1,6 +1,7 @@
 // Перевод классов в обычные функции и прототипы.
 use super::*;
 
+pub(super) const SC_MSG: &str = "Must call super constructor in derived class before accessing 'this' or returning from derived constructor";
 impl Comp {
     // класс переводится в обычные функции: конструктор, методы на prototype, поля через скрытую функцию " iN"
     pub(super) fn class(&mut self, c: &Value) {
@@ -28,6 +29,7 @@ impl Comp {
                 "body":{"type":"BlockStatement","body":[{"type":"ExpressionStatement","expression":{"type":"CallExpression","callee":{"type":"Super"},
                 "arguments":[{"type":"SpreadElement","argument":{"type":"Identifier","name":" args"}}]}}]}})
         } else { json!({"type":"FunctionExpression","params":[],"body":{"type":"BlockStatement","body":[]}}) });
+        if derived { f[" derived"] = json!(true); let bd = f["body"]["body"].as_array_mut().unwrap(); let mut nv = bd.to_vec(); nv.push(json!({"type":"IfStatement","test":{"type":"UnaryExpression","operator":"!","argument":ident(" sc"),"prefix":true},"consequent":{"type":"ThrowStatement","argument":{"type":"NewExpression","callee":ident("ReferenceError"),"arguments":[lit_s(SC_MSG)]}},"alternate":null})); *bd = nv.into_boxed_slice(); }
         if !c["id"].is_null() { f["id"] = c["id"].clone(); } else if let Some(p) = pend { self.fn_name = Some(p); }
         // вызов класса без new
         {
@@ -75,6 +77,17 @@ impl Comp {
         }
         self.cls.pop(); self.in_class -= 1;
         self.load(&cn);
+    }
+    // глубина конструктора производного класса, чей this сейчас виден (через стрелки), если он есть
+    pub(super) fn sc_depth(&mut self) -> Option<u32> {
+        let id = self.name(" sc"); let n = self.fs.len();
+        for d in 0..n { let f = &self.fs[n - 1 - d]; if f.sc.names.borrow().contains_key(&id) { return Some(d as u32); } if !f.arrow { return None; } }
+        None
+    }
+    // this в конструкторе производного класса до super() — ReferenceError
+    pub(super) fn sc_check(&mut self) {
+        if self.sc_depth().is_none() { return; }
+        let ok = self.label(); self.load(" sc"); self.e(Op::JT, ok); self.throw_new("ReferenceError", SC_MSG); self.place(ok);
     }
     // ключ метода/поля: имя (Some) или вычисляемое значение на стеке (None)
     pub(super) fn class_key(&mut self, k: &Value, computed: bool) -> Option<u32> {

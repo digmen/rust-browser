@@ -205,6 +205,17 @@ impl VM {
         o
     }
 
+    // обещание для конструктора-подкласса Promise: new C(исполнитель); встроенный Promise и не-классы дают обычное
+    pub(super) fn promise_by_ctor(&mut self, c: &V) -> V {
+        if let V::C(_) = c {
+            let ex = self.natd(Nat::PFn(10), vec![]);
+            let r = self.construct_with(c.clone(), vec![ex], c.clone());
+            if self.exc.is_some() { return V::U; }
+            if prom_of(&r).is_some() { return r; }
+            return self.throw_err(1, "Promise subclass constructor did not return a promise");
+        }
+        self.new_promise()
+    }
     pub(super) fn async_native(&mut self, n: Nat, this: V, args: &[V], nt: bool) -> V {
         use Nat::*;
         let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
@@ -219,7 +230,8 @@ impl VM {
             }
             PThen | PCatch | PFinally => {
                 if prom_of(&this).is_none() { return self.throw_err(1, "Promise.prototype.then called on incompatible receiver"); }
-                let d = self.new_promise();
+                let kc = self.kk.constructor; let cc = self.get_prop(&this, kc); if self.exc.is_some() { return V::U; }
+                let d = self.promise_by_ctor(&cc); if self.exc.is_some() { return V::U; }
                 match n {
                     PThen => self.then_p(&this, a(0), a(1), d.clone()),
                     PCatch => self.then_p(&this, V::U, a(0), d.clone()),
@@ -227,17 +239,26 @@ impl VM {
                 }
                 d
             }
-            PResolveS => { if !matches!(this, V::O(_) | V::C(_) | V::Nat(_) | V::U) { return self.throw_err(1, "PromiseResolve called on non-object"); } self.to_promise(a(0)) }
-            PRejectS => { let p = self.new_promise(); self.settle(&p, false, a(0)); p }
+            PResolveS => {
+                if !matches!(this, V::O(_) | V::C(_) | V::Nat(_) | V::U) { return self.throw_err(1, "PromiseResolve called on non-object"); }
+                if let V::C(_) = this {
+                    let x = a(0);
+                    if prom_of(&x).is_some() { let kc = self.kk.constructor; let xc = self.get_prop(&x, kc); if self.exc.is_some() { return V::U; } if super::object::same_ref(&xc, &this) { return x; } }
+                    let p = self.promise_by_ctor(&this); if self.exc.is_some() { return V::U; }
+                    self.resolve_p(&p, x); return p;
+                }
+                self.to_promise(a(0))
+            }
+            PRejectS => { let p = self.promise_by_ctor(&this); if self.exc.is_some() { return V::U; } self.settle(&p, false, a(0)); p }
             PWithResolvers => {
-                let p = self.new_promise(); let (res, rej) = self.resolvers(&p);
+                let p = self.promise_by_ctor(&this); if self.exc.is_some() { return V::U; } let (res, rej) = self.resolvers(&p);
                 let o = new_o(&self.pr.object, Kind::Plain);
                 for (k, v) in [("promise", p), ("resolve", res), ("reject", rej)] { let k = self.ks(k); self.define_own(&o, k, v, false); }
                 o
             }
             PAll(kind) => {
                 let Some(items) = self.iterate(&a(0)) else { return V::U };
-                let d = self.new_promise();
+                let d = self.promise_by_ctor(&this); if self.exc.is_some() { return V::U; }
                 let len = items.len();
                 if len == 0 { if kind == 3 { let e = self.make_err(7, "All promises were rejected"); self.settle(&d, false, e); } else if kind != 2 { self.settle(&d, true, arr(vec![])); } return d; }
                 let results = arr(vec![V::U; len]); let rem = arr(vec![V::F(len as f64)]);

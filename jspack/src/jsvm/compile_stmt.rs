@@ -1,5 +1,6 @@
 // Перевод операторов: блоки, циклы, try, switch.
 use super::*;
+use super::compile_class::SC_MSG;
 
 impl Comp {
     // выход из try-областей начиная с from (изнутри наружу): снять обработчик, выполнить finally
@@ -235,6 +236,15 @@ impl Comp {
                 // в async-генераторе return x сначала ждёт x
                 let mut s2 = s.clone(); s2["_aw"] = json!(true); s2["argument"] = json!({"type":"AwaitExpression","argument":s["argument"].clone()});
                 self.stmt_inner(&s2)
+            }
+            "ReturnStatement" if self.sc_depth() == Some(0) => {
+                // возврат из конструктора производного класса: объект как есть, undefined — this (после super()), иное — TypeError
+                if s["argument"].is_null() { self.e(Op::Undef, 0) } else { self.expr(&s["argument"]) }
+                let l = self.label(); self.e(Op::ChkRet, l);
+                let ok = self.label(); self.load(" sc"); self.e(Op::JT, ok); self.throw_new("ReferenceError", SC_MSG); self.place(ok);
+                self.e(Op::Undef, 0); self.place(l);
+                if !self.f().tries.iter().any(|t| !t.1.is_null()) { self.e(Op::Ret, 0) }
+                else { let tr = self.temp(); self.declare(&tr); self.store(&tr, false); self.exit_tries(0); self.load(&tr); self.e(Op::Ret, 0) }
             }
             "ReturnStatement" => if !self.f().tries.iter().any(|t| !t.1.is_null()) {
                 if s["argument"].is_null() { self.e(Op::RetU, 0) } else { self.expr(&s["argument"]); self.e(Op::Ret, 0) }

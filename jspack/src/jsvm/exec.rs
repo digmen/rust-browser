@@ -253,7 +253,7 @@ impl VM {
                     let r = self.invoke(fv, this.clone(), n); top = fp; check!();
                     push!(if matches!(r, V::O(_) | V::A(_) | V::C(_) | V::Re(_)) { r } else { this })
                 }
-                Op::Ret => { let v = pop!(); sync!(); if !self.open_iters.is_empty() { self.close_frame(tok, None); reload!(); } if let Some(t) = this_r { if !matches!(v, V::O(_) | V::A(_) | V::C(_) | V::Re(_)) { drop_v(v); return t } } return v }
+                Op::Ret => { let v = pop!(); sync!(); if !self.open_iters.is_empty() { self.close_frame(tok, None); reload!(); } if let Some(t) = this_r { if !matches!(v, V::O(_) | V::A(_) | V::C(_) | V::Re(_) | V::Nat(_)) { drop_v(v); return t } } return v }
                 Op::RetU => { sync!(); if !self.open_iters.is_empty() { self.close_frame(tok, None); reload!(); } return this_r.unwrap_or(V::U) }
                 Op::Closure => { let c = Rc::new(Clo { fid: a, env: unsafe { me.unwrap_unchecked() }.clone(), obj: std::cell::OnceCell::new() }); self.reg_clo(&c); push!(V::C(c)) }
                 Op::InitMeth | Op::InitMethE => {
@@ -264,6 +264,7 @@ impl VM {
                 Op::ClsExt => {
                     let sv = pop!(); let cv = pop!(); sync!();
                     if !matches!(sv, V::N | V::C(_) | V::Nat(_)) && !(matches!(&sv, V::O(o) if matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)))) { let d = self.to_str(&sv); self.throw_err(1, &format!("Class extends value {} is not a constructor or null", d)); check!(); }
+                    if let V::C(sc) = &sv { let (ar, kd) = { let f = &self.fns[sc.fid as usize]; (f.arrow, f.kind) }; if ar || kd != 0 { let d = self.to_str(&sv); self.throw_err(1, &format!("Class extends value {} is not a constructor or null", d)); check!(); } }
                     let pp = if matches!(sv, V::N) { V::N } else { let kp = self.kk.prototype; self.get_prop(&sv, kp) }; check!();
                     if let V::C(cl) = &cv { let p = self.fn_prototype(cl); if let V::O(pm) = &p { pm.borrow_mut().proto = pp; } if !matches!(sv, V::N) { self.fobj(cl).borrow_mut().proto = sv; } }
                 }
@@ -273,8 +274,13 @@ impl VM {
                     let fv = unsafe { std::ptr::replace(fp, V::U) }; let this = unsafe { std::ptr::replace(fp.sub(1), V::U) };
                     let user = matches!(fv, V::C(_));
                     sync!(); self.new_target = true; let r = self.invoke(fv, this.clone(), n); self.nt_next = V::U; top = unsafe { fp.sub(1) }; check!();
-                    let repl = user && matches!((&r, &this), (V::O(rm), V::O(tm)) if !Rc::ptr_eq(rm, tm));
-                    if repl { this_r = Some(r.clone()); push!(r) } else {
+                    let repl = user && match (&r, &this) { (V::O(rm), V::O(tm)) => !Rc::ptr_eq(rm, tm), (V::A(_) | V::Re(_) | V::C(_), V::O(_)) => true, _ => false };
+                    if !user && matches!(r, V::A(_) | V::Re(_) | V::C(_)) && matches!(this, V::O(_)) {
+                        // родитель встроенный и вернул массив/регулярку/функцию: у них нет общего с this объекта, поэтому this заменяется ими, а прототип берётся от this
+                        let tp = self.proto_of(&this);
+                        match &r { V::A(x) => self.set_arr_proto(x, tp), V::Re(x) => { self.reobj(x).borrow_mut().proto = tp; } V::C(c) => { self.fobj(c).borrow_mut().proto = tp; } _ => {} }
+                        this_r = Some(r.clone()); push!(r)
+                    } else if repl { this_r = Some(r.clone()); push!(r) } else {
                     // родитель встроенный (Error, Map…): он вернул свой объект — переносим его содержимое в this
                     if let (V::O(rm), V::O(tm)) = (&r, &this) { if !Rc::ptr_eq(rm, tm) {
                         let mut rb = rm.borrow_mut(); let mut tb = tm.borrow_mut();
@@ -389,6 +395,7 @@ impl VM {
                         GIn::Ret(x) => { self.gen_ret = Some(x); throw!(V::Sym(GEN_RET_MARK)) }
                     }
                 }
+                Op::ChkRet => { let v = pop!(); if matches!(v, V::O(_) | V::A(_) | V::C(_) | V::Re(_) | V::Nat(_)) { push!(v); jump!(a) } else if !matches!(v, V::U) { sync!(); self.throw_err(1, "Derived constructors may only return object or undefined"); check!() } }
                 Op::GenStart => { sync!(); let r = self.gen_suspend(V::H); reload!(); match r { GIn::Next(_) => {} GIn::Throw(e) => throw!(e), GIn::Ret(x) => { self.gen_ret = Some(x); throw!(V::Sym(GEN_RET_MARK)) } } }
                 Op::TryPush => { sync!(); handlers.push((a, self.st.len())) }
                 Op::TryPop => { handlers.pop(); }

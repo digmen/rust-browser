@@ -35,7 +35,7 @@ impl VM {
                 let t = &self.keys[k as usize];
                 if t.as_bytes().first().map_or(false, |b| b.is_ascii_digit()) && is_index(t) { let i: usize = t.parse().unwrap(); let r = a.borrow().get(i).map_or(V::U, unh); if let V::Acc(g) = &r { return self.call_getter(g.0.clone(), o); } return r; }
                 if let Some(ps) = self.arr_extra(a) { if let Some((_, v)) = ps.iter().find(|(x, _)| *x == k) { let v = v.clone(); return if let V::Acc(acc) = v { self.call_getter(acc.0.clone(), o) } else { v }; } }
-                let p = self.pr.array.clone(); self.lookup(p, k, o)
+                let p = self.arr_proto(a); self.lookup(p, k, o)
             }
             V::S(s) => {
                 if k == self.k_length { return V::F(if s.is_ascii() { s.len() } else { s.encode_utf16().count() } as f64); }
@@ -89,7 +89,7 @@ impl VM {
                     let t = &self.keys[k as usize];
                     if t.as_bytes().first().map_or(false, |b| b.is_ascii_digit()) && is_index(t) { let i: usize = t.parse().unwrap(); if let Some(x) = a.borrow().get(i) { if !matches!(x, V::H) { let x = x.clone(); return if let V::Acc(g) = x { self.call_getter(g.0.clone(), recv) } else { x }; } } }
                     else if let Some(ps) = self.arr_extra(a) { if let Some((_, v)) = ps.iter().find(|(x, _)| *x == k) { let v = v.clone(); return if let V::Acc(acc) = v { self.call_getter(acc.0.clone(), recv) } else { v }; } }
-                    self.pr.array.clone()
+                    self.arr_proto(a)
                 }
                 _ => return V::U,
             };
@@ -200,7 +200,7 @@ impl VM {
         match v {
             V::O(o) => o.borrow().proto.clone(),
             V::C(c) => c.obj.get().map_or_else(|| self.fproto(c), |o| o.borrow().proto.clone()),
-            V::A(_) => self.pr.array.clone(), V::Nat(_) => self.pr.function.clone(), V::Re(r) => r.obj.get().map_or(self.pr.regexp.clone(), |o| o.borrow().proto.clone()),
+            V::A(a) => self.arr_proto(a), V::Nat(_) => self.pr.function.clone(), V::Re(r) => r.obj.get().map_or(self.pr.regexp.clone(), |o| o.borrow().proto.clone()),
             V::S(_) => self.pr.string.clone(), V::F(_) => self.pr.number.clone(), V::B(_) => self.pr.boolean.clone(), V::Big(_) => self.pr.bigint.clone(), V::Sym(_) => self.pr.symbol.clone(),
             _ => V::N,
         }
@@ -304,6 +304,17 @@ impl VM {
         if !matches!(o, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) { return self.throw_err(1, "Cannot use 'in' operator to search for a key in a non-object"); }
         let kid = match self.elem_key(k) { Ok(i) => { if let V::A(a) = o { return V::B(a.borrow().get(i).map_or(false, |x| !matches!(x, V::H))); } self.ks(&i.to_string()) } Err(k) => k };
         V::B(self.has_prop(o, kid))
+    }
+    // прототип массива: обычно Array.prototype, у экземпляров подкласса Array — свой
+    pub(super) fn arr_proto(&self, a: &Rc<RefCell<Vec<V>>>) -> V {
+        if self.arr_protos.is_empty() { return self.pr.array.clone(); }
+        self.arr_protos.get(&(Rc::as_ptr(a) as usize)).map_or_else(|| self.pr.array.clone(), |e| e.1.clone())
+    }
+    pub(super) fn set_arr_proto(&mut self, a: &Rc<RefCell<Vec<V>>>, p: V) {
+        let key = Rc::as_ptr(a) as usize;
+        if matches!(&p, V::O(o) if Rc::ptr_eq(o, match &self.pr.array { V::O(x) => x, _ => unreachable!() })) { self.arr_protos.remove(&key); return; }
+        if self.arr_protos.len() >= 4096 && self.arr_protos.len().is_power_of_two() { self.arr_protos.retain(|_, e| e.0.strong_count() > 0); }
+        self.arr_protos.insert(key, (Rc::downgrade(a), p));
     }
     pub(super) fn arr_extra(&self, a: &Rc<RefCell<Vec<V>>>) -> Option<&Vec<(u32, V)>> {
         if self.arr_props.is_empty() { return None; }

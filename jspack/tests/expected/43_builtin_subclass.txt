@@ -1,0 +1,36 @@
+ret-num THROW TypeError
+ret-null THROW TypeError
+ret-undef true
+ret-obj 1
+nosuper THROW ReferenceError
+nosuper-ret object
+this-before THROW ReferenceError
+super-twice THROW ReferenceError
+arr 3,true,true,B
+arr2 3,1-2-5,true
+arr3 6,true,true
+err hi,true,E: hi,string
+map 2,4,true
+set 2,true
+prom true,true
+fn 7,true
+bool true,true
+num true,6
+str 2,ab,true
+date 0,true
+regexp true,true,g
+ta 3,7,true
+ab 8,true
+obj 1
+null THROW TypeError
+wm 1
+symbol THROW TypeError
+arrfn THROW TypeError
+genfn THROW TypeError
+async THROW TypeError
+true 1 true
+true
+true P
+true true
+q true
+v 5

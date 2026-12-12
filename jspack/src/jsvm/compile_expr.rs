@@ -44,7 +44,7 @@ impl Comp {
                 }
             }
             "ParenthesizedExpression" => self.expr(&e["expression"]),
-            "ThisExpression" => if self.f().arrow && self.fs.iter().rev().skip_while(|f| f.arrow).next().is_some() { self.load(" this") } else { self.e(Op::This, 0) },
+            "ThisExpression" => { self.sc_check(); if self.f().arrow && self.fs.iter().rev().skip_while(|f| f.arrow).next().is_some() { self.load(" this") } else { self.e(Op::This, 0) } },
             "TemplateLiteral" => {
                 let qs = e["quasis"].as_array().unwrap(); let xs = e["expressions"].as_array().unwrap();
                 let cooked = |q: &Value| q["value"]["cooked"].as_str().unwrap_or("").replace('\u{F8FF}', "\\u");
@@ -198,6 +198,11 @@ impl Comp {
                     // new.target переходит к родителю: new B() с родителем A даёт в A new.target === B
                     if self.resolve(" nt").is_some() { self.load(" nt"); self.e(Op::SetNT, 0); }
                     if spread { self.f().code.push(Ins { op: Op::SuperCall, a: 0, b: 1 }); } else { self.e(Op::SuperCall, args.len() as u32); }
+                    if self.sc_depth().is_some() {
+                        let ok = self.label(); self.load(" sc"); self.e(Op::JF, ok); self.throw_new("ReferenceError", "Super constructor may only be called once"); self.place(ok);
+                        self.e(Op::True, 0); self.store(" sc", false);
+                        if self.resolve(" this").map_or(false, |r| r.0 == 0) { self.e(Op::Dup, 0); self.store(" this", false); }
+                    }
                     if let Some(i) = init { self.e(Op::Dup, 0); self.load(&i); self.e(Op::CallM, 0); self.e(Op::Pop, 0); }
                     return;
                 }
