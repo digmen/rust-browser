@@ -150,7 +150,14 @@ impl Comp {
             "UnaryExpression" => match e["operator"].as_str().unwrap() {
                 "delete" => {
                     let a = &e["argument"];
-                    if ty(a) == "MemberExpression" { match self.member_obj_key(a) { Some(k) => self.e(Op::DelProp, k), None => self.e(Op::DelElem, 0) } }
+                    // delete o?.a?.b: если цепочка оборвалась на null/undefined, результат — true (а не undefined)
+                    if ty(a) == "ChainExpression" && ty(&a["expression"]) == "MemberExpression" {
+                        let l = self.label(); self.chain.push(l);
+                        match self.member_obj_key(&a["expression"]) { Some(k) => self.e(Op::DelProp, k), None => self.e(Op::DelElem, 0) }
+                        self.chain.pop(); self.place(l);
+                        self.e(Op::False, 0); self.e(Op::Bin, 12);
+                    }
+                    else if ty(a) == "MemberExpression" { match self.member_obj_key(a) { Some(k) => self.e(Op::DelProp, k), None => self.e(Op::DelElem, 0) } }
                     else { self.expr(a); self.e(Op::Pop, 0); self.e(Op::True, 0); }
                 }
                 "typeof" if ty(&e["argument"]) == "Identifier" && self.resolve(e["argument"]["name"].as_str().unwrap()).is_none() && e["argument"]["name"] != "undefined" => {
