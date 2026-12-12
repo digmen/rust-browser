@@ -79,6 +79,13 @@ impl VM {
     pub(super) fn bin_slow(&mut self, op: u32, a: &V, b: &V) -> V {
         if op == 39 { return self.op_in(a, b); }
         if op == 40 { return self.op_instanceof(a, b); }
+        // Symbol нельзя неявно привести ни к строке, ни к числу (кроме сравнений на равенство)
+        if matches!(a, V::Sym(_)) || matches!(b, V::Sym(_)) {
+            let to_string = op == 0 && (matches!(a, V::S(_)) || matches!(b, V::S(_)));
+            if op <= 4 || op == 41 || (13..=18).contains(&op) || (5..=8).contains(&op) {
+                return self.throw_err(1, if to_string { "Cannot convert a Symbol value to a string" } else { "Cannot convert a Symbol value to a number" });
+            }
+        }
         let obj = |v: &V| matches!(v, V::O(_) | V::C(_) | V::A(_) | V::Re(_));
         let nul = |v: &V| matches!(v, V::U | V::N);
         let conv = match op { 9 | 10 => obj(a) != obj(b) && !nul(a) && !nul(b), 11 | 12 => false, _ => obj(a) || obj(b) };
