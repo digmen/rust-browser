@@ -48,10 +48,10 @@ impl VM {
             }
             V::C(c) => {
                 if k == self.kk.prototype { return self.fn_prototype(c); }
+                if k == self.k_length && !Self::fn_mat(c) && c.obj.get().map_or(true, |m| m.borrow().props.pos(k).is_none()) { return V::F(self.fns[c.fid as usize].flen as f64); }
                 let p = match c.obj.get() { Some(m) => V::O(m.clone()), None => self.fproto(c) };
                 let r = self.lookup(p, k, o);
-                if matches!(r, V::U) && k == self.k_length { return V::F(self.fns[c.fid as usize].flen as f64); }
-                if k == self.kk.name && c.obj.get().map_or(true, |m| !m.borrow().props.pos(k).is_some()) { let n = self.fns[c.fid as usize].name; return V::S(if n == u32::MAX { "".into() } else { self.keys[n as usize].clone() }); }
+                if k == self.kk.name && !Self::fn_mat(c) && c.obj.get().map_or(true, |m| !m.borrow().props.pos(k).is_some()) { let n = self.fns[c.fid as usize].name; return V::S(if n == u32::MAX { "".into() } else { self.keys[n as usize].clone() }); }
                 r
             }
             V::Re(r) => match &*self.keys[k as usize] {
@@ -60,8 +60,9 @@ impl VM {
                 "ignoreCase" => V::B(r.flags.contains('i')), "multiline" => V::B(r.flags.contains('m')), "sticky" => V::B(r.flags.contains('y')), "unicode" => V::B(r.flags.contains('u')), "dotAll" => V::B(r.flags.contains('s')), "hasIndices" => V::B(r.flags.contains('d')), "unicodeSets" => V::B(r.flags.contains('v')),
                 _ => { let p = match r.obj.get() { Some(m) => V::O(m.clone()), None => self.pr.regexp.clone() }; self.lookup(p, k, o) }
             },
+            V::Nat(n) if self.nat_objs.contains_key(n) => { let m = self.nat_objs[n].clone(); self.get_prop(&V::O(m), k) }
             V::Nat(n) if k == self.kk.name || k == self.k_length => {
-                if k == self.kk.name { if let Some(&nk) = self.nat_names.get(n) { return V::S(self.keys[nk as usize].clone()); } }
+                if k == self.kk.name { if let Some(&nk) = self.nat_names.get(n) { return V::S(self.keys[nk as usize].clone()); } } else { if let Some(&l) = self.nat_len.get(n) { return V::F(l as f64); } }
                 let p = self.proto_of(o); let r = self.lookup(p, k, o);
                 if matches!(r, V::U) { if k == self.kk.name { V::S("".into()) } else { V::F(0.0) } } else { r }
             }
@@ -91,6 +92,7 @@ impl VM {
     }
     pub(super) fn call_setter(&mut self, s: V, recv: &V, v: V) { if matches!(s, V::U) { return; } let _ = self.call_fn(&s, recv.clone(), vec![v]); }
     pub(super) fn set_prop(&mut self, o: &V, k: u32, v: V) {
+        if let Some(t) = self.fn_obj(o, k) { return self.set_prop(&t, k, v); }
         match o {
             V::O(m) => {
                 let mut px = false;
@@ -133,6 +135,7 @@ impl VM {
     }
     // delete: false, если свойство нельзя настроить (заморожен/запечатан/defineProperty без configurable)
     pub(super) fn delete_key(&mut self, o: &V, kid: u32) -> bool {
+        if let Some(t) = self.fn_obj(o, kid) { return self.delete_key(&t, kid); }
         let m = match o { V::O(m) => m.clone(), V::C(c) => match c.obj.get() { Some(m) => m.clone(), None => return true }, V::Re(r) => match r.obj.get() { Some(m) => m.clone(), None => return true }, V::A(_) | V::S(_) => return kid != self.k_length, _ => return true };
         let mut mb = m.borrow_mut();
         if mb.props.pos(kid).is_none() { return true; }
@@ -220,7 +223,55 @@ impl VM {
         }
         false
     }
+    // собственные name и length у функций: у замыканий и встроенных они вычисляются; при первом обращении «как к своим» кладём их в объект функции
+    pub(super) fn fn_mat(c: &Rc<Clo>) -> bool { c.obj.get().map_or(false, |m| m.borrow().hidden.contains(&FMAT)) }
+    // Некоторые функции хранят свойства вне V: для обращений к ним возвращаем объект-представитель (None — обычное значение)
+    pub(super) fn fn_obj(&mut self, o: &V, k: u32) -> Option<V> {
+        match o {
+            V::Nat(n) => Some(V::O(self.nat_obj(*n))),
+            V::C(c) if k == self.kk.name || k == self.k_length => { self.mat_fn(c); None }
+            _ => None,
+        }
+    }
+    pub(super) fn mat_fn(&mut self, c: &Rc<Clo>) {
+        if Self::fn_mat(c) { return; }
+        let m = self.fobj(c);
+        let (kl, kn) = (self.k_length, self.kk.name);
+        let f = &self.fns[c.fid as usize]; let len = f.flen as f64; let n = f.name;
+        let nm: Rc<str> = if n == u32::MAX { "".into() } else { self.keys[n as usize].clone() };
+        let mut mb = m.borrow_mut(); mb.hidden.push(FMAT);
+        for (k, v) in [(kl, V::F(len)), (kn, V::S(nm))] {
+            if mb.props.pos(k).is_none() { mb.props.push((k, v)); mb.hidden.push(k); mb.set_flag(k, RO_BIT, true); }
+        }
+    }
+    pub(super) fn nat_obj(&mut self, n: Nat) -> Rc<RefCell<Obj>> {
+        if let Some(m) = self.nat_objs.get(&n) { return m.clone(); }
+        let fp = self.pr.function.clone();
+        let V::O(m) = new_o(&fp, Kind::Plain) else { unreachable!() };
+        let (kl, kn) = (self.k_length, self.kk.name);
+        let len = self.nat_len.get(&n).copied().unwrap_or(0) as f64;
+        let nm: Rc<str> = self.nat_names.get(&n).map_or("".into(), |&k| self.keys[k as usize].clone());
+        { let mut mb = m.borrow_mut(); for (k, v) in [(kl, V::F(len)), (kn, V::S(nm))] { mb.props.push((k, v)); mb.hidden.push(k); mb.set_flag(k, RO_BIT, true); } }
+        self.nat_objs.insert(n, m.clone()); m
+    }
+    // длины встроенных функций из таблицы (сверена с node 22): путь\tдлина
+    pub(super) fn apply_arity(&mut self) {
+        let (kl, kn) = (self.k_length, self.kk.name);
+        { let fp = self.pr.function.clone(); self.define_own(&fp, kl, V::F(0.0), true); self.define_own(&fp, kn, V::S("".into()), true); if let V::O(m) = &fp { let mut mb = m.borrow_mut(); mb.set_flag(kl, RO_BIT, true); mb.set_flag(kn, RO_BIT, true); } }
+        for line in include_str!("arity.txt").lines() {
+            let Some((path, len)) = line.split_once('\t') else { continue };
+            let Ok(len) = len.parse::<u32>() else { continue };
+            let mut cur = self.global.clone();
+            for part in path.split('.') { let k = self.ks(part); cur = self.get_prop(&cur, k); if matches!(cur, V::U | V::N) { break; } }
+            match &cur {
+                V::Nat(n) => { self.nat_len.insert(*n, len); }
+                V::O(m) if matches!(m.borrow().kind, Kind::Fn(_)) => { let mut mb = m.borrow_mut(); if mb.props.pos(kl).is_none() { mb.props.push((kl, V::F(len as f64))); mb.hidden.push(kl); mb.set_flag(kl, RO_BIT, true); } if let Some(i) = mb.props.pos(kn) { let _ = i; mb.set_flag(kn, RO_BIT, true); } }
+                _ => {}
+            }
+        }
+    }
     pub(super) fn own_has(&mut self, o: &V, k: u32) -> bool {
+        if let Some(t) = self.fn_obj(o, k) { return self.own_has(&t, k); }
         match o {
             V::O(m) => { let mb = m.borrow(); if mb.props.pos(k).is_some() { return true; } if let Kind::Proxy(p) = &mb.kind { let t = p.0.clone(); drop(mb); return self.own_has(&t, k); } false }
             V::C(c) => k == self.kk.prototype || c.obj.get().map_or(false, |m| m.borrow().props.pos(k).is_some()),
@@ -288,6 +339,7 @@ impl VM {
         None
     }
     pub(super) fn define_own(&mut self, o: &V, k: u32, v: V, hidden: bool) {
+        if let Some(t) = self.fn_obj(o, k) { return self.define_own(&t, k, v, hidden); }
         let m = match o { V::O(m) => m.clone(), V::C(c) => self.fobj(c), V::Re(r) => self.reobj(r), V::A(a) => { let a = a.clone(); return self.set_elem(&V::A(a), &V::S(self.keys[k as usize].clone()), v); } _ => return };
         let mut mb = m.borrow_mut();
         match mb.props.at_mut(k) { Some(x) => x.1 = v, None => mb.props.push((k, v)) }
@@ -295,6 +347,7 @@ impl VM {
     }
     // собственные ключи: целые по возрастанию, затем строки в порядке добавления; символьные пропускаются
     pub(super) fn own_keys(&mut self, o: &V, enum_only: bool) -> Vec<u32> {
+        if let Some(t) = self.fn_obj(o, self.k_length) { return self.own_keys(&t, enum_only); }
         let raw: Vec<u32> = match o {
             V::O(m) if matches!(m.borrow().kind, Kind::Proxy(_)) => { let m = m.clone(); self.px_own_keys(&m, enum_only) }
             V::O(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() }
@@ -329,6 +382,7 @@ impl VM {
         }
     }
     pub(super) fn descriptor(&mut self, o: &V, k: u32) -> V {
+        if let Some(t) = self.fn_obj(o, k) { return self.descriptor(&t, k); }
         if let V::O(m) = o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return self.px_gopd(&m, k); } }
         // (значение, перечислимо, записываемо, настраиваемо)
         let mut found: Option<(V, bool, bool, bool)> = None;
@@ -379,6 +433,7 @@ impl VM {
         e.0 = Rc::downgrade(a); if st > e.1 { e.1 = st; }
     }
     pub(super) fn define_by_desc(&mut self, o: &V, k: u32, d: &V) {
+        if let Some(t) = self.fn_obj(o, k) { return self.define_by_desc(&t, k, d); }
         if !matches!(d, V::O(_)) { self.throw_err(1, "Property description must be an object"); return; }
         if let V::O(m) = o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); if !self.px_define(&m, k, d) && self.exc.is_none() { let nm = self.key_disp(k); self.throw_err(1, &format!("'defineProperty' on proxy: trap returned falsish for property '{}'", nm)); } return; } }
         let (kg, kset, kv, ke, kc, kw) = (self.kk.get, self.kk.set, self.kk.value, self.kk.enumerable, self.kk.configurable, self.kk.writable);

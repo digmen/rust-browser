@@ -1,0 +1,112 @@
+language/expressions          6756 / 10758   62.8%
+language/statements           6112 / 9412    64.9%
+language/types                  92 / 111     82.9%
+built-ins/Array               1893 / 3073    61.6%
+built-ins/Object              2518 / 3407    73.9%
+built-ins/String               733 / 1220    60.1%
+built-ins/Number               255 / 339     75.2%
+built-ins/Math                 185 / 327     56.6%
+built-ins/JSON                 100 / 143     69.9%
+built-ins/Map                  108 / 202     53.5%
+built-ins/Set                  180 / 381     47.2%
+built-ins/Promise              251 / 731     34.3%
+built-ins/Symbol                27 / 79      34.2%
+built-ins/Proxy                145 / 273     53.1%
+built-ins/Reflect               74 / 153     48.4%
+built-ins/RegExp               637 / 1871    34.0%
+built-ins/Date                 334 / 599     55.8%
+ИТОГО 20400 / 33079  61.7%
+
+По подкаталогам (больше всего падающих):
+  language/statements/class                     упало 1537 из 4443
+  language/expressions/class                    упало 1370 из 4122
+  built-ins/Array/prototype                     упало 1102 из 2804
+  built-ins/RegExp/property-escapes             упало  609 из 613 
+  language/expressions/dynamic-import           упало  501 из 588 
+  built-ins/String/prototype                    упало  452 из 1071
+  language/expressions/object                   упало  422 из 1185
+  built-ins/RegExp/prototype                    упало  363 из 477 
+  built-ins/Object/defineProperty               упало  311 из 1131
+  language/expressions/assignmenttargettype     упало  310 из 318 
+  language/expressions/async-generator          упало  276 из 630 
+  built-ins/Date/prototype                      упало  235 из 492 
+  language/statements/for-of                    упало  228 из 749 
+  built-ins/Object/defineProperties             упало  193 из 632 
+  built-ins/Set/prototype                       упало  191 из 357 
+  language/expressions/assignment               упало  175 из 485 
+  language/statements/with                      упало  168 из 181 
+  language/statements/function                  упало  158 из 456 
+  language/expressions/arrow-function           упало  142 из 348 
+  language/expressions/generators               упало  142 из 293 
+  built-ins/Object/prototype                    упало  140 из 248 
+  language/statements/generators                упало  133 из 270 
+  language/statements/async-generator           упало  127 из 305 
+  language/expressions/compound-assignment      упало  124 из 455 
+  language/statements/for-await-of              упало  122 из 1234
+  built-ins/RegExp/unicodeSets                  упало  106 из 118 
+  language/statements/for                       упало   95 из 383 
+  language/statements/switch                    упало   94 из 108 
+  language/expressions/function                 упало   87 из 269 
+  language/statements/for-in                    упало   80 из 119 
+  language/statements/variable                  упало   78 из 178 
+  built-ins/Map/prototype                       упало   78 из 156 
+  built-ins/Promise/allSettled                  упало   74 из 104 
+  language/statements/await-using               упало   73 из 92  
+  built-ins/Promise/all                         упало   72 из 98  
+  built-ins/RegExp/regexp-modifiers             упало   70 из 70  
+  built-ins/Promise/any                         упало   67 из 94  
+  built-ins/Promise/race                        упало   64 из 94  
+  language/statements/using                     упало   59 из 76  
+  language/statements/let                       упало   56 из 145 
+  language/statements/try                       упало   52 из 198 
+  built-ins/Number/prototype                    упало   51 из 168 
+  language/statements/const                     упало   50 из 136 
+  language/expressions/async-function           упало   49 из 101 
+  built-ins/Object/getOwnPropertyDescriptor     упало   48 из 310 
+  built-ins/Promise/prototype                   упало   47 из 124 
+  language/statements/if                        упало   44 из 67  
+  built-ins/Promise/allKeyed                    упало   44 из 45  
+  built-ins/Promise/allSettledKeyed             упало   43 из 44  
+  language/expressions/super                    упало   39 из 93  
+
+Самые массовые причины падения:
+   2124  ПАНИКА thread # (#) panicked at src/bin/../jsvm/modes.rs:#:#:
+   1316  ожидалась SyntaxError (parse); получено: необработанное исключение: Test#: This statement should not be evaluated.
+    471  необработанное исключение: Test#Error: Expected a TypeError to be thrown but no exception was thrown at all
+    449  необработанное исключение: Test#Error: Expected a Test#Error to be thrown but no exception was thrown at all
+    401  необработанное исключение: TypeError: undefined is not a function
+    301  необработанное исключение: Test#Error: Expected a TypeError to be thrown but no exception was thrown at all
+    279  необработанное исключение: Test#Error: name should be an own property
+    243  необработанное исключение: Test#Error: length should be an own property
+    220  необработанное исключение: Test#Error: Expected a ReferenceError to be thrown but no exception was thrown at all
+    214  необработанное исключение: SyntaxError: не поддержано: WithStatement
+    191  ожидалась SyntaxError (parse); получено: необработанное исключение: Test#: This statement should not be evaluated.
+    164  необработанное исключение: TypeError: Cannot read properties of undefined (reading #)
+    113  необработанное исключение: Test#Error: Expected SameValue(«""», «"cover"») to be true
+    112  необработанное исключение: Test#Error: Expected SameValue(«""», «"arrow"») to be true
+    112  необработанное исключение: Test#Error: Expected SameValue(«""», «"cls"») to be true
+    112  необработанное исключение: Test#Error: Expected SameValue(«""», «"fn"») to be true
+    112  необработанное исключение: Test#Error: Expected SameValue(«""», «"gen"») to be true
+    110  необработанное исключение: Test#Error: Expected a Test#Error but got a TypeError
+    107  необработанное исключение: Test#Error: Expected SameValue(«#», «#») to be true
+    104  async: Test#:AsyncTestFailure:TypeError: Failed to fetch dynamically imported module: ./module-code_FIXTURE.js
+     99  необработанное исключение: Test#Error: testResult !== true
+     95  необработанное исключение: Test#Error: Expected a Test#Error to be thrown but no exception was thrown at all
+     91  необработанное исключение: TypeError: Property description must be an object
+     81  необработанное исключение: Test#Error: name should be an own property
+     74  необработанное исключение: Test#Error: Expected SameValue(«true», «false») to be true
+     73  необработанное исключение: Test#Error: Expected TypeError, got Test#Error: Expected an exception.
+     58  необработанное исключение: Test#Error: Expected a SyntaxError to be thrown but no exception was thrown at all
+     56  таймаут
+     55  необработанное исключение: Test#Error: Expected SameValue(«undefined», «#») to be true
+     53  ошибка необработанный отказ обещания: TypeError: [object Object] is not iterable
+     51  необработанное исключение: Test#Error: Expected TypedArray index deletion to be ignored
+     49  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Expected SameValue(«""», «"cover"») to be true
+     48  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Expected SameValue(«""», «"arrow"») to be true
+     48  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Expected SameValue(«""», «"cls"») to be true
+     48  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Expected SameValue(«""», «"fn"») to be true
+     48  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Expected SameValue(«""», «"gen"») to be true
+     43  необработанное исключение: Test#Error: Expected SameValue(«"undefined"», «"function"») to be true
+     41  необработанное исключение: Test#Error: Expected a Test#Error but got a TypeError
+     39  необработанное исключение: TypeError: Object.defineProperty called on non-object
+     38  ошибка необработанный отказ обещания: TypeError: Failed to fetch dynamically imported module: ./empty_FIXTURE.js

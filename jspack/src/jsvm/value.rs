@@ -72,7 +72,7 @@ pub(super) struct Frame { pub(super) s: UnsafeCell<Vec<V>>, pub(super) up: Optio
 #[inline(always)] pub(super) fn heap(v: &V) -> bool { matches!(v, V::S(_) | V::A(_) | V::O(_) | V::C(_) | V::It(_) | V::Re(_) | V::Acc(_) | V::Big(_)) }
 #[inline(always)] pub(super) fn drop_v(v: V) { if heap(&v) { drop(v) } else { std::mem::forget(v) } }
 #[inline(always)] pub(super) fn set_v(x: &mut V, r: V) { if heap(x) { *x = r } else { unsafe { std::ptr::write(x, r) } } }
-pub(super) const FROZEN: u32 = u32::MAX; pub(super) const NOEXT: u32 = u32::MAX - 1; pub(super) const SEALED: u32 = u32::MAX - 2;
+pub(super) const FROZEN: u32 = u32::MAX; pub(super) const NOEXT: u32 = u32::MAX - 1; pub(super) const SEALED: u32 = u32::MAX - 2; pub(super) const FMAT: u32 = u32::MAX - 3;
 // признаки свойства лежат в hidden вместе с неперечисляемыми: ключ с битом = «только чтение» / «нельзя настраивать и удалять»
 pub(super) const RO_BIT: u32 = 1 << 30; pub(super) const NC_BIT: u32 = 1 << 29;
 impl Obj {
