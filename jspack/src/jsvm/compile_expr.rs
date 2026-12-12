@@ -181,7 +181,7 @@ impl Comp {
                 }
                 let method = ty(e) == "CallExpression" && ty(c) == "MemberExpression";
                 if method && ty(&c["object"]) == "Super" {
-                    self.e(Op::This, 0);
+                    self.expr(&json!({"type": "ThisExpression"}));
                     match self.member_obj_key(c) { Some(k) => self.e(Op::GetProp, k), None => self.e(Op::GetElem, 0) }
                 } else if method {
                     match self.member_obj_key(c) { Some(k) => self.e(Op::MethodGet, k), None => self.e(Op::MethodGetE, 0) }
@@ -211,6 +211,8 @@ impl Comp {
             }
             "ObjectExpression" => {
                 self.e(Op::NewObj, 0);
+                let home = e["properties"].as_array().unwrap().iter().any(|p| ty(p) == "Property" && ty(&p["value"]) == "FunctionExpression" && has_super(&p["value"]));
+                if home { self.ncls += 1; let t = format!(" o{}", self.ncls); self.declare(&t); self.e(Op::Dup, 0); self.store(&t, false); self.cls.push((Some(t), None, false)); }
                 for p in e["properties"].as_array().unwrap() {
                     if ty(p) == "SpreadElement" { self.expr(&p["argument"]); self.e(Op::ObjSpread, 0); continue; }
                     let k = &p["key"];
@@ -231,6 +233,7 @@ impl Comp {
                         _ => self.e(Op::InitProp, kid),
                     }
                 }
+                if home { self.cls.pop(); }
             }
             " Def" => {
                 self.expr(&e["obj"]);
@@ -247,5 +250,14 @@ impl Comp {
             "MetaProperty" | "Super" | "ImportExpression" => { self.e(Op::Undef, 0); self.unsup(ty(e).to_string().as_str()); }
             _ => self.bad(e, true),
         }
+    }
+}
+
+// в поддереве есть super (для методов литерала объекта)
+pub(super) fn has_super(v: &Value) -> bool {
+    match v {
+        Value::Object(m) => ty(v) == "Super" || m.values().any(|x| matches!(x, Value::Object(_) | Value::Array(_)) && has_super(x)),
+        Value::Array(xs) => xs.iter().any(has_super),
+        _ => false,
     }
 }

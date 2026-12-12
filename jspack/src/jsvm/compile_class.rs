@@ -79,7 +79,10 @@ impl Comp {
     // объект, в котором ищется super.x: родитель (в static) или его prototype
     pub(super) fn super_home(&mut self) -> bool {
         let Some((Some(sn), _, st)) = self.cls.last().cloned() else { return false };
-        self.load(&sn); if !st { let k = self.name("prototype"); self.e(Op::GetProp, k); }
+        self.load(&sn);
+        // литерал объекта: home — сам объект, super.x ищется у его прототипа
+        if sn.starts_with(" o") { let k = self.name("__proto__"); self.e(Op::GetProp, k); }
+        else if !st { let k = self.name("prototype"); self.e(Op::GetProp, k); }
         true
     }
 }
