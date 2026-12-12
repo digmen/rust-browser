@@ -14,3 +14,33 @@ pub(super) fn prog(stage: &str, a: usize, b: usize) {
 }
 pub(super) static PT: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
 pub(super) fn pt_add(i: usize, t: Instant) { PT[i].fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed); }
+
+// Отладка памяти (PROG_DBG=1): из чего состоит дерево разбора — узлы по типам и по глубине вложенности функций.
+pub(super) fn dump_tree_stats(v: &Value, json_len: usize) {
+    eprintln!("MEM parse: дерево Value построено: {}", mem_line());
+    // из чего состоит дерево: число узлов по типам (только для отладки)
+    fn walk(v: &Value, c: &mut std::collections::HashMap<String, usize>, n: &mut usize) {
+        match v {
+            Value::Object(m) => { *n += 1; if let Some(Value::String(t)) = m.get("type") { *c.entry(t.clone()).or_default() += 1; } for x in m.values() { walk(x, c, n); } }
+            Value::Array(a) => { for x in a { walk(x, c, n); } }
+            _ => {}
+        }
+    }
+    let (mut c, mut n) = (std::collections::HashMap::new(), 0usize); walk(v, &mut c, &mut n);
+    let mut cv: Vec<_> = c.into_iter().collect(); cv.sort_by(|a, b| b.1.cmp(&a.1));
+    eprintln!("MEM parse: узлов {} ({} байт JSON на узел); топ: {:?}", n, json_len / n.max(1), &cv[..cv.len().min(12)]);
+    // где сидят узлы: по глубине вложенности функций с непустым телом (0 — вне функций); заглушек и всего функций
+    fn walk2(v: &Value, d: usize, h: &mut [usize; 8], stubs: &mut usize, fns: &mut usize) {
+        match v {
+            Value::Object(m) => {
+                let mut d2 = d;
+                if let Some(Value::String(t)) = m.get("type") { if is_fn(t) { *fns += 1; if lz_mark(v).is_some() { *stubs += 1; } else if v["body"]["body"].as_array().map_or(false, |a| !a.is_empty()) { d2 = d + 1; } } h[d.min(7)] += 1; }
+                for x in m.values() { walk2(x, d2, h, stubs, fns); }
+            }
+            Value::Array(a) => { for x in a { walk2(x, d, h, stubs, fns); } }
+            _ => {}
+        }
+    }
+    let (mut h, mut stubs, mut fns) = ([0usize; 8], 0usize, 0usize); walk2(v, 0, &mut h, &mut stubs, &mut fns);
+    eprintln!("MEM parse: узлы по глубине функций {:?}; функций {}, из них заглушек {}", h, fns, stubs);
+}
