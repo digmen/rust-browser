@@ -1,0 +1,49 @@
+# Сборка и проверка на серверах GitHub, чтобы не грузить ноутбук.
+# Для публичного репозитория стандартные машины GitHub бесплатны.
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Кэш собранных зависимостей: следующие сборки идут быстрее.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            jspack
+            layout
+
+      - name: Сборка движка JS (jsvm)
+        working-directory: jspack
+        run: cargo build --release
+
+      - name: Сборка слоя страницы и окна
+        working-directory: layout
+        run: cargo build --release
+
+      - name: Тесты слоя страницы (микро-страницы)
+        run: bash layout/tests/run_all.sh
+
+      - name: Тесты движка JS против эталона node
+        run: bash jspack/tests/run.sh
+
+      - name: Сохранить собранные программы
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-browser-macos
+          path: |
+            jspack/target/release/jsvm
+            layout/target/release/browser
+            layout/target/release/yt-layout
+          retention-days: 14
