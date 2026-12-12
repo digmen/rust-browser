@@ -95,7 +95,10 @@ impl VM {
             // подсказка «default»: у Date она строковая
             let dh = |v: &V| matches!(op, 0 | 9 | 10) && matches!(v, V::O(o) if matches!(o.borrow().kind, Kind::Date(_)));
             let (ha, hb) = (dh(&a), dh(&b));
+            let dflt = matches!(op, 0 | 9 | 10);
+            if dflt { super::convert::DEFAULT_HINT.with(|h| h.set(true)); }
             let pa = self.to_prim(&a, ha); if self.exc.is_some() { return V::U; }
+            if dflt { super::convert::DEFAULT_HINT.with(|h| h.set(true)); }
             let pb = self.to_prim(&b, hb); if self.exc.is_some() { return V::U; }
             if op == 0 && cat_over(&pa, &pb) { return self.throw_err(2, "Invalid string length"); }
             return binop_slow(op, &pa, &pb);

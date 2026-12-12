@@ -136,11 +136,19 @@ pub(super) fn to_fixed(x: f64, d: usize) -> String {
     if y.fract() == 0.5 && y < 4.0e15 { let n = (y.trunc() + 1.0) as u64; let s = format!("{:0w$}", n, w = d + 1); return if d == 0 { s } else { format!("{}.{}", &s[..s.len() - d], &s[s.len() - d..]) }; }
     format!("{:.*}", d, x)
 }
+thread_local! { pub(super) static DEFAULT_HINT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 impl VM {
     pub(super) fn to_prim(&mut self, v: &V, string: bool) -> V {
+        let dflt = DEFAULT_HINT.with(|h| h.replace(false));
         match v {
             V::O(o) => {
                 match &o.borrow().kind { Kind::Date(t) if !string => return V::F(*t), Kind::Prim(p) => return p.clone(), _ => {} }
+                let tpk = self.ks("\u{1}Symbol.toPrimitive");
+                let tp = self.get_prop(v, tpk); if self.exc.is_some() { return V::U; }
+                if callable(&tp) {
+                    let hint = if string { "string" } else if dflt { "default" } else { "number" };
+                    return match self.call_fn(&tp, v.clone(), vec![V::S(hint.into())]) { None => V::U, Some(r) if !matches!(r, V::O(_) | V::C(_)) => r, _ => self.throw_err(1, "Cannot convert object to primitive value") };
+                }
                 let order = if string { [self.kk.tostring, self.kk.valueof] } else { [self.kk.valueof, self.kk.tostring] };
                 for k in order {
                     let f = self.get_prop(v, k);
