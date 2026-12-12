@@ -21,7 +21,7 @@ pub(super) fn dump_tree_stats(v: &Value, json_len: usize) {
     // из чего состоит дерево: число узлов по типам (только для отладки)
     fn walk(v: &Value, c: &mut std::collections::HashMap<String, usize>, n: &mut usize) {
         match v {
-            Value::Object(m) => { *n += 1; if let Some(Value::String(t)) = m.get("type") { *c.entry(t.clone()).or_default() += 1; } for x in m.values() { walk(x, c, n); } }
+            Value::Object(m) => { *n += 1; if let Some(Value::String(t)) = m.get("type") { *c.entry(t.to_string()).or_default() += 1; } for x in m.values() { walk(x, c, n); } }
             Value::Array(a) => { for x in a { walk(x, c, n); } }
             _ => {}
         }

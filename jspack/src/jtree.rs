@@ -10,40 +10,90 @@ use std::collections::HashMap;
 use std::fmt;
 use std::ops::{Index, IndexMut};
 
-pub use serde_json::Number;
+// Число — всегда f64 (как в JS): 8 байт вместо 16 у serde_json::Number, Value из-за этого помещается в 24 байта
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct Number(f64);
+impl Number {
+    pub fn from_f64(f: f64) -> Option<Number> { if f.is_finite() { Some(Number(f)) } else { None } }
+    pub fn as_f64(&self) -> Option<f64> { Some(self.0) }
+    pub fn as_u64(&self) -> Option<u64> { let f = self.0; if f >= 0.0 && f < 1.8446744073709552e19 && f.fract() == 0.0 { Some(f as u64) } else { None } }
+    pub fn as_i64(&self) -> Option<i64> { let f = self.0; if f >= -9.2233720368547758e18 && f < 9.2233720368547758e18 && f.fract() == 0.0 { Some(f as i64) } else { None } }
+}
+impl fmt::Display for Number {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if let Some(u) = self.as_u64() { if u < (1 << 53) { return write!(f, "{}", u); } }
+        if let Some(i) = self.as_i64() { if i > -(1 << 53) { return write!(f, "{}", i); } }
+        match serde_json::Number::from_f64(self.0) { Some(n) => write!(f, "{}", n), None => write!(f, "{}", self.0) }
+    }
+}
+impl std::str::FromStr for Number { type Err = (); fn from_str(s: &str) -> Result<Number, ()> { s.parse::<f64>().map(Number).map_err(|_| ()) } }
+impl From<u32> for Number { fn from(n: u32) -> Number { Number(n as f64) } }
+impl From<u64> for Number { fn from(n: u64) -> Number { Number(n as f64) } }
+impl From<i64> for Number { fn from(n: i64) -> Number { Number(n as f64) } }
+impl serde::Serialize for Number {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        if let Some(u) = self.as_u64() { if u < (1 << 53) { return s.serialize_u64(u); } }
+        if let Some(i) = self.as_i64() { if i > -(1 << 53) { return s.serialize_i64(i); } }
+        s.serialize_f64(self.0)
+    }
+}
+
+// строки значений: общие (Arc<str>), одинаковые имена и типы узлов делят одно выделение
+pub type Str = std::sync::Arc<str>;
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub enum Value { #[default] Null, Bool(bool), Number(Number), String(String), Array(Vec<Value>), Object(Map) }
+pub enum Value { #[default] Null, Bool(bool), Number(Number), String(Str), Array(Box<[Value]>), Object(Map) }
 
+// ключ поля: ссылка на единственный на программу экземпляр имени (8 байт вместо 16)
+pub type Key = &'static &'static str;
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Map(Vec<(&'static str, Value)>);
+pub struct Map(Box<[(Key, Value)]>);
 
-thread_local! { static KEYS: RefCell<HashMap<Box<str>, &'static str>> = RefCell::new(HashMap::new()); }
+thread_local! {
+    static KEYS: RefCell<HashMap<Box<str>, Key>> = RefCell::new(HashMap::new());
+    static STRS: RefCell<std::collections::HashSet<Str>> = RefCell::new(std::collections::HashSet::new());
+}
 // один экземпляр строки на каждое имя поля (type, name, body, …)
-pub fn intern(s: &str) -> &'static str {
+pub fn intern(s: &str) -> Key {
     KEYS.with(|k| {
         let mut k = k.borrow_mut();
         if let Some(&r) = k.get(s) { return r; }
-        let r: &'static str = Box::leak(s.to_string().into_boxed_str());
+        let st: &'static str = Box::leak(s.to_string().into_boxed_str());
+        let r: Key = Box::leak(Box::new(st));
         k.insert(s.into(), r); r
     })
 }
+// общая строка для значений, которые сильно повторяются (имена идентификаторов, типы узлов)
+pub fn intern_str(s: &str) -> Str {
+    STRS.with(|t| {
+        let mut t = t.borrow_mut();
+        if let Some(r) = t.get(s) { return r.clone(); }
+        let r: Str = Str::from(s); t.insert(r.clone()); r
+    })
+}
+// таблицу общих строк очищают после разбора скрипта: живые узлы держат свои ссылки сами
+pub fn clear_interned() { STRS.with(|t| *t.borrow_mut() = Default::default()); }
+impl Value {
+    pub fn str(s: &str) -> Value { Value::String(Str::from(s)) }
+}
 
 impl Map {
-    pub fn new() -> Map { Map(Vec::new()) }
-    pub fn get(&self, k: &str) -> Option<&Value> { self.0.iter().find(|e| e.0 == k).map(|e| &e.1) }
-    pub fn get_mut(&mut self, k: &str) -> Option<&mut Value> { self.0.iter_mut().find(|e| e.0 == k).map(|e| &mut e.1) }
-    pub fn contains_key(&self, k: &str) -> bool { self.0.iter().any(|e| e.0 == k) }
+    pub fn new() -> Map { Map(Box::new([])) }
+    pub fn from_vec(v: Vec<(Key, Value)>) -> Map { Map(v.into_boxed_slice()) }
+    pub fn get(&self, k: &str) -> Option<&Value> { self.0.iter().find(|e| **e.0 == *k).map(|e| &e.1) }
+    pub fn get_mut(&mut self, k: &str) -> Option<&mut Value> { self.0.iter_mut().find(|e| **e.0 == *k).map(|e| &mut e.1) }
+    pub fn contains_key(&self, k: &str) -> bool { self.0.iter().any(|e| **e.0 == *k) }
+    fn push(&mut self, k: Key, v: Value) { let mut x = std::mem::take(&mut self.0).into_vec(); x.push((k, v)); self.0 = x.into_boxed_slice(); }
     pub fn insert(&mut self, k: impl AsRef<str>, v: Value) -> Option<Value> {
         let k = k.as_ref();
         if let Some(x) = self.get_mut(k) { return Some(std::mem::replace(x, v)); }
-        self.0.push((intern(k), v)); None
+        self.push(intern(k), v); None
     }
-    pub fn remove(&mut self, k: &str) -> Option<Value> { let i = self.0.iter().position(|e| e.0 == k)?; Some(self.0.remove(i).1) }
+    pub fn remove(&mut self, k: &str) -> Option<Value> { let i = self.0.iter().position(|e| **e.0 == *k)?; let mut x = std::mem::take(&mut self.0).into_vec(); let r = x.remove(i).1; self.0 = x.into_boxed_slice(); Some(r) }
     pub fn values(&self) -> impl Iterator<Item = &Value> { self.0.iter().map(|e| &e.1) }
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Value> { self.0.iter_mut().map(|e| &mut e.1) }
-    pub fn iter(&self) -> impl Iterator<Item = (&&'static str, &Value)> { self.0.iter().map(|e| (&e.0, &e.1)) }
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&&'static str, &mut Value)> { self.0.iter_mut().map(|e| (&e.0, &mut e.1)) }
+    pub fn iter(&self) -> impl Iterator<Item = (&&'static str, &Value)> { self.0.iter().map(|e| (e.0, &e.1)) }
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&&'static str, &mut Value)> { self.0.iter_mut().map(|e| (e.0, &mut e.1)) }
     pub fn len(&self) -> usize { self.0.len() }
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 }
@@ -51,11 +101,17 @@ impl Map {
 static NULL: Value = Value::Null;
 
 impl Value {
+    // объект из готовых пар: у узлов, которым позиции не нужны, start/end выбрасываются
+    pub fn object_from(mut v: Vec<(Key, Value)>) -> Value {
+        let keep = match v.iter().find(|e| *e.0 == "type") { Some((_, Value::String(t))) => keeps_span(t), _ => true };
+        if !keep { v.retain(|e| *e.0 != "start" && *e.0 != "end"); }
+        Value::Object(Map(v.into_boxed_slice()))
+    }
     pub fn get<I: Idx>(&self, i: I) -> Option<&Value> { i.get(self) }
     pub fn get_mut<I: Idx>(&mut self, i: I) -> Option<&mut Value> { i.get_mut(self) }
     pub fn as_str(&self) -> Option<&str> { if let Value::String(s) = self { Some(s) } else { None } }
-    pub fn as_array(&self) -> Option<&Vec<Value>> { if let Value::Array(a) = self { Some(a) } else { None } }
-    pub fn as_array_mut(&mut self) -> Option<&mut Vec<Value>> { if let Value::Array(a) = self { Some(a) } else { None } }
+    pub fn as_array(&self) -> Option<&[Value]> { if let Value::Array(a) = self { Some(a) } else { None } }
+    pub fn as_array_mut(&mut self) -> Option<&mut Box<[Value]>> { if let Value::Array(a) = self { Some(a) } else { None } }
     pub fn as_object(&self) -> Option<&Map> { if let Value::Object(m) = self { Some(m) } else { None } }
     pub fn as_object_mut(&mut self) -> Option<&mut Map> { if let Value::Object(m) = self { Some(m) } else { None } }
     pub fn as_bool(&self) -> Option<bool> { if let Value::Bool(b) = self { Some(*b) } else { None } }
@@ -92,7 +148,7 @@ impl IndexMut<&str> for Value {
     fn index_mut(&mut self, k: &str) -> &mut Value {
         if self.is_null() { *self = Value::Object(Map::new()); }
         let Value::Object(m) = self else { panic!("индекс по строке у не-объекта") };
-        if !m.contains_key(k) { m.0.push((intern(k), Value::Null)); }
+        if !m.contains_key(k) { m.push(intern(k), Value::Null); }
         m.get_mut(k).unwrap()
     }
 }
@@ -111,18 +167,18 @@ impl From<serde_json::Value> for Value {
         match v {
             serde_json::Value::Null => Value::Null,
             serde_json::Value::Bool(b) => Value::Bool(b),
-            serde_json::Value::Number(n) => Value::Number(n),
-            serde_json::Value::String(s) => Value::String(s),
+            serde_json::Value::Number(n) => Value::Number(Number(n.as_f64().unwrap_or(0.0))),
+            serde_json::Value::String(s) => Value::str(&s),
             serde_json::Value::Array(a) => Value::Array(a.into_iter().map(Value::from).collect()),
             serde_json::Value::Object(m) => Value::Object(Map(m.into_iter().map(|(k, v)| (intern(&k), Value::from(v))).collect())),
         }
     }
 }
-impl From<&str> for Value { fn from(s: &str) -> Value { Value::String(s.to_string()) } }
-impl From<String> for Value { fn from(s: String) -> Value { Value::String(s) } }
+impl From<&str> for Value { fn from(s: &str) -> Value { Value::str(s) } }
+impl From<String> for Value { fn from(s: String) -> Value { Value::str(&s) } }
 impl From<bool> for Value { fn from(b: bool) -> Value { Value::Bool(b) } }
 impl From<u32> for Value { fn from(n: u32) -> Value { Value::Number(n.into()) } }
-impl From<Vec<Value>> for Value { fn from(a: Vec<Value>) -> Value { Value::Array(a) } }
+impl From<Vec<Value>> for Value { fn from(a: Vec<Value>) -> Value { Value::Array(a.into_boxed_slice()) } }
 
 // json! для внутренних узлов: строим обычным serde_json и переводим в компактный вид
 macro_rules! json {
@@ -146,13 +202,13 @@ impl serde::Serialize for Value {
 // ---- чтение прямо из JSON в компактное дерево (без промежуточного serde_json::Value) ----
 struct KeySeed;
 impl<'de> DeserializeSeed<'de> for KeySeed {
-    type Value = &'static str;
-    fn deserialize<D: de::Deserializer<'de>>(self, d: D) -> Result<&'static str, D::Error> { d.deserialize_str(self) }
+    type Value = Key;
+    fn deserialize<D: de::Deserializer<'de>>(self, d: D) -> Result<Key, D::Error> { d.deserialize_str(self) }
 }
 impl<'de> Visitor<'de> for KeySeed {
-    type Value = &'static str;
+    type Value = Key;
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result { f.write_str("ключ") }
-    fn visit_str<E: de::Error>(self, s: &str) -> Result<&'static str, E> { Ok(intern(s)) }
+    fn visit_str<E: de::Error>(self, s: &str) -> Result<Key, E> { Ok(intern(s)) }
 }
 
 // позиции start/end нужны только функциям и телу функции (см. ленивую компиляцию); остальным узлам они не нужны
@@ -168,19 +224,17 @@ impl<'de> Visitor<'de> for V {
     fn visit_i64<E>(self, n: i64) -> Result<Value, E> { Ok(Value::Number(n.into())) }
     fn visit_u64<E>(self, n: u64) -> Result<Value, E> { Ok(Value::Number(n.into())) }
     fn visit_f64<E: de::Error>(self, n: f64) -> Result<Value, E> { Number::from_f64(n).map(Value::Number).ok_or_else(|| E::custom("число не в JSON")) }
-    fn visit_str<E>(self, s: &str) -> Result<Value, E> { Ok(Value::String(s.to_string())) }
-    fn visit_string<E>(self, s: String) -> Result<Value, E> { Ok(Value::String(s)) }
+    fn visit_str<E>(self, s: &str) -> Result<Value, E> { Ok(Value::str(s)) }
+    fn visit_string<E>(self, s: String) -> Result<Value, E> { Ok(Value::str(&s)) }
     fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
         let mut v = Vec::new();
         while let Some(x) = a.next_element::<Value>()? { v.push(x); }
-        v.shrink_to_fit(); Ok(Value::Array(v))
+        Ok(Value::Array(v.into_boxed_slice()))
     }
     fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
-        let mut v: Vec<(&'static str, Value)> = Vec::with_capacity(6);
+        let mut v: Vec<(Key, Value)> = Vec::with_capacity(6);
         while let Some(k) = a.next_key_seed(KeySeed)? { v.push((k, a.next_value::<Value>()?)); }
-        let keep = match v.iter().find(|e| e.0 == "type") { Some((_, Value::String(t))) => keeps_span(t), _ => true };
-        if !keep { v.retain(|e| e.0 != "start" && e.0 != "end"); }
-        v.shrink_to_fit(); Ok(Value::Object(Map(v)))
+        Ok(Value::object_from(v))
     }
 }
 impl<'de> serde::Deserialize<'de> for Value {

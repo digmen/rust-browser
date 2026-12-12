@@ -40,7 +40,7 @@ impl Comp {
         if !derived && has_init {
             let call = json!({"type":"ExpressionStatement","expression":{"type":"CallExpression","callee":{"type":"MemberExpression","object":{"type":"Identifier","name":inm},
                 "property":{"type":"Identifier","name":"call"},"computed":false},"arguments":[{"type":"ThisExpression"}]}});
-            f["body"]["body"].as_array_mut().unwrap().insert(0, call);
+            { let bd = f["body"]["body"].as_array_mut().unwrap(); let mut nv = bd.to_vec(); nv.insert(0, call); *bd = nv.into_boxed_slice(); }
         }
         let fid = self.func(&f, false); self.e(Op::Closure, fid); self.store(&cn, false);
         if ty(c) == "ClassDeclaration" { if let Some(nm) = c["id"]["name"].as_str() { self.load(&cn); self.declaring = true; self.store(nm, false); self.declaring = false; self.tdz_done(&[nm]); } }
@@ -79,7 +79,7 @@ impl Comp {
         let s = match ty(k) {
             "Identifier" => k["name"].as_str().unwrap_or("?").to_string(),
             "PrivateIdentifier" => format!("\u{1}#{}", k["name"].as_str().unwrap_or("?")),
-            "Literal" => match &k["value"] { Value::String(s) => s.clone(), Value::Number(n) => n.to_string(), _ => "?".into() },
+            "Literal" => match &k["value"] { Value::String(s) => s.to_string(), Value::Number(n) => n.to_string(), _ => "?".into() },
             _ => "?".into(),
         };
         Some(self.name(&s))
