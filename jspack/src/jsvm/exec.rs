@@ -381,12 +381,12 @@ impl VM {
                 Op::TryPush => { sync!(); handlers.push((a, self.st.len())) }
                 Op::TryPop => { handlers.pop(); }
                 Op::Throw => { let v = pop!(); throw!(v) }
-                Op::DelProp => { let o = pop!(); match &o { V::O(m) => m.borrow_mut().props.retain(|(k, _)| *k != a), V::C(c) => self.fobj(c).borrow_mut().props.retain(|(k, _)| *k != a), V::Re(r) => { if let Some(m) = r.obj.get() { m.borrow_mut().props.retain(|(k, _)| *k != a) } } _ => {} } push!(V::B(true)) }
+                Op::DelProp => { let o = pop!(); match &o { V::O(m) => m.borrow_mut().props.remove_key(a), V::C(c) => self.fobj(c).borrow_mut().props.remove_key(a), V::Re(r) => { if let Some(m) = r.obj.get() { m.borrow_mut().props.remove_key(a) } } _ => {} } push!(V::B(true)) }
                 Op::DelElem => {
                     let k = pop!(); let o = pop!();
                     match (&o, self.elem_key(&k)) {
                         (V::A(x), Ok(i)) => { if let Some(e) = x.borrow_mut().get_mut(i) { *e = V::H; } }
-                        (V::O(m), r) => { let kid = match r { Ok(i) => self.key(i.to_string().into()), Err(k) => k }; m.borrow_mut().props.retain(|(k, _)| *k != kid); }
+                        (V::O(m), r) => { let kid = match r { Ok(i) => self.key(i.to_string().into()), Err(k) => k }; m.borrow_mut().props.remove_key(kid); }
                         _ => {}
                     }
                     push!(V::B(true))

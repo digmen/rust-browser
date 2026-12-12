@@ -167,7 +167,7 @@ impl VM {
                 let (o, k) = (a(0), a(1));
                 match (&o, self.elem_key(&k)) {
                     (V::A(x), Ok(i)) => { if let Some(e) = x.borrow_mut().get_mut(i) { *e = V::H; } }
-                    (V::O(m), r) => { let kid = match r { Ok(i) => self.ks(&i.to_string()), Err(k) => k }; m.borrow_mut().props.retain(|(k, _)| *k != kid); }
+                    (V::O(m), r) => { let kid = match r { Ok(i) => self.ks(&i.to_string()), Err(k) => k }; m.borrow_mut().props.remove_key(kid); }
                     _ => {}
                 }
                 V::B(true)

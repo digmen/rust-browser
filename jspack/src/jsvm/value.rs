@@ -21,6 +21,14 @@ impl Props {
     #[inline] pub(super) fn val_mut(&mut self, i: usize) -> &mut V { &mut self.v[i].1 }
     pub(super) fn push(&mut self, x: (u32, V)) { let n = self.v.len() as u32; let k = x.0; self.v.push(x); match &mut self.idx { Some(m) => { m.insert(k, n); } None => if self.v.len() == Self::BIG { self.reindex(); } } }
     pub(super) fn retain(&mut self, f: impl FnMut(&(u32, V)) -> bool) { self.v.retain(f); self.reindex(); }
+    // убрать ключ, порядок остальных не меняется; индекс правим на месте, без пересборки
+    pub(super) fn remove_key(&mut self, k: u32) {
+        let Some(i) = self.pos(k) else { return };
+        let last = i + 1 == self.v.len();
+        let old = self.v.remove(i);
+        if let Some(m) = &mut self.idx { m.remove(&k); if !last { for x in m.values_mut() { if *x as usize > i { *x -= 1; } } } }
+        drop(old);
+    }
 }
 pub(super) struct Obj { pub(super) props: Props, pub(super) proto: V, pub(super) kind: Kind, pub(super) hidden: Vec<u32> }
 pub(super) enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), NatD(Nat, Rc<Vec<V>>), Promise(Rc<RefCell<Prom>>), Map(MapData), Set(MapData), Iter(Vec<V>, usize), Date(f64), Err, Prim(V), Buf(Bytes), Typed(TA), DView(TA), Gen(Rc<RefCell<GenSt>>) }

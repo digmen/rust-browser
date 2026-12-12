@@ -103,7 +103,7 @@ impl VM {
                     let nv = self.json_revive(&val, ksv, reviver);
                     if self.exc.is_some() { return V::U; }
                     if let V::O(m) = &val {
-                        if matches!(nv, V::U) { m.borrow_mut().props.retain(|(x, _)| *x != k); } else { self.define_own(&val, k, nv, false); }
+                        if matches!(nv, V::U) { m.borrow_mut().props.remove_key(k); } else { self.define_own(&val, k, nv, false); }
                     }
                 }
             }
