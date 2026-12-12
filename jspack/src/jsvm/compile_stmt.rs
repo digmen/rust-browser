@@ -57,7 +57,45 @@ impl Comp {
         n["body"] = json!({"type":"BlockStatement","body":nb});
         Some(n)
     }
+    // for await (x of y) body — обычный цикл по итератору с await на каждом шаге; return() итератора при выходе
+    fn for_await(&mut self, s: &Value) -> Value {
+        let mut nm = || { let t = self.temp(); self.declare(&t); t };
+        let (tv, tm, ts, ti, tr, td) = (nm(), nm(), nm(), nm(), nm(), nm());
+        let asg = |n: &str, e: Value| json!({"type":"ExpressionStatement","expression":{"type":"AssignmentExpression","operator":"=","left":ident(n),"right":e}});
+        let mem = |o: Value, p: &str| json!({"type":"MemberExpression","object":o,"property":ident(p),"computed":false,"optional":false});
+        let sym = |p: &str| json!({"type":"MemberExpression","object":ident("Symbol"),"property":ident(p),"computed":false,"optional":false});
+        let idxm = |o: Value, k: Value| json!({"type":"MemberExpression","object":o,"property":k,"computed":true,"optional":false});
+        let call = |c: Value, a: Vec<Value>| json!({"type":"CallExpression","callee":c,"arguments":a,"optional":false});
+        let awaitx = |e: Value| json!({"type":"AwaitExpression","argument":e});
+        let lit_b = |b: bool| json!({"type":"Literal","value":b,"raw":if b { "true" } else { "false" }});
+        let val = json!({"type":"ConditionalExpression","test":ident(&ts),"consequent":awaitx(mem(ident(&tr), "value")),"alternate":mem(ident(&tr), "value")});
+        let l = &s["left"];
+        let bind = if ty(l) == "VariableDeclaration" {
+            json!({"type":"VariableDeclaration","kind":l["kind"].clone(),"declarations":[{"type":"VariableDeclarator","id":l["declarations"][0]["id"].clone(),"init":val}]})
+        } else {
+            json!({"type":"ExpressionStatement","expression":{"type":"AssignmentExpression","operator":"=","left":l.clone(),"right":val}})
+        };
+        let body = json!({"type":"BlockStatement","body":[
+            asg(&td, lit_b(true)),
+            asg(&tr, awaitx(call(mem(ident(&ti), "next"), vec![]))),
+            {"type":"IfStatement","test":mem(ident(&tr), "done"),"consequent":{"type":"BreakStatement","label":null},"alternate":null},
+            asg(&td, lit_b(false)),
+            bind,
+            s["body"].clone()]});
+        let lp = json!({"type":"ForStatement","init":null,"test":null,"update":null,"body":body});
+        let fin = json!({"type":"BlockStatement","body":[{"type":"IfStatement",
+            "test":{"type":"LogicalExpression","operator":"&&","left":{"type":"UnaryExpression","operator":"!","prefix":true,"argument":ident(&td)},"right":mem(ident(&ti), "return")},
+            "consequent":{"type":"ExpressionStatement","expression":awaitx(call(mem(ident(&ti), "return"), vec![]))},"alternate":null}]});
+        json!({"type":"BlockStatement","body":[
+            asg(&tv, s["right"].clone()),
+            asg(&tm, idxm(ident(&tv), sym("asyncIterator"))),
+            asg(&ts, json!({"type":"BinaryExpression","operator":"==","left":ident(&tm),"right":{"type":"Literal","value":null,"raw":"null"}})),
+            asg(&ti, json!({"type":"ConditionalExpression","test":ident(&ts),"consequent":call(idxm(ident(&tv), sym("iterator")), vec![]),"alternate":call(mem(ident(&tm), "call"), vec![ident(&tv)])})),
+            asg(&td, lit_b(false)),
+            {"type":"TryStatement","block":{"type":"BlockStatement","body":[lp]},"handler":null,"finalizer":fin}]})
+    }
     pub(super) fn stmt(&mut self, s: &Value) {
+        if ty(s) == "ForOfStatement" && tru(&s["await"]) { let n = self.for_await(s); return self.stmt(&n); }
         if matches!(ty(s), "ForStatement" | "ForInStatement" | "ForOfStatement") {
             let hd = head_decls(s);
             if !hd.is_empty() {
@@ -115,7 +153,6 @@ impl Comp {
                 let (lt, lx) = (self.label(), self.label());
                 let tmp = self.temp(); self.declare(&tmp);
                 self.expr(&s["right"]);
-                if ty(s) == "ForOfStatement" && tru(&s["await"]) { self.unsup("for-await"); }
                 self.e(if ty(s) == "ForInStatement" { Op::IterKeys } else { Op::IterVals }, 0); self.store(&tmp, false);
                 self.place(lt); self.load(&tmp); self.e(Op::IterNext, lx);
                 let l = &s["left"];
