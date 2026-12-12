@@ -80,6 +80,7 @@ fn main() {
     let t3 = t0.elapsed();
     let fonts = layout::layout::Fonts::load();
     let mut l = layout::layout::L::new(dom, &styles, &fonts, vw, vh);
+    l.base = page.url.clone();
     l.run();
     let t4 = t0.elapsed();
     eprintln!(

@@ -69,6 +69,8 @@ pub struct L<'a> {
     pub fonts: &'a Fonts,
     pub vw: f32,
     pub vh: f32,
+    /// Адрес страницы: от него считаются относительные адреса картинок.
+    pub base: String,
     pub rects: Vec<Option<Rect>>,
     pub texts: Vec<TextFrag>,
     placed: Vec<usize>,
@@ -119,6 +121,7 @@ impl<'a> L<'a> {
             fonts,
             vw,
             vh,
+            base: String::new(),
             rects: vec![None; dom.len()],
             texts: vec![],
             placed: vec![],

@@ -8,6 +8,6 @@ mod raster;
 mod scene;
 mod text;
 
-pub use image::{load_img, Images, Img};
+pub use image::{load_img, natural_size, resolve, Images, Img};
 pub use raster::{Canvas, Glyphs};
 pub use scene::{build, inter, rgb, Item, Scene, Txt};

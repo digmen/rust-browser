@@ -118,12 +118,23 @@ impl<'a> L<'a> {
                     (w, h, _) => (w.unwrap_or(300.0), h.unwrap_or(150.0)),
                 }
             }
-            "img" => match (num("width"), num("height")) {
-                (Some(w), Some(h)) => (w, h),
-                (Some(w), None) => (w, 0.0),
-                (None, Some(h)) => (0.0, h),
-                _ => (0.0, 0.0),
-            },
+            "img" => {
+                // собственный размер картинки известен для data: и локальных файлов; размеры из атрибутов главнее
+                let nat = nd
+                    .attr("src")
+                    .and_then(|u| crate::paint::resolve(&self.base, u))
+                    .and_then(|u| crate::paint::natural_size(&u))
+                    .map(|(w, h)| (w as f32, h as f32));
+                match (num("width"), num("height"), nat) {
+                    (Some(w), Some(h), _) => (w, h),
+                    (Some(w), None, Some((a, b))) => (w, w * b / a),
+                    (None, Some(h), Some((a, b))) => (h * a / b, h),
+                    (Some(w), None, None) => (w, 0.0),
+                    (None, Some(h), None) => (0.0, h),
+                    (None, None, Some(n)) => n,
+                    _ => (0.0, 0.0),
+                }
+            }
             "video" | "iframe" | "canvas" | "embed" | "object" => {
                 (num("width").unwrap_or(300.0), num("height").unwrap_or(150.0))
             }

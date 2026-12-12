@@ -76,6 +76,7 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
     let dom: &[crate::html::Node] = &dom_full;
     let st: Vec<Style> = style::compute_all(dom, &sheet, &env);
     let mut l = L::new(dom, &st, fonts, vw, vh);
+    l.base = p.url.clone();
     l.run();
     let n = dom.len();
     let big = Rect { x: -1e6, y: -1e6, w: 2e6, h: 2e6 };
@@ -134,13 +135,7 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
             continue;
         }
         let src = if dom[i].tag == "img" && ph {
-            dom[i].attr("src").filter(|u| u.starts_with("http") || u.starts_with("//")).map(|u| {
-                if u.starts_with("//") {
-                    format!("https:{u}")
-                } else {
-                    u.to_string()
-                }
-            })
+            dom[i].attr("src").and_then(|u| super::resolve(&p.url, u))
         } else {
             None
         };

@@ -41,6 +41,7 @@ pub fn render(page: &Page, vw: f32, vh: f32) -> Rendered {
     let dom = style::with_pseudo(&page.dom, &sheet);
     let st = style::compute_all(&dom, &sheet, &env);
     let mut l = L::new(&dom, &st, &fonts, vw, vh);
+    l.base = page.url.clone();
     l.run();
     let (rects, texts) = (l.rects.clone(), std::mem::take(&mut l.texts));
     drop(l);
