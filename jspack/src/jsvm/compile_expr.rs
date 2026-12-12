@@ -171,7 +171,9 @@ impl Comp {
             },
             "CallExpression" | "NewExpression" => {
                 let args = e["arguments"].as_array().unwrap();
-                let c = &e["callee"];
+                let mut c = &e["callee"];
+                // (o.m)() вызывает метод с this = o
+                while ty(c) == "ParenthesizedExpression" && matches!(ty(&c["expression"]), "MemberExpression" | "ParenthesizedExpression") { c = &c["expression"]; }
                 if ty(c) == "Super" {
                     let Some((Some(sn), init, _)) = self.cls.last().cloned() else { for a in args { self.expr(a) } self.unsup("super-call"); return; };
                     self.e(Op::This, 0); self.load(&sn);

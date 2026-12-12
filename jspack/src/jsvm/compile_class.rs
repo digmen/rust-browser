@@ -5,7 +5,7 @@ impl Comp {
     // класс переводится в обычные функции: конструктор, методы на prototype, поля через скрытую функцию " iN"
     pub(super) fn class(&mut self, c: &Value) {
         let pend = self.fn_name.take();
-        self.ncls += 1; let n = self.ncls;
+        self.ncls += 1; let n = self.ncls; self.in_class += 1;
         let (cn, sn, inm) = (format!(" c{n}"), format!(" s{n}"), format!(" i{n}"));
         let derived = !c["superClass"].is_null();
         self.declare(&cn);
@@ -62,7 +62,7 @@ impl Comp {
                 "property":{"type":"Identifier","name":"call"},"computed":false},"arguments":[{"type":"Identifier","name":cn}]});
             self.expr_drop(&call);
         }
-        self.cls.pop();
+        self.cls.pop(); self.in_class -= 1;
         self.load(&cn);
     }
     // ключ метода/поля: имя (Some) или вычисляемое значение на стеке (None)

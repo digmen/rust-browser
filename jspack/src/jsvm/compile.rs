@@ -12,6 +12,7 @@ pub(super) struct LazyInfo {
     pub(super) gen_: bool,
     pub(super) arrow: bool,
     pub(super) scope: Rc<Scope>,
+    pub(super) strict: bool,
 }
 pub(super) struct FnC { pub(super) sc: Rc<Scope>, pub(super) nslots: u32, pub(super) nparams: u32, pub(super) code: Vec<Ins>, pub(super) labels: Vec<Option<u32>>,
     pub(super) loops: Vec<(Option<String>, u32, u32)>, pub(super) tries: Vec<(bool, Value, usize)>, pub(super) pending: Vec<String>, pub(super) args_slot: u32, pub(super) strict: bool, pub(super) arrow: bool, pub(super) rest: bool, pub(super) kind: u8 }
@@ -62,7 +63,7 @@ pub(super) struct Comp { pub(super) strs: Vec<String>, pub(super) str_id: FxHash
     pub(super) fns: Vec<FnOut>, pub(super) fs: Vec<FnC>, pub(super) lazies: Vec<(u32, LazyInfo)>, pub(super) cur_src: Option<Rc<str>>, pub(super) cur_shift: i64, pub(super) bad: FxHashMap<String, usize>, pub(super) bad_nodes: usize, pub(super) last_top: Vec<(u32, u32)>,
     pub(super) unsup: FxHashMap<String, usize>, pub(super) unsup_nodes: usize, pub(super) chain: Vec<u32>, pub(super) tmp: u32, pub(super) regexes: Vec<String>,
     pub(super) cls: Vec<(Option<String>, Option<String>, bool)>, pub(super) ncls: u32, pub(super) fn_name: Option<String>,
-    pub(super) decls: Vec<Decls>, pub(super) active: Vec<(usize, u32)>, pub(super) tdz: FxHashSet<(usize, u32)>, pub(super) tdz_hits: Vec<(usize, u32)>, pub(super) nochk: u32, pub(super) ovl: u32, pub(super) declaring: bool }
+    pub(super) decls: Vec<Decls>, pub(super) active: Vec<(usize, u32)>, pub(super) tdz: FxHashSet<(usize, u32)>, pub(super) tdz_hits: Vec<(usize, u32)>, pub(super) nochk: u32, pub(super) ovl: u32, pub(super) declaring: bool, pub(super) in_class: u32 }
 impl Comp {
     pub(super) fn name(&mut self, s: &str) -> u32 {
         if let Some(&i) = self.str_id.get(s) { return i; }
@@ -201,7 +202,7 @@ impl Comp {
         let fname = node["id"]["name"].as_str().map(String::from).or_else(|| self.fn_name.take()); self.fn_name = None;
         let fname = match fname { Some(n) => self.name(&n), None => u32::MAX };
         let arrow = ty(node) == "ArrowFunctionExpression";
-        let strict = self.fs.last().map_or(false, |f| f.strict) || has_use_strict(&node["body"]);
+        let strict = self.in_class > 0 || self.fs.last().map_or(false, |f| f.strict) || has_use_strict(&node["body"]);
         let ps = node["params"].as_array().unwrap();
         let mut seen: FxHashSet<&str> = FxHashSet::default(); let mut np = 0u32;
         for p in ps { if ty(p) == "Identifier" { if seen.insert(p["name"].as_str().unwrap()) { np += 1 } } else { np += 1 } }
@@ -212,7 +213,7 @@ impl Comp {
         self.fns.push(FnOut { nslots: 0, nparams: if rest { np - 1 } else { np }, code: vec![Ins { op: Op::RetU, a: 0, b: 0 }], labels: Vec::new(), args_slot: u32::MAX, sloppy: !strict && !arrow, rest, name: fname, kind: (gen_ as u8) | ((async_ as u8) << 1) });
         let fid = (self.fns.len() - 1) as u32;
         let scope = if self.ovl > 0 { self.snap_scope() } else { self.fs.last().unwrap().sc.clone() };
-        self.lazies.push((fid, LazyInfo { src, start: st, end: en, async_, gen_, arrow, scope }));
+        self.lazies.push((fid, LazyInfo { src, start: st, end: en, async_, gen_, arrow, scope, strict }));
         fid
     }
     pub(super) fn func(&mut self, node: &Value, program: bool) -> u32 {
@@ -221,7 +222,7 @@ impl Comp {
         let fname = match fname { Some(n) => self.name(&n), None => u32::MAX };
         let body = if program { node } else { &node["body"] };
         let arrow = ty(node) == "ArrowFunctionExpression";
-        let strict = self.fs.last().map_or(false, |f| f.strict) || (!tru(&node["expression"]) && has_use_strict(body));
+        let strict = self.in_class > 0 || self.fs.last().map_or(false, |f| f.strict) || (!tru(&node["expression"]) && has_use_strict(body));
         self.fs.push(FnC { sc: Rc::new(Scope { names: RefCell::new(FxHashMap::default()), consts: RefCell::new(FxHashSet::default()), strict, arrow, parent: self.fs.last().map(|f| f.sc.clone()) }), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false, kind: if program { 0 } else { (tru(&node["generator"]) as u8) | ((tru(&node["async"]) as u8) << 1) } });
         let exprbody = tru(&node["expression"]);
         let empty: Vec<Value> = Vec::new();
