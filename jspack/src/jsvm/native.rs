@@ -299,10 +299,11 @@ impl VM {
             SymFor => { let d = self.to_str(&a(0)); V::Sym(self.ks(&format!("\u{1}for:{}", d))) }
             SymToString => match this { V::Sym(k) => V::S(format!("Symbol({})", self.sym_desc(k)).into()), _ => V::U },
             SymDesc => match this { V::Sym(k) => V::S(self.sym_desc(k).into()), _ => V::U },
-            MapCtor(set) => {
+            MapCtor(set) | WMapCtor(set) => {
+                let weak = matches!(n, WMapCtor(_));
                 if !nt { return self.throw_err(1, "Constructor Map requires 'new'"); }
                 let o = if let V::O(_) = this { this } else { new_o(&self.pr.map, Kind::Plain) };
-                if let V::O(m) = &o { m.borrow_mut().kind = if set { Kind::Set(MapData::default()) } else { Kind::Map(MapData::default()) }; }
+                if let V::O(m) = &o { m.borrow_mut().kind = { let d = if weak { MapData::new_weak() } else { MapData::default() }; if set { Kind::Set(d) } else { Kind::Map(d) } }; }
                 if !matches!(a(0), V::U | V::N) {
                     let Some(items) = self.iterate(&a(0)) else { return V::U };
                     let V::O(m) = &o else { unreachable!() };
@@ -322,8 +323,8 @@ impl VM {
                     MSet | SAdd => { if set { d.set(a(0), V::U) } else { d.set(a(0), a(1)) } drop(mb); this }
                     MHas => V::B(d.get(&a(0)).is_some()),
                     MDelete => V::B(d.del(&a(0))),
-                    MClear => { *d = MapData::default(); V::U }
-                    MSize => V::F(d.live as f64),
+                    MClear => { *d = if d.weak.is_some() { MapData::new_weak() } else { MapData::default() }; V::U }
+                    MSize => V::F(d.live() as f64),
                     MKeys | MValues | MEntries => {
                         let items = d.items(); drop(mb);
                         let xs = items.into_iter().map(|(k, v)| match (n, set) { (MKeys, _) | (MValues, true) => k, (MValues, false) => v, (_, true) => arr(vec![k.clone(), k]), _ => arr(vec![k, v]) }).collect();

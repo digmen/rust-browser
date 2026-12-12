@@ -80,8 +80,8 @@ impl VM {
             let k = self.ks(&format!("\u{1}Symbol.{}", s)); val(self, &symbol, s, V::Sym(k));
         }
         let map = ctor(self, MapCtor(false), &pr.map); let set = ctor(self, MapCtor(true), &pr.set);
-        let wmap = { let p = new_o(&pr.map, Kind::Plain); ctor(self, MapCtor(false), &p) };
-        let wset = { let p = new_o(&pr.set, Kind::Plain); ctor(self, MapCtor(true), &p) };
+        let wmap = { let p = new_o(&pr.map, Kind::Plain); ctor(self, WMapCtor(false), &p) };
+        let wset = { let p = new_o(&pr.set, Kind::Plain); ctor(self, WMapCtor(true), &p) };
         let date = ctor(self, DateCtor, &pr.date); meths(self, &date, &[("now", DateNow), ("UTC", DateM(30)), ("parse", DateM(31))]);
         let math = new_o(&pr.object, Kind::Plain);
         let m1 = ["floor", "ceil", "round", "trunc", "sqrt", "abs", "sin", "cos", "tan", "atan", "exp", "log", "sign", "log2", "log10", "cbrt", "asin", "acos", "fround", "clz32", "sinh", "cosh", "tanh", "log1p", "expm1"];

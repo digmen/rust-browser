@@ -13,7 +13,7 @@ pub(super) enum Nat {
     HasOwn, OToString, ValueOf, IsProtoOf, PropIsEnum,
     FCall, FApply, FBind, FToString, RetGlobal, Noop,
     NToString, ToFixed, NIsFinite, NIsNaN, NIsInt, ParseInt, ParseFloat, GIsNaN, GIsFinite, BoolToString,
-    ObjectCtor, ArrayCtor, StringCtor, NumberCtor, BooleanCtor, FunctionCtor, RegExpCtor, ErrCtor(u8), SymbolCtor, MapCtor(bool), DateCtor,
+    ObjectCtor, ArrayCtor, StringCtor, NumberCtor, BooleanCtor, FunctionCtor, RegExpCtor, ErrCtor(u8), SymbolCtor, MapCtor(bool), WMapCtor(bool), DateCtor,
     SymFor, SymToString, SymDesc, ErrToString,
     MGet, MSet, MHas, MDelete, MClear, MForEach, MKeys, MValues, MEntries, MSize, SAdd,
     ItNext, RetThis, JParse, JStringify, DateNow, DGetTime, DToISO, DateM(u8), EncURI(bool), DecURI, LogErr, Escape, Unescape,
