@@ -1,63 +1,96 @@
-language/expressions/assignment/dstr   333 / 368     90.5%
-ИТОГО 333 / 368  90.5%
+language/statements/class/elements  1392 / 1585    87.8%
+ИТОГО 1392 / 1585  87.8%
 
 По подкаталогам (больше всего падающих):
-  language/expressions/assignment/dstr/array-elem-iter-nrml-close-null.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-iter-rtrn-close-err.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-iter-rtrn-close-null.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-iter-rtrn-close.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-iter-thrw-close-err.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-iter-thrw-close.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-put-let.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-put-unresolvable-strict.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-trlg-iter-elision-iter-nrml-close-null.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-trlg-iter-list-nrml-close-null.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-trlg-iter-list-rtrn-close-err.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-trlg-iter-list-rtrn-close-null.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-trlg-iter-list-rtrn-close.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-trlg-iter-list-thrw-close-err.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-trlg-iter-list-thrw-close.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-trlg-iter-rest-rtrn-close-err.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-trlg-iter-rest-rtrn-close-null.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-trlg-iter-rest-rtrn-close.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-trlg-iter-rest-thrw-close-err.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-trlg-iter-rest-thrw-close.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elision-iter-nrml-close-null.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-empty-iter-close-null.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-rest-iter-rtrn-close-err.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-rest-iter-rtrn-close-null.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-rest-iter-rtrn-close.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-rest-iter-thrw-close-err.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-rest-iter-thrw-close.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-rest-lref-err.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-rest-put-let.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-rest-put-unresolvable-strict.js упало    1 из 1   
-  language/expressions/assignment/dstr/obj-id-put-let.js упало    1 из 1   
-  language/expressions/assignment/dstr/obj-id-put-unresolvable-strict.js упало    1 из 1   
-  language/expressions/assignment/dstr/obj-prop-put-let.js упало    1 из 1   
-  language/expressions/assignment/dstr/obj-prop-put-unresolvable-strict.js упало    1 из 1   
-  language/expressions/assignment/dstr/obj-rest-order.js упало    1 из 1   
-  language/expressions/assignment/dstr/array-elem-init-assignment.js упало    0 из 1   
-  language/expressions/assignment/dstr/array-elem-init-evaluation.js упало    0 из 1   
-  language/expressions/assignment/dstr/array-elem-init-fn-name-arrow.js упало    0 из 1   
-  language/expressions/assignment/dstr/array-elem-init-fn-name-class.js упало    0 из 1   
-  language/expressions/assignment/dstr/array-elem-init-fn-name-cover.js упало    0 из 1   
-  language/expressions/assignment/dstr/array-elem-init-fn-name-fn.js упало    0 из 1   
-  language/expressions/assignment/dstr/array-elem-init-fn-name-gen.js упало    0 из 1   
-  language/expressions/assignment/dstr/array-elem-init-in.js упало    0 из 1   
-  language/expressions/assignment/dstr/array-elem-init-let.js упало    0 из 1   
-  language/expressions/assignment/dstr/array-elem-init-order.js упало    0 из 1   
-  language/expressions/assignment/dstr/array-elem-init-simple-no-strict.js упало    0 из 1   
-  language/expressions/assignment/dstr/array-elem-init-yield-expr.js упало    0 из 1   
-  language/expressions/assignment/dstr/array-elem-init-yield-ident-invalid.js упало    0 из 1   
-  language/expressions/assignment/dstr/array-elem-init-yield-ident-valid.js упало    0 из 1   
-  language/expressions/assignment/dstr/array-elem-iter-get-err.js упало    0 из 1   
+  language/statements/class/elements/async-gen-private-method упало    6 из 79  
+  language/statements/class/elements/async-gen-private-method-static упало    6 из 79  
+  language/statements/class/elements/evaluation-error упало    6 из 6   
+  language/statements/class/elements/arrow-body-derived-cls-direct-eval-contains-superproperty-1.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-derived-cls-direct-eval-contains-superproperty-2.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-derived-cls-direct-eval-err-contains-supercall-1.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-derived-cls-direct-eval-err-contains-supercall-2.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-derived-cls-direct-eval-err-contains-supercall.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-direct-eval-err-contains-arguments.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-direct-eval-err-contains-newtarget.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-contains-superproperty-1.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-contains-superproperty-2.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-err-contains-supercall-1.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-err-contains-supercall-2.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-err-contains-supercall.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-private-derived-cls-indirect-eval-contains-superproperty-1.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-private-derived-cls-indirect-eval-contains-superproperty-2.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-private-derived-cls-indirect-eval-err-contains-supercall-1.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-private-derived-cls-indirect-eval-err-contains-supercall-2.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-private-derived-cls-indirect-eval-err-contains-supercall.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-private-direct-eval-err-contains-arguments.js упало    1 из 1   
+  language/statements/class/elements/arrow-body-private-direct-eval-err-contains-newtarget.js упало    1 из 1   
+  language/statements/class/elements/class-field-is-observable-by-proxy.js упало    1 из 1   
+  language/statements/class/elements/class-field-on-frozen-objects.js упало    1 из 1   
+  language/statements/class/elements/computed-name-toprimitive-symbol.js упало    1 из 1   
+  language/statements/class/elements/computed-property-abrupt-completition.js упало    1 из 1   
+  language/statements/class/elements/derived-cls-direct-eval-contains-superproperty-1.js упало    1 из 1   
+  language/statements/class/elements/derived-cls-direct-eval-contains-superproperty-2.js упало    1 из 1   
+  language/statements/class/elements/derived-cls-direct-eval-err-contains-supercall-1.js упало    1 из 1   
+  language/statements/class/elements/derived-cls-direct-eval-err-contains-supercall-2.js упало    1 из 1   
+  language/statements/class/elements/derived-cls-direct-eval-err-contains-supercall.js упало    1 из 1   
+  language/statements/class/elements/derived-cls-indirect-eval-contains-superproperty-1.js упало    1 из 1   
+  language/statements/class/elements/derived-cls-indirect-eval-contains-superproperty-2.js упало    1 из 1   
+  language/statements/class/elements/derived-cls-indirect-eval-err-contains-supercall-1.js упало    1 из 1   
+  language/statements/class/elements/derived-cls-indirect-eval-err-contains-supercall-2.js упало    1 из 1   
+  language/statements/class/elements/derived-cls-indirect-eval-err-contains-supercall.js упало    1 из 1   
+  language/statements/class/elements/direct-eval-err-contains-arguments.js упало    1 из 1   
+  language/statements/class/elements/direct-eval-err-contains-newtarget.js упало    1 из 1   
+  language/statements/class/elements/fields-computed-name-static-computed-var-propname-prototype.js упало    1 из 1   
+  language/statements/class/elements/fields-computed-name-static-propname-prototype.js упало    1 из 1   
+  language/statements/class/elements/get-access-of-missing-private-getter.js упало    1 из 1   
+  language/statements/class/elements/get-access-of-missing-private-static-getter.js упало    1 из 1   
+  language/statements/class/elements/get-access-of-missing-shadowed-private-getter.js упало    1 из 1   
+  language/statements/class/elements/init-value-defined-after-class.js упало    1 из 1   
+  language/statements/class/elements/init-value-incremental.js упало    1 из 1   
+  language/statements/class/elements/intercalated-static-non-static-computed-fields.js упало    1 из 1   
+  language/statements/class/elements/nested-derived-cls-direct-eval-contains-superproperty-1.js упало    1 из 1   
+  language/statements/class/elements/nested-derived-cls-direct-eval-contains-superproperty-2.js упало    1 из 1   
+  language/statements/class/elements/nested-derived-cls-direct-eval-err-contains-supercall-1.js упало    1 из 1   
+  language/statements/class/elements/nested-derived-cls-direct-eval-err-contains-supercall-2.js упало    1 из 1   
 
 Самые массовые причины падения:
-     14  необработанное исключение: Test#Error: Expected SameValue(«#», «#») to be true
-      8  необработанное исключение: Test#Error: Expected a ReferenceError to be thrown but no exception was thrown at all
-      6  необработанное исключение: Test#Error: Expected a TypeError to be thrown but no exception was thrown at all
-      3  необработанное исключение: TypeError: undefined is not a function
-      2  необработанное исключение: Test#Error: 
-      1  необработанное исключение: Test#Error: Expected a Test#Error to be thrown but no exception was thrown at all
-      1  необработанное исключение: Test#Error: Actual [#, z, a] and expected [#, z, a, Symbol(foo)] should have the same contents. 
+     35  необработанное исключение: Test#Error: Expected SameValue(«true», «false») to be true
+     25  необработанное исключение: Test#Error: Expected a TypeError to be thrown but no exception was thrown at all
+     15  необработанное исключение: Test#Error: Expected a SyntaxError but got a TypeError
+     13  необработанное исключение: SyntaxError: не поддержано: super
+      9  необработанное исключение: TypeError: Cannot read private member #m from an object whose class did not declare it
+      6  необработанное исключение: Test#Error: Expected a SyntaxError but got a ReferenceError
+      6  необработанное исключение: SyntaxError: Invalid or unexpected token
+      6  ошибка необработанный отказ обещания: TypeError: [object Object] is not iterable
+      5  необработанное исключение: Test#Error: Expected a Test#Error to be thrown but no exception was thrown at all
+      4  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Expected SameValue(«"get next"», «"call next"») to be true
+      3  необработанное исключение: Test#Error: invalid access of c# private method Expected a TypeError to be thrown but no exception was thrown at all
+      3  необработанное исключение: Test#Error: accessed inner class field from an object of outer class Expected a TypeError to be thrown but no exception was thrown at all
+      2  необработанное исключение: Test#Error: get operation on private accessor without getter should throw TypeError Expected a TypeError to be thrown but no exception was thrown at all
+      2  необработанное исключение: Test#Error: access to a not defined private field in object should throw a TypeError Expected a TypeError to be thrown but no exception was thrown at all
+      2  необработанное исключение: Test#Error: Expected SameValue(«"test#"», «"super class"») to be true
+      2  необработанное исключение: TypeError: undefined is not a function
+      2  необработанное исключение: Test#Error: accessed inner class getter from an object of outer class Expected a TypeError to be thrown but no exception was thrown at all
+      2  необработанное исключение: Test#Error: [[Get]] operation of an accessor without getter Expected a TypeError to be thrown but no exception was thrown at all
+      2  необработанное исключение: Test#Error: accessed private setter from an ordinary object Expected a TypeError to be thrown but no exception was thrown at all
+      2  необработанное исключение: Test#Error: accessed private field from an arbritary object Expected a TypeError to be thrown but no exception was thrown at all
+      2  необработанное исключение: Test#Error: accessed private getter from an arbritary object Expected a TypeError to be thrown but no exception was thrown at all
+      2  необработанное исключение: Test#Error: accessed private method from an arbritary object Expected a TypeError to be thrown but no exception was thrown at all
+      2  необработанное исключение: Test#Error: accessed private setter from an arbritary object Expected a TypeError to be thrown but no exception was thrown at all
+      2  необработанное исключение: Test#Error: Expected a ReferenceError to be thrown but no exception was thrown at all
+      2  необработанное исключение: Test#Error: Actual [method, Symbol(#f)] and expected [method] should have the same contents. 
+      2  необработанное исключение: Test#Error: private getters are not installed before super returns Expected a TypeError to be thrown but no exception was thrown at all
+      2  необработанное исключение: Test#Error: private methods are not installed before super returns Expected a TypeError to be thrown but no exception was thrown at all
+      2  необработанное исключение: Test#Error: private setters are not installed before super returns Expected a TypeError to be thrown but no exception was thrown at all
+      2  необработанное исключение: Test#Error: Accessed static private setter from an object which did not contain it Expected a TypeError to be thrown but no exception was thrown at all
+      2  необработанное исключение: Test#Error: Accessed static private setter from an arbitrary object Expected a TypeError to be thrown but no exception was thrown at all
+      2  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Promise incorrectly fulfilled.
+      1  необработанное исключение: Test#Error: Actual [] and expected [f, #, [object Object], g, Test#, [object Object]] should have the same contents. 
+      1  необработанное исключение: Test#Error: Frozen objects can't be changed Expected a TypeError to be thrown but no exception was thrown at all
+      1  необработанное исключение: Test#Error: Symbol() should be an own property
+      1  необработанное исключение: Test#Error: computed property should have abrupt completion Expected a Test#Error to be thrown but no exception was thrown at all
+      1  необработанное исключение: Test#Error: subclass private accessor should shadow super class private accessor Expected a TypeError to be thrown but no exception was thrown at all
+      1  необработанное исключение: Test#Error: false should be an own property
+      1  необработанное исключение: Test#Error: # descriptor value should be #; # value should be #
+      1  необработанное исключение: Test#Error: # should be an own property
+      1  необработанное исключение: Test#Error: access to a private acessor from ordinary object Expected a TypeError to be thrown but no exception was thrown at all

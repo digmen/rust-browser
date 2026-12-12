@@ -67,7 +67,7 @@ impl VM {
                 let l = idx(self, &a(0)); if l < 0.0 || l > 2.0e9 { return self.throw_err(2, "Invalid array buffer length"); }
                 self.new_buf(vec![0u8; l as usize])
             }
-            ABufLen => match buf_of(&this) { Some(b) => V::F(b.borrow().len() as f64), None => V::U },
+            ABufLen => match buf_of(&this) { Some(b) => V::F(b.borrow().len() as f64), None => self.throw_err(1, "ArrayBuffer.prototype.byteLength called on incompatible receiver") },
             ABufSlice => {
                 let Some(b) = buf_of(&this) else { return self.throw_err(1, "ArrayBuffer.prototype.slice called on incompatible receiver") };
                 let len = b.borrow().len(); let (s, e) = (rel(args.first(), len, 0), rel(args.get(1), len, len));
@@ -112,7 +112,7 @@ impl VM {
                 self.ta_from_vals(t, &fs)
             }
             TALen | TAByteLen | TAByteOff | TABuf => {
-                let (ta, dv) = match (ta_of(&this), dv_of(&this)) { (Some(t), _) => (t, false), (None, Some(d)) => (d, true), _ => return V::U };
+                let (ta, dv) = match (ta_of(&this), dv_of(&this)) { (Some(t), _) => (t, false), (None, Some(d)) => (d, true), _ => return self.throw_err(1, "Receiver is not a typed array or DataView") };
                 let sz = if dv { 1 } else { TA_SIZE[ta.t as usize] };
                 match n { TALen => V::F(ta.len as f64), TAByteLen => V::F((ta.len * sz) as f64), TAByteOff => V::F(ta.off as f64), _ => new_o(&self.pr.typed[P_ABUF], Kind::Buf(ta.buf.clone())) }
             }

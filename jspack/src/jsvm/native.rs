@@ -256,7 +256,7 @@ impl VM {
             }
             BigAsN(signed) => { let bits = to_n(&a(0)); match big_of(&a(1)) { Some(x) if matches!(a(1), V::Big(_)) => V::Big(Rc::new(big_as_n(bits, &x, signed))), _ => self.throw_err(1, "Cannot convert to a BigInt") } }
             IsProtoOf => { let v = a(0); let mut q = self.proto_of(&v); for _ in 0..10000 { if matches!(q, V::N | V::U) { break; } if seq_eq(&q, &this) { return V::B(true); } q = self.proto_of(&q); } V::B(false) }
-            PropIsEnum => { let k = self.prop_key(&a(0)); let ks = self.own_keys(&this, true); V::B(ks.contains(&k)) }
+            PropIsEnum => { let k = self.prop_key(&a(0)); if self.exc.is_some() { return V::U; } if matches!(this, V::O(_) | V::A(_) | V::C(_)) { let d = self.descriptor(&this, k); if matches!(d, V::U) { return V::B(false); } let e = self.kk.enumerable; return V::B(truthy(&self.get_prop(&d, e))); } let ks = self.own_keys(&this, true); V::B(ks.contains(&k)) }
             FCall => { let th = a(0); self.new_target = false; self.call_fn(&this, th, args.iter().skip(1).cloned().collect()).unwrap_or(V::U) }
             FApply => {
                 let th = a(0); let xs = match a(1) { V::U | V::N => vec![], v => match self.arr_like(&v) { Some(x) => x, None => return V::U } };
