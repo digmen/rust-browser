@@ -101,7 +101,18 @@ def collect(rel):
             if f.endswith('.js'): res.append(os.path.join(root, f))
     return res
 
+def main_list(lst):
+    # перепрогон списка тестов (имена относительно test262/test, по одному на строку); печатает только итог и первые причины
+    names = [l.split('\t')[0].strip() for l in open(lst) if l.strip()]
+    files = [os.path.join(T262, 'test', n) for n in names]
+    with ThreadPoolExecutor(JOBS) as ex: results = list(ex.map(run_one, files))
+    ok = [n for n, (st, w) in zip(names, results) if st == 'pass']
+    print('прошло %d из %d' % (len(ok), len([1 for r in results if r[0] != 'skip'])))
+    c = collections.Counter(re.sub(r"'[^']*'|\d+", '#', w) for st, w in results if st == 'fail')
+    for w, n in c.most_common(15): print('  %5d  %s' % (n, w))
+
 def main():
+    if len(sys.argv) > 2 and sys.argv[1] == '--list': return main_list(sys.argv[2])
     if not os.path.isdir(T262): sys.exit('нет каталога test262: ' + T262 + ' (git clone --depth 1 https://github.com/tc39/test262 ...)')
     dirs = [a for a in sys.argv[1:]] or DIRS
     stats = collections.OrderedDict(); sub = collections.defaultdict(lambda: [0, 0]); causes = collections.Counter(); fails = []

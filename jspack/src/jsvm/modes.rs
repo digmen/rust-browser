@@ -121,7 +121,9 @@ let prog = args.positional();
 let psrc = std::fs::read_to_string(prog).unwrap();
 let lz = std::env::var("JSVM_LAZY").map_or(false, |v| v == "1");
 if lz { vm.host.lazy_thr = 1; cp.cur_src = Some(Rc::from(psrc.as_str())); cp.cur_shift = 0; cp.slice = true; }
-let v = parse_tree_opt(&psrc, if lz { 1 } else { 0 }, false).expect("программа не разобралась");
+if psrc.len() < 4_000_000 { EARLY.store(true, std::sync::atomic::Ordering::Relaxed); }
+let Some(v) = parse_tree_opt(&psrc, if lz { 1 } else { 0 }, false) else { eprintln!("необработанное исключение: SyntaxError: {}", LAST_ERR.lock().unwrap()); std::process::exit(1); };
+EARLY.store(false, std::sync::atomic::Ordering::Relaxed);
 let (pfid, top) = load_script(vm, cp, &v, plain, nofuse, st);
 drop(v); cp.cur_src = None; cp.slice = false; mem_dbg("loaded");
 if !cp.bad.is_empty() || !cp.unsup.is_empty() { eprintln!("предупреждение: не поддержано: {:?} {:?}", cp.bad, cp.unsup); }

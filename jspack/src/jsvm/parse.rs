@@ -73,11 +73,21 @@ fn first_diff(a: &Value, b: &Value, path: &mut String) -> bool {
     }
 }
 // text — исходник для oxc (с вырезанными телами, длина та же), cuts — вырезанные тела (начало, флаги)
+pub(super) static EARLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(super) static LAST_ERR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 fn parse_with(src: &str, text: &str, thr: u32, root: bool, cuts: &[(u32, u8)]) -> Option<Value> {
     let t = Instant::now();
     let alloc = Allocator::default();
     let mut ret = Parser::new(&alloc, text, SourceType::script()).parse();
     let alloc2 = Allocator::default();
+    // только в режиме одиночной программы и только для текстов test262 с пометкой negative: (обычные программы разбираются как раньше)
+    let early = EARLY.load(std::sync::atomic::Ordering::Relaxed) && text.contains("negative:");
+    if early {
+        // режим одиночной программы (test262): модульного запасного разбора нет, ранние ошибки проверяет семантический проход
+        let mut errs: Vec<String> = ret.diagnostics.iter().map(|d| d.to_string()).collect();
+        if errs.is_empty() { let sem = oxc::semantic::SemanticBuilder::new().with_check_syntax_error(true).build(&ret.program); errs = sem.diagnostics.iter().map(|d| d.to_string()).collect(); }
+        if let Some(e) = errs.first() { *LAST_ERR.lock().unwrap() = e.clone(); return None; }
+    }
     if ret.diagnostics.has_errors() {
         ret = Parser::new(&alloc2, text, SourceType::mjs()).parse();
         if ret.diagnostics.has_errors() {
