@@ -203,8 +203,8 @@ impl VM {
                 let xs = match a(1) { V::U | V::N => vec![], v => match self.arr_like(&v) { Some(x) => x, None => return V::U } };
                 let p = self.get_prop(&nt, self.kk.prototype); let p = if matches!(p, V::O(_) | V::C(_) | V::N) { p } else { self.pr.object.clone() };
                 let th = new_o(&p, Kind::Plain);
-                self.new_target = true; let k = xs.len(); self.st.extend(xs);
-                let r = self.invoke(f, th.clone(), k); if self.exc.is_some() { return V::U; }
+                self.new_target = true; self.nt_next = nt.clone(); let k = xs.len(); self.st.extend(xs);
+                let r = self.invoke(f, th.clone(), k); self.nt_next = V::U; if self.exc.is_some() { return V::U; }
                 if matches!(r, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) { r } else { th }
             }
             RGet => { let (o, k) = (a(0), a(1)); self.get_elem(&o, &k) }
@@ -289,6 +289,22 @@ impl VM {
             NIsFinite => V::B(matches!(a(0), V::F(f) if f.is_finite())), NIsNaN => V::B(matches!(a(0), V::F(f) if f.is_nan())),
             NIsSafe => V::B(matches!(a(0), V::F(f) if f.is_finite() && f == f.trunc() && f.abs() <= 9007199254740991.0)),
             NIsInt => V::B(matches!(a(0), V::F(f) if f.is_finite() && f == f.trunc())),
+            // import.meta: один объект на всё выполнение, адрес берётся из location
+            ImportMeta => {
+                let g = self.global.clone(); let k = self.ks(" importmeta"); let m = self.get_prop(&g, k);
+                if !matches!(m, V::U) { return m; }
+                let m = new_o(&V::N, Kind::Plain);
+                let kl = self.ks("location"); let loc = self.get_prop(&g, kl); let kh = self.ks("href");
+                let url = if matches!(loc, V::O(_)) { self.get_prop(&loc, kh) } else { V::S("".into()) };
+                let ku = self.ks("url"); self.set_prop(&m, ku, url);
+                self.define_own(&g, k, m.clone(), true); m
+            }
+            // import(...): модули ещё не поддержаны, обещание отклоняется (страница обычно ловит это и берёт запасной путь)
+            ImportDyn => {
+                let s = self.to_str(&a(0)).to_string();
+                let e = self.make_err(1, &format!("Failed to fetch dynamically imported module: {}", s));
+                let p = self.new_promise(); self.settle(&p, false, e); p
+            }
             GIsNaN => V::B(self.num(&a(0)).is_nan()), GIsFinite => V::B(self.num(&a(0)).is_finite()),
             ParseInt => {
                 let s = self.to_str(&a(0)); let t = s.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');

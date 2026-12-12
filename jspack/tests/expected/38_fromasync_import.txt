@@ -1,0 +1,8 @@
+[1,2,3]
+[1,2]
+[2,4]
+["a","b"]
+function 1
+import returns promise: true
+import rejects: true
+meta: object string true

@@ -108,7 +108,7 @@ impl VM {
             ("queueMicrotask".into(), V::Nat(QueueMicro)), ("structuredClone".into(), V::Nat(StructClone)), (" tostr".into(), V::Nat(TplStr)), ("setTimeout".into(), V::Nat(SetTimer(0))), ("setInterval".into(), V::Nat(SetTimer(1))), ("setImmediate".into(), V::Nat(SetTimer(4))), ("clearImmediate".into(), V::Nat(ClearTimer)),
             ("requestAnimationFrame".into(), V::Nat(SetTimer(2))), ("requestIdleCallback".into(), V::Nat(SetTimer(3))),
             ("clearTimeout".into(), V::Nat(ClearTimer)), ("clearInterval".into(), V::Nat(ClearTimer)), ("cancelAnimationFrame".into(), V::Nat(ClearTimer)), ("cancelIdleCallback".into(), V::Nat(ClearTimer)),
-            ("parseInt".into(), V::Nat(ParseInt)), ("parseFloat".into(), V::Nat(ParseFloat)), ("isNaN".into(), V::Nat(GIsNaN)), ("isFinite".into(), V::Nat(GIsFinite)),
+            (" impmeta".into(), V::Nat(ImportMeta)), (" impdyn".into(), V::Nat(ImportDyn)), ("parseInt".into(), V::Nat(ParseInt)), ("parseFloat".into(), V::Nat(ParseFloat)), ("isNaN".into(), V::Nat(GIsNaN)), ("isFinite".into(), V::Nat(GIsFinite)),
             ("NaN".into(), V::F(f64::NAN)), ("Infinity".into(), V::F(f64::INFINITY)),
             ("encodeURIComponent".into(), V::Nat(EncURI(true))), ("encodeURI".into(), V::Nat(EncURI(false))), ("decodeURIComponent".into(), V::Nat(DecURI)), ("decodeURI".into(), V::Nat(DecURI)), ("escape".into(), V::Nat(Escape)), ("unescape".into(), V::Nat(Unescape)),
         ];

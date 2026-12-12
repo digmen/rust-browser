@@ -176,7 +176,7 @@ impl VM {
                 Op::LLSetElemP => { let o = pop!(); let (k, v) = unsafe { (&*slots.add(a as usize), &*slots.add(b as usize)) }; let v = v.clone(); sync!(); self.set_elem_fast(&o, k, v); check_set!() }
                 Op::SetPropP => { let v = pop!(); let o = pop!(); sync!(); self.set_prop(&o, a, v); check_set!() }
                 Op::LLGetElem => { let (o, k) = unsafe { (&*slots.add(a as usize), &*slots.add(b as usize)) }; sync!(); let v = self.get_elem_fast(o, k); check!(); push!(v) }
-                Op::LGetProp => { let o = unsafe { &*slots.add(a as usize) }; sync!(); let v = self.get_prop(o, b); check!(); push!(v) }
+                Op::LGetProp => { let o = unsafe { &*slots.add(a as usize) }; sync!(); let v = self.get_prop(o, b); check!(); if matches!(v, V::U) { let o = o.clone(); self.priv_brand(&o, b); check!(); } push!(v) }
                 Op::Bin => { let b = pop!(); let x = last!(); let r = bin!(a, &*x, &b); set_v(x, r); drop_v(b) }
                 Op::Un => {
                     let x = pop!();
@@ -202,7 +202,7 @@ impl VM {
                 Op::JFK => { if !truthy(last!()) { jump!(a) } else { drop_v(pop!()) } }
                 Op::JTK => { if truthy(last!()) { jump!(a) } else { drop_v(pop!()) } }
                 Op::JNK => { if !matches!(last!(), V::U | V::N) { jump!(a) } else { drop_v(pop!()) } }
-                Op::GetProp => { let o = pop!(); sync!(); let v = self.get_prop(&o, a); check!(); push!(v) }
+                Op::GetProp => { let o = pop!(); sync!(); let v = self.get_prop(&o, a); check!(); if matches!(v, V::U) { self.priv_brand(&o, a); check!(); } push!(v) }
                 Op::SetProp => { let v = pop!(); let o = pop!(); sync!(); self.set_prop(&o, a, v.clone()); check_set!(); push!(v) }
                 Op::GetElem => {
                     let k = pop!(); let o = pop!();
@@ -226,7 +226,7 @@ impl VM {
                 Op::Dup2 => { let (x, y) = unsafe { ((*top.sub(2)).clone(), (*top.sub(1)).clone()) }; push!(x); push!(y) }
                 Op::Pop => { drop_v(pop!()) }
                 Op::Nip => { let v = pop!(); drop_v(pop!()); push!(v) }
-                Op::MethodGet => { let o = last!().clone(); sync!(); let v = self.get_prop(&o, a); check!(); push!(v) }
+                Op::MethodGet => { let o = last!().clone(); sync!(); let v = self.get_prop(&o, a); check!(); if matches!(v, V::U) { self.priv_brand(&o, a); check!(); } push!(v) }
                 Op::MethodGetE => { let k = pop!(); let o = last!().clone(); sync!(); let v = self.get_elem(&o, &k); check!(); push!(v) }
                 Op::Call => {
                     let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { self.throw_err(1, "Spread syntax requires an iterable"); Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };

@@ -244,6 +244,14 @@ impl VM {
         let k = self.fns[c.fid as usize].kind;
         if k == 0 || self.pr.fkind.is_empty() { self.pr.function.clone() } else { self.pr.fkind[k as usize - 1].clone() }
     }
+    // чтение o.#x у объекта без такого поля: TypeError (поле с значением undefined существует, и это не ошибка)
+    pub(super) fn priv_brand(&mut self, o: &V, k: u32) {
+        let name = self.keys[k as usize].clone();
+        if !name.starts_with("\u{1}#") { return; }
+        if matches!(o, V::U | V::N) { return; }
+        if matches!(self.op_in(&V::S(name.clone()), o), V::B(true)) { return; }
+        self.throw_err(1, &format!("Cannot read private member {} from an object whose class did not declare it", &name[1..]));
+    }
     pub(super) fn fobj(&self, c: &Rc<Clo>) -> Rc<RefCell<Obj>> {
         c.obj.get_or_init(|| Rc::new(RefCell::new(Obj { props: Props::default(), proto: self.fproto(c), kind: Kind::Plain, hidden: Hidden::new() }))).clone()
     }

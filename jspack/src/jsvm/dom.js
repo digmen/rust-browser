@@ -5,6 +5,16 @@
 'use strict';
 const VW = host.vw || 1100, VH = host.vh || 713, DPR = host.dpr || 1;
 const G = globalThis;
+// Array.fromAsync: асинхронный итератор, обычный итератор (значения ждутся) или массивоподобный объект
+if (!Array.fromAsync) Object.defineProperty(Array, 'fromAsync', { value: async function fromAsync(items, mapFn = undefined, thisArg = undefined) {
+  if (mapFn !== undefined && typeof mapFn !== 'function') throw new TypeError(String(mapFn) + ' is not a function');
+  const out = []; let i = 0;
+  const add = async (v) => { out.push(mapFn ? await mapFn.call(thisArg, v, i++) : v); };
+  if (items != null && items[Symbol.asyncIterator]) { for await (const v of items) await add(v); }
+  else if (items != null && items[Symbol.iterator]) { for (const v of items) await add(await v); }
+  else { const o = Object(items); const n = Math.min(Math.max(Math.trunc(Number(o.length)) || 0, 0), 4294967295); for (let k = 0; k < n; k++) await add(await o[k]); }
+  return out;
+}, writable: true, configurable: true, enumerable: false });
 const PAGE = { url: 'about:blank', origin: 'null' };
 const nativeFns = [];
 function def(proto, o) { for (const k of Object.getOwnPropertyNames(o)) { const d = Object.getOwnPropertyDescriptor(o, k); Object.defineProperty(proto, k, d); } }

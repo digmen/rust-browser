@@ -283,7 +283,9 @@ impl Comp {
                 self.expr(&e["right"]); self.e(Op::Bin, opi("in").unwrap());
             }
             "MetaProperty" if e["meta"]["name"] == "new" => { let id = self.name(" nt"); if self.fs.iter().any(|f| f.sc.names.borrow().contains_key(&id)) { self.load(" nt") } else { self.e(Op::Undef, 0) } }
-            "MetaProperty" | "Super" | "ImportExpression" => { self.e(Op::Undef, 0); self.unsup(ty(e).to_string().as_str()); }
+            "MetaProperty" if e["meta"]["name"] == "import" => { self.expr(&json!({"type":"CallExpression","callee":ident(" impmeta"),"arguments":[],"optional":false})) }
+            "ImportExpression" => { let a = vec![e["source"].clone()]; self.expr(&json!({"type":"CallExpression","callee":ident(" impdyn"),"arguments":a,"optional":false})) }
+            "MetaProperty" | "Super" => { self.e(Op::Undef, 0); self.unsup(ty(e).to_string().as_str()); }
             _ => self.bad(e, true),
         }
     }
