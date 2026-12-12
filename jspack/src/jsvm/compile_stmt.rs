@@ -94,6 +94,15 @@ impl Comp {
             asg(&td, lit_b(false)),
             {"type":"TryStatement","block":{"type":"BlockStatement","body":[lp]},"handler":null,"finalizer":fin}]})
     }
+    // объявления функций в блоке создаются при входе в блок и пишутся в одноимённую var-переменную функции
+    pub(super) fn block_fns(&mut self, xs: &[Value]) {
+        for d in xs {
+            if ty(d) != "FunctionDeclaration" { continue; }
+            let Some(n) = d["id"]["name"].as_str() else { continue };
+            self.nochk += 1; let fid = self.func(d, false); self.nochk -= 1;
+            self.e(Op::Closure, fid); self.store(n, false);
+        }
+    }
     pub(super) fn stmt(&mut self, s: &Value) {
         if ty(s) == "ForOfStatement" && tru(&s["await"]) { let n = self.for_await(s); return self.stmt(&n); }
         if matches!(ty(s), "ForStatement" | "ForInStatement" | "ForOfStatement") {
@@ -122,14 +131,17 @@ impl Comp {
                 let xs = s["body"].as_array().unwrap();
                 let ds = lex_decls(xs);
                 let g = self.enter_block(&ds, if ds.is_empty() { false } else { any_closure(&s["body"]) }, true, false);
+                self.block_fns(xs);
                 for x in xs { self.stmt(x); }
                 self.leave_block(g, false);
             }
             "IfStatement" => {
                 let (le, lx) = (self.label(), self.label());
-                self.expr(&s["test"]); self.e(Op::JF, le); self.stmt(&s["consequent"]);
+                self.expr(&s["test"]); self.e(Op::JF, le);
+                if ty(&s["consequent"]) == "FunctionDeclaration" { self.block_fns(std::slice::from_ref(&s["consequent"])); }
+                self.stmt(&s["consequent"]);
                 if s["alternate"].is_null() { self.place(le); }
-                else { self.e(Op::Jmp, lx); self.place(le); self.stmt(&s["alternate"]); }
+                else { self.e(Op::Jmp, lx); self.place(le); if ty(&s["alternate"]) == "FunctionDeclaration" { self.block_fns(std::slice::from_ref(&s["alternate"])); } self.stmt(&s["alternate"]); }
                 self.place(lx);
             }
             "ForStatement" | "WhileStatement" => {
@@ -176,6 +188,7 @@ impl Comp {
                 let all: Vec<Value> = cases.iter().flat_map(|c| c["consequent"].as_array().unwrap().iter().cloned()).collect();
                 let ds = lex_decls(&all);
                 let g = self.enter_block(&ds, !ds.is_empty() && any_closure(&s["cases"]), true, false);
+                self.block_fns(&all);
                 for (c, &l) in cases.iter().zip(&ls) { self.place(l); for x in c["consequent"].as_array().unwrap() { self.stmt(x); } }
                 self.leave_block(g, false);
                 self.f().loops.pop(); self.place(lx);

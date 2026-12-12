@@ -251,6 +251,8 @@ impl Comp {
         if !exprbody { self.hoist(body, &mut fd); }
         let top = lex_decls(stmts);
         let guard = self.enter_block(&top, false, true, true);
+        // функции внутри блоков: только var-имя (undefined), сама функция создаётся при входе в блок (Annex B)
+        fd.retain(|d| stmts.iter().any(|s| std::ptr::eq(s, *d)));
         for d in fd { self.nochk += 1; let fid = self.func(d, false); self.nochk -= 1; self.e(Op::Closure, fid); let n = d["id"]["name"].as_str().unwrap(); self.store(n, false); }
         if exprbody { self.expr(body); self.e(Op::Ret, 0); }
         else { for s in stmts { self.stmt(s); } }

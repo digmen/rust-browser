@@ -49,7 +49,7 @@ impl VM {
                 if unsafe { (**self.fns.as_ptr().add(clo.fid as usize)).lazy } { self.compile_lazy(clo.fid); }
                 let fr: &FnRt = unsafe { &**self.fns.as_ptr().add(clo.fid as usize) };
                 let np = fr.nparams as usize; let ns = fr.nslots as usize; let asl = fr.args_slot;
-                let this = if fr.sloppy && matches!(this, V::U | V::N) { self.global.clone() } else { this };
+                let this = if fr.sloppy { match this { V::U | V::N => self.global.clone(), V::F(_) | V::S(_) | V::B(_) | V::Big(_) => { let p = self.proto_of(&this); new_o(&p, Kind::Prim(this)) } t => t } } else { this };
                 if nt { self.cur_nt = V::C(clo.clone()); } else if !matches!(self.cur_nt, V::U) { self.cur_nt = V::U; }
                 if fr.kind != 0 {
                     if self.gen_bypass { self.gen_bypass = false; }
