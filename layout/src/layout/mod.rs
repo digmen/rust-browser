@@ -7,6 +7,7 @@
 mod abs;
 mod block;
 mod flex;
+mod grid;
 mod inline;
 mod sizing;
 
@@ -266,6 +267,7 @@ impl<'a> L<'a> {
         } else {
             match s.display {
                 Disp::Flex | Disp::InlineFlex => self.flex(n, cx, cy, cw, ch),
+                Disp::Grid | Disp::InlineGrid => self.grid(n, cx, cy, cw, ch),
                 _ => self.flow(n, cx, cy, cw, ch),
             }
         };

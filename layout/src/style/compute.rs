@@ -1,6 +1,7 @@
 //! Вычисленный стиль: строки свойств (после каскада) → поля `Style`.
 
 use super::shorthands::{border_width_of, SIDES};
+use super::grid::{self, GridDef, Place};
 use super::values::{parse_color, parse_len, parse_num, Ctx};
 use super::*;
 use crate::css::Env;
@@ -25,6 +26,41 @@ fn gradient_first(g: &str) -> Option<[u8; 4]> {
 
 fn kw(map: &HashMap<String, String>, k: &str) -> Option<String> {
     map.get(k).map(|s| s.trim().to_ascii_lowercase())
+}
+
+/// Свойства сетки: шаблон контейнера и положение элемента.
+fn grid_props(map: &HashMap<String, String>, s: &mut Style, c: &Ctx) {
+    let get = |k: &str| map.get(k).map(|v| v.trim()).filter(|v| !v.is_empty());
+    if matches!(s.display, Disp::Grid | Disp::InlineGrid) {
+        let def = GridDef {
+            cols: get("grid-template-columns").map(|v| grid::parse_tracks(v, c)).unwrap_or_default(),
+            rows: get("grid-template-rows").map(|v| grid::parse_tracks(v, c)).unwrap_or_default(),
+            auto_rows: get("grid-auto-rows").map(|v| grid::parse_plain_tracks(v, c)).unwrap_or_default(),
+            auto_cols: get("grid-auto-columns").map(|v| grid::parse_plain_tracks(v, c)).unwrap_or_default(),
+        };
+        s.grid = Some(Rc::new(def));
+    }
+    // grid-area: «ряд-начало / колонка-начало / ряд-конец / колонка-конец»
+    let area: Vec<&str> = get("grid-area").map(|v| v.split('/').map(str::trim).collect()).unwrap_or_default();
+    let axis = |whole: &str, start: &str, end: &str, area_pair: Option<(&str, &str)>| -> Place {
+        if let Some(v) = get(whole) {
+            return grid::parse_place(v);
+        }
+        if get(start).is_some() || get(end).is_some() {
+            return grid::parse_place(&format!("{} / {}", get(start).unwrap_or("auto"), get(end).unwrap_or("auto")));
+        }
+        match area_pair {
+            Some((a, b)) => grid::parse_place(&format!("{a} / {b}")),
+            None => Place::default(),
+        }
+    };
+    let (rp, cp) = match area.len() {
+        4 => (Some((area[0], area[2])), Some((area[1], area[3]))),
+        2 => (Some((area[0], "auto")), Some((area[1], "auto"))),
+        _ => (None, None),
+    };
+    s.grid_col = axis("grid-column", "grid-column-start", "grid-column-end", cp);
+    s.grid_row = axis("grid-row", "grid-row-start", "grid-row-end", rp);
 }
 
 pub(super) fn compute(
@@ -246,6 +282,7 @@ pub(super) fn compute(
         Some("normal") | None => Val::Px(0.0),
         Some(v) => parse_len(v, &c).unwrap_or(Val::Px(0.0)),
     };
+    grid_props(map, &mut s, &c);
     s.order = map.get("order").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
     s.overflow_hidden = ["overflow-x", "overflow-y"].iter().any(|k| {
         matches!(kw(map, k).as_deref(), Some("hidden") | Some("auto") | Some("scroll") | Some("clip") | Some("overlay"))

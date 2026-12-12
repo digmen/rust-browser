@@ -6,6 +6,7 @@
 
 mod cascade;
 mod compute;
+mod grid;
 mod hints;
 mod pseudo;
 mod shorthands;
@@ -13,6 +14,7 @@ mod values;
 mod vars;
 
 pub use cascade::{compute_all, INHERITED};
+pub use grid::{GridDef, Place, Sz, Track, TrackItem};
 pub use pseudo::expand as with_pseudo;
 pub use shorthands::expand;
 pub use values::{parse_color, parse_len, parse_num, Ctx};
@@ -173,6 +175,11 @@ pub struct Style {
     pub opacity: f32,
     pub z: i32,
     pub float: u8,
+    /// сетка контейнера (`display: grid`); `None` — шаблона нет, одна неявная колонка
+    pub grid: Option<Rc<GridDef>>,
+    /// положение элемента в сетке родителя
+    pub grid_col: Place,
+    pub grid_row: Place,
     pub custom: Rc<HashMap<String, String>>,
 }
 
@@ -223,6 +230,9 @@ impl Style {
             opacity: 1.0,
             z: 0,
             float: 0,
+            grid: None,
+            grid_col: Place::default(),
+            grid_row: Place::default(),
             custom: Rc::new(HashMap::new()),
         }
     }
