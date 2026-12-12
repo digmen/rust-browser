@@ -42,6 +42,23 @@ jobs:
           TMO: 300
           JSVM: target/release/jsvm
         run: bash jspack/tests/mem/run.sh || true
+      # Официальный набор test262: только печать процентов и артефакт, шаг не роняет job
+      - name: test262 (только печать)
+        continue-on-error: true
+        env:
+          JSVM: ${{ github.workspace }}/jspack/target/release/jsvm
+          TMO: 10
+          JOBS: 4
+        run: bash jspack/tests/t262/run.sh || true
+      - name: test262 результат (артефакт)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test262-last
+          path: |
+            jspack/tests/t262/last.txt
+            jspack/tests/t262/fails.txt
+          if-no-files-found: ignore
 
   macos:
     runs-on: macos-latest

@@ -15,3 +15,5 @@ Thumbs.db
 .vscode/
 node_modules/
 *.rep.json
+jspack/tests/t262/test262/
+jspack/tests/t262/fails.txt
