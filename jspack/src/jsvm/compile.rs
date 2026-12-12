@@ -149,14 +149,14 @@ impl Comp {
                         for y in p["properties"].as_array().unwrap() {
                             if ty(y) == "RestElement" { break; }
                             if tru(&y["computed"]) { self.expr(&y["key"]); }
-                            else { let k = match ty(&y["key"]) { "Identifier" => y["key"]["name"].as_str().unwrap().to_string(), _ => match &y["key"]["value"] { Value::String(s) => s.clone(), v => v.to_string() } }; let k = self.konst(K::S(k)); self.e(Op::Const, k); }
+                            else { let k = match ty(&y["key"]) { "Identifier" => y["key"]["name"].as_str().unwrap().to_string(), _ => match &y["key"]["value"] { Value::String(s) => s.to_string(), v => v.to_string() } }; let k = self.konst(K::S(k)); self.e(Op::Const, k); }
                             n += 1;
                         }
                         self.e(Op::MkArr, n); self.e(Op::ObjRest, 0); self.bind(&x["argument"]); continue;
                     }
                     self.e(Op::Dup, 0);
                     if tru(&x["computed"]) { self.expr(&x["key"]); self.e(Op::GetElem, 0); }
-                    else { let k = match ty(&x["key"]) { "Identifier" => x["key"]["name"].as_str().unwrap().to_string(), _ => match &x["key"]["value"] { Value::String(s) => s.clone(), v => v.to_string() } }; let k = self.name(&k); self.e(Op::GetProp, k); }
+                    else { let k = match ty(&x["key"]) { "Identifier" => x["key"]["name"].as_str().unwrap().to_string(), _ => match &x["key"]["value"] { Value::String(s) => s.to_string(), v => v.to_string() } }; let k = self.name(&k); self.e(Op::GetProp, k); }
                     self.bind(&x["value"]);
                 }
                 self.e(Op::Pop, 0);

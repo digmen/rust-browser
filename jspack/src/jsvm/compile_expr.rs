@@ -221,7 +221,7 @@ impl Comp {
                     }
                     let key = match ty(k) {
                         "Identifier" => k["name"].as_str().unwrap().to_string(),
-                        "Literal" => match &k["value"] { Value::String(s) => s.clone(), Value::Number(n) => n.to_string(), _ => "?".into() },
+                        "Literal" => match &k["value"] { Value::String(s) => s.to_string(), Value::Number(n) => n.to_string(), _ => "?".into() },
                         _ => "?".into(),
                     };
                     let kid = self.name(&key); if p["kind"] == "init" { self.name_next(&p["value"], &key) } self.expr(&p["value"]);

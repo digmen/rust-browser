@@ -32,7 +32,6 @@ pub(super) fn fix_surrogates(j: String) -> String {
 pub(super) fn parse_tree(src: &str) -> Option<Value> { parse_tree_opt(src, 0, false) }
 // thr > 0: тела функций от thr байт выносятся (см. выше); root: самую первую функцию не выносить (её разбирают как раз ради тела)
 pub(super) fn parse_tree_opt(src: &str, thr: u32, root: bool) -> Option<Value> {
-    use serde::Deserialize;
     let t = Instant::now();
     let alloc = Allocator::default();
     let mut ret = Parser::new(&alloc, src, SourceType::script()).parse();
@@ -47,18 +46,19 @@ pub(super) fn parse_tree_opt(src: &str, thr: u32, root: bool) -> Option<Value> {
     if thr > 0 {
         let mut s = Stubber { thr, no_stub: 0, skip_next: root, why: [(0, 0); 4] };
         oxc::ast_visit::VisitMut::visit_program(&mut s, &mut ret.program);
+        if dbg { eprintln!("MEM parse: вынесено тел {} МБ из {} МБ исходника", STUB_BYTES.swap(0, std::sync::atomic::Ordering::Relaxed) / 1_000_000, src.len() / 1_000_000); }
         if dbg { eprintln!("MEM parse: крупные функции без заглушки (число, байт): вызываемая сразу {:?}, внутри именованной/класса {:?}, именованная {:?}, не вынесена (super) {:?}", s.why[0], s.why[1], s.why[2], s.why[3]); }
     }
-    let j = fix_surrogates(ret.program.to_estree_json(false, false));
-    if dbg { eprintln!("MEM parse: JSON-строка {} МБ: {}", j.len() / 1_000_000, mem_line()); }
-    // арена разбора больше не нужна: освобождаем до построения дерева, чтобы пики не складывались
+    // дерево строится прямо из AST (без промежуточной JSON-строки), арена освобождается сразу после
+    let mut ts = treeser::TS::new();
+    oxc_estree::ESTree::serialize(&ret.program, &mut ts);
+    let v = ts.finish();
+    if dbg { eprintln!("MEM parse: дерево Value построено из арены: {}", mem_line()); }
+    jtree::clear_interned();
     drop(ret); drop(alloc); drop(alloc2);
     if dbg { eprintln!("MEM parse: после освобождения арены: {}", mem_line()); }
-    pt_add(1, t); let t = Instant::now();
-    let mut de = serde_json::Deserializer::from_str(&j);
-    de.disable_recursion_limit();
-    let v = Value::deserialize(&mut de).unwrap(); pt_add(2, t);
-    if dbg { dump_tree_stats(&v, j.len()); }
+    pt_add(1, t); pt_add(2, Instant::now());
+    if dbg { dump_tree_stats(&v, 0); }
     Some(v)
 }
 pub(super) fn unescape(s: &str) -> String {

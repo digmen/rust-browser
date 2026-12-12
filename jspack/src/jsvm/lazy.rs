@@ -26,6 +26,7 @@ impl<'a> oxc::ast_visit::VisitMut<'a> for Fl {
     fn visit_identifier_reference(&mut self, it: &mut oxc::ast::ast::IdentifierReference<'a>) { if it.name.as_str() == "arguments" { self.f |= 1 } }
     fn visit_new_target(&mut self, _: &mut oxc::ast::ast::NewTarget) { self.f |= 2 }
 }
+pub(super) static STUB_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub(super) struct Stubber { pub(super) thr: u32, pub(super) no_stub: u32, pub(super) skip_next: bool, pub(super) why: [(u64, u64); 4] }
 pub(super) fn fnlike(e: &oxc::ast::ast::Expression) -> bool {
     use oxc::ast::ast::Expression as E;
@@ -38,6 +39,7 @@ impl Stubber {
         if b.span.end - b.span.start < self.thr { return None; }
         let mut c = Fl::default(); oxc::ast_visit::VisitMut::visit_function_body(&mut c, b);
         if c.sup { return None; }
+        STUB_BYTES.fetch_add((b.span.end - b.span.start) as u64, std::sync::atomic::Ordering::Relaxed);
         b.span.start |= (c.f as u32) << 28; b.span.end |= LZ_BIT; b.statements.clear();
         Some(c.f)
     }

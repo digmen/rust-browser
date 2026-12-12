@@ -521,6 +521,8 @@ dependencies = [
  "mimalloc",
  "net",
  "oxc",
+ "oxc_data_structures",
+ "oxc_estree",
  "rustc-hash",
  "serde",
  "serde_json",
