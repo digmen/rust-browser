@@ -46,19 +46,32 @@ fn mem_line() -> String {
 static PROG_DBG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 // ---------- разбор (как в jsrun) ----------
+// одиночные суррогаты \uD8xx в JSON: serde_json их не принимает, ставим перед ними метку U+F8FF (на 1 байт длиннее).
+// Правка идёт на месте, с конца к началу, без второй копии строки (на больших скриптах копия стоила ~90 МБ пика).
 fn fix_surrogates(j: String) -> String {
     if !j.contains("\\u") { return j; }
-    let b = j.as_bytes(); let mut out = String::with_capacity(j.len()); let mut i = 0; let mut last = 0;
-    while i < b.len() {
-        if b[i] == b'\\' {
-            if i + 5 < b.len() && b[i + 1] == b'u' && (b[i + 2] | 0x20) == b'd' && matches!(b[i + 3] | 0x20, b'8'..=b'9' | b'a'..=b'f') {
-                out.push_str(&j[last..i]); out.push('\u{F8FF}'); out.push_str(&j[i + 2..i + 6]); i += 6; last = i; continue;
-            }
+    let mut v = j.into_bytes();
+    let mut pos: Vec<usize> = Vec::new();
+    let (mut i, n) = (0usize, v.len());
+    while i < n {
+        if v[i] == b'\\' {
+            if i + 5 < n && v[i + 1] == b'u' && (v[i + 2] | 0x20) == b'd' && matches!(v[i + 3] | 0x20, b'8'..=b'9' | b'a'..=b'f') { pos.push(i); i += 6; continue; }
             i += 2; continue;
         }
         i += 1;
     }
-    out.push_str(&j[last..]); out
+    if pos.is_empty() { return String::from_utf8(v).unwrap(); }
+    v.reserve(pos.len());
+    v.resize(n + pos.len(), 0);
+    let mut end = n; // конец ещё не сдвинутого хвоста в старых координатах
+    for (k, &p) in pos.iter().enumerate().rev() {
+        // старый кусок [p+2, end) переезжает на k+1 вправо (после k+1 вставок), затем пишем метку на месте «\u»
+        v.copy_within(p + 2..end, p + 2 + k + 1);
+        let d = p + k;
+        v[d..d + 3].copy_from_slice("\u{F8FF}".as_bytes());
+        end = p;
+    }
+    String::from_utf8(v).unwrap()
 }
 // --serve: этапы загрузки для полосы в окне браузера: «PROG <этап> <a> <b> <мс от старта движка>»
 static PROG_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -74,7 +87,7 @@ fn pt_add(i: usize, t: Instant) { PT[i].fetch_add(t.elapsed().as_micros() as u64
 fn parse_tree(src: &str) -> Option<Value> { parse_tree_opt(src, 0, false) }
 // порог выноса тел: JSVM_LAZY=1 — все функции (для проверки), 0 — выключено, иначе только скрипты от 20 КБ, функции от 48 байт
 fn lazy_thr(len: usize) -> u32 {
-    match std::env::var("JSVM_LAZY").as_deref() { Ok("1") => 1, Ok("0") => 0, _ => if len >= 20_000 { 48 } else { 0 } }
+    match std::env::var("JSVM_LAZY").as_deref() { Ok("1") => 1, Ok("0") => 0, Ok(n) if n.parse::<u32>().is_ok() => n.parse().unwrap(), _ => if len >= 20_000 { 48 } else { 0 } }
 }
 
 // ---- ленивые функции ----
@@ -97,7 +110,7 @@ impl<'a> oxc::ast_visit::VisitMut<'a> for Fl {
     fn visit_identifier_reference(&mut self, it: &mut oxc::ast::ast::IdentifierReference<'a>) { if it.name.as_str() == "arguments" { self.f |= 1 } }
     fn visit_new_target(&mut self, _: &mut oxc::ast::ast::NewTarget) { self.f |= 2 }
 }
-struct Stubber { thr: u32, no_stub: u32, skip_next: bool }
+struct Stubber { thr: u32, no_stub: u32, skip_next: bool, why: [(u64, u64); 4] }
 fn fnlike(e: &oxc::ast::ast::Expression) -> bool {
     use oxc::ast::ast::Expression as E;
     match e { E::FunctionExpression(_) | E::ArrowFunctionExpression(_) => true, E::ParenthesizedExpression(p) => fnlike(&p.expression),
@@ -123,8 +136,9 @@ impl<'a> oxc::ast_visit::VisitMut<'a> for Stubber {
         let skip = std::mem::take(&mut self.skip_next);
         // у именованного выражения имя видно внутри (self_ref), внутри него ничего не откладываем
         let named = it.r#type == oxc::ast::ast::FunctionType::FunctionExpression && it.id.is_some();
+        if let Some(b) = it.body.as_ref() { let n = (b.span.end - b.span.start) as u64; if n >= self.thr as u64 { let w = if skip { 0 } else if self.no_stub > 0 { 1 } else if named { 2 } else { 3 }; if w < 3 { self.why[w].0 += 1; self.why[w].1 += n; } } }
         if !skip && self.no_stub == 0 && !named {
-            if let Some(b) = it.body.as_mut() { if self.cut(b).is_some() { return; } }
+            if let Some(b) = it.body.as_mut() { if self.cut(b).is_some() { return; } self.why[3].0 += 1; self.why[3].1 += (b.span.end - b.span.start) as u64; }
         }
         if named { self.no_stub += 1; }
         oxc::ast_visit::walk_mut::walk_function(self, it, fl);
@@ -157,8 +171,9 @@ fn parse_tree_opt(src: &str, thr: u32, root: bool) -> Option<Value> {
     let dbg = src.len() > 1_000_000 && std::env::var("PROG_DBG").is_ok();
     if dbg { eprintln!("MEM parse {} байт: после oxc (арена {} МБ): {}", src.len(), alloc.used_bytes() / 1_000_000, mem_line()); }
     if thr > 0 {
-        let mut s = Stubber { thr, no_stub: 0, skip_next: root };
+        let mut s = Stubber { thr, no_stub: 0, skip_next: root, why: [(0, 0); 4] };
         oxc::ast_visit::VisitMut::visit_program(&mut s, &mut ret.program);
+        if dbg { eprintln!("MEM parse: крупные функции без заглушки (число, байт): вызываемая сразу {:?}, внутри именованной/класса {:?}, именованная {:?}, не вынесена (super) {:?}", s.why[0], s.why[1], s.why[2], s.why[3]); }
     }
     let j = fix_surrogates(ret.program.to_estree_json(false, false));
     if dbg { eprintln!("MEM parse: JSON-строка {} МБ: {}", j.len() / 1_000_000, mem_line()); }
