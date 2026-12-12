@@ -193,7 +193,11 @@ impl Comp {
                 if ty(c) == "Super" {
                     let Some((Some(sn), init, _)) = self.cls.last().cloned() else { for a in args { self.expr(a) } self.unsup("super-call"); return; };
                     self.e(Op::This, 0); self.load(&sn);
-                    if Self::has_spread(args) { self.spread_list(args); self.f().code.push(Ins { op: Op::SuperCall, a: 0, b: 1 }); } else { self.args(args); self.e(Op::SuperCall, args.len() as u32); }
+                    let spread = Self::has_spread(args);
+                    if spread { self.spread_list(args); } else { self.args(args); }
+                    // new.target переходит к родителю: new B() с родителем A даёт в A new.target === B
+                    if self.resolve(" nt").is_some() { self.load(" nt"); self.e(Op::SetNT, 0); }
+                    if spread { self.f().code.push(Ins { op: Op::SuperCall, a: 0, b: 1 }); } else { self.e(Op::SuperCall, args.len() as u32); }
                     if let Some(i) = init { self.e(Op::Dup, 0); self.load(&i); self.e(Op::CallM, 0); self.e(Op::Pop, 0); }
                     return;
                 }

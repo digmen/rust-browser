@@ -75,6 +75,10 @@ impl VM {
         let boolean = ctor(self, BooleanCtor, &pr.boolean);
         let bigint = ctor(self, BigCtor, &pr.bigint); meths(self, &bigint, &[("asIntN", BigAsN(true)), ("asUintN", BigAsN(false))]);
         let function = ctor(self, FunctionCtor, &pr.function);
+        // прототипы функций особых видов: у них свой constructor (GeneratorFunction, AsyncFunction, AsyncGeneratorFunction)
+        { let mut ks = Vec::new(); for nm in ["GeneratorFunction", "AsyncFunction", "AsyncGeneratorFunction"] {
+            let p = new_o(&fp, Kind::Plain); let c = ctor(self, FunctionCtor, &p); let kn = self.kk.name; self.define_own(&c, kn, V::S(nm.into()), true); ks.push(p);
+        } self.pr.fkind = ks; }
         let regexp = ctor(self, RegExpCtor, &pr.regexp);
         let symbol = ctor(self, SymbolCtor, &pr.symbol); meths(self, &symbol, &[("for", SymFor), ("keyFor", SymKeyFor)]);
         for s in ["iterator", "asyncIterator", "toStringTag", "hasInstance", "toPrimitive", "species", "dispose", "asyncDispose", "isConcatSpreadable", "unscopables", "match", "replace", "search", "split"] {

@@ -22,7 +22,7 @@ pub(super) struct Fl { pub(super) f: u8, pub(super) sup: bool }
 impl<'a> oxc::ast_visit::VisitMut<'a> for Fl {
     fn visit_function(&mut self, _: &mut oxc::ast::ast::Function<'a>, _: oxc::syntax::scope::ScopeFlags) {}
     fn visit_this_expression(&mut self, _: &mut oxc::ast::ast::ThisExpression) { self.f |= 4 }
-    fn visit_super(&mut self, _: &mut oxc::ast::ast::Super) { self.f |= 4; self.sup = true }
+    fn visit_super(&mut self, _: &mut oxc::ast::ast::Super) { self.f |= 4 | 2; self.sup = true }
     fn visit_identifier_reference(&mut self, it: &mut oxc::ast::ast::IdentifierReference<'a>) { if it.name.as_str() == "arguments" { self.f |= 1 } }
     fn visit_new_target(&mut self, _: &mut oxc::ast::ast::NewTarget) { self.f |= 2 }
 }

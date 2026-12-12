@@ -51,6 +51,7 @@ pub(super) struct Protos {
     pub(super) date: V,
     pub(super) promise: V,
     pub(super) genp: V,
+    pub(super) fkind: Vec<V>,
     pub(super) errs: Vec<V>,
     pub(super) typed: Vec<V>,
 }

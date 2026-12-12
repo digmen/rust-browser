@@ -35,10 +35,10 @@ impl VM {
         install(self, &mut cp, f0, false, false, &mut stat);
         self.host.stat = stat;
         let nf = &self.fns[nfid as usize];
-        let (seg, start, nslots, nparams, leaf, args_slot, sloppy, rest, kind) = (nf.seg, nf.start, nf.nslots, nf.nparams, nf.leaf, nf.args_slot, nf.sloppy, nf.rest, nf.kind); let (strict, flen) = (nf.strict, nf.flen);
+        let (seg, start, nslots, nparams, leaf, args_slot, sloppy, rest, kind) = (nf.seg, nf.start, nf.nslots, nf.nparams, nf.leaf, nf.args_slot, nf.sloppy, nf.rest, nf.kind); let (strict, flen, arrow) = (nf.strict, nf.flen, nf.arrow);
         let labels = nf.labels.clone();
         let old = &mut self.fns[fid as usize];
-        *old = Box::new(FnRt { seg, start, nslots, nparams, labels, leaf, args_slot, sloppy, strict, flen, rest, name: old.name, kind, lazy: false });
+        *old = Box::new(FnRt { arrow, seg, start, nslots, nparams, labels, leaf, args_slot, sloppy, strict, flen, rest, name: old.name, kind, lazy: false });
         self.host.comp = Some(cp);
     }
     pub(super) fn invoke(&mut self, f: V, this: V, n: usize) -> V {
@@ -50,7 +50,7 @@ impl VM {
                 let fr: &FnRt = unsafe { &**self.fns.as_ptr().add(clo.fid as usize) };
                 let np = fr.nparams as usize; let ns = fr.nslots as usize; let asl = fr.args_slot;
                 let this = if fr.sloppy { match this { V::U | V::N => self.global.clone(), V::F(_) | V::S(_) | V::B(_) | V::Big(_) => { let p = self.proto_of(&this); new_o(&p, Kind::Prim(this)) } t => t } } else { this };
-                if nt { self.cur_nt = V::C(clo.clone()); } else if !matches!(self.cur_nt, V::U) { self.cur_nt = V::U; }
+                if nt { self.cur_nt = match std::mem::replace(&mut self.nt_next, V::U) { V::U => V::C(clo.clone()), v => v }; } else if !matches!(self.cur_nt, V::U) { self.cur_nt = V::U; }
                 if fr.kind != 0 {
                     if self.gen_bypass { self.gen_bypass = false; }
                     else { let args: Vec<V> = self.st.drain(base..).collect(); return self.gen_make(clo.clone(), this, args, fr.kind); }
@@ -268,7 +268,7 @@ impl VM {
                     let fp = unsafe { top.sub(n + 1) };
                     let fv = unsafe { std::ptr::replace(fp, V::U) }; let this = unsafe { std::ptr::replace(fp.sub(1), V::U) };
                     let user = matches!(fv, V::C(_));
-                    sync!(); self.new_target = true; let r = self.invoke(fv, this.clone(), n); top = unsafe { fp.sub(1) }; check!();
+                    sync!(); self.new_target = true; let r = self.invoke(fv, this.clone(), n); self.nt_next = V::U; top = unsafe { fp.sub(1) }; check!();
                     let repl = user && matches!((&r, &this), (V::O(rm), V::O(tm)) if !Rc::ptr_eq(rm, tm));
                     if repl { this_r = Some(r.clone()); push!(r) } else {
                     // родитель встроенный (Error, Map…): он вернул свой объект — переносим его содержимое в this
@@ -349,6 +349,7 @@ impl VM {
                     if !self.open_iters.is_empty() { sync!(); let e = self.iter_end(&rec, tok); reload!(); if let Some(e) = e { throw!(e) } }
                 }
                 Op::NewTarget => { let v = std::mem::replace(&mut self.cur_nt, V::U); push!(v) }
+                Op::SetNT => { self.nt_next = pop!(); }
                 Op::ObjRest => {
                     let ex = pop!(); let src = pop!(); sync!();
                     let exk: Vec<u32> = match &ex { V::A(x) => { let xs = x.borrow().clone(); xs.iter().map(|k| match k { V::Sym(s) => *s, k => { let s = to_s(k); self.key(s) } }).collect() } _ => Vec::new() };

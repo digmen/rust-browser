@@ -18,6 +18,7 @@ pub(super) struct LazyInfo {
 pub(super) struct FnC { pub(super) sc: Rc<Scope>, pub(super) nslots: u32, pub(super) nparams: u32, pub(super) code: Vec<Ins>, pub(super) labels: Vec<Option<u32>>,
     pub(super) loops: Vec<(Option<String>, u32, u32)>, pub(super) tries: Vec<(bool, Value, usize)>, pub(super) pending: Vec<String>, pub(super) args_slot: u32, pub(super) strict: bool, pub(super) arrow: bool, pub(super) rest: bool, pub(super) kind: u8 }
 pub(super) struct FnOut {
+    pub(super) arrow: bool,
     pub(super) nslots: u32,
     pub(super) nparams: u32,
     pub(super) code: Vec<Ins>,
@@ -40,7 +41,8 @@ pub(super) fn scan_fn(v: &Value, in_arrow: bool, need: u8) -> u8 {
             match t {
                 "FunctionExpression" | "FunctionDeclaration" => return 0,
                 "ArrowFunctionExpression" if lz_mark(v).is_some() => return lz_mark(v).unwrap() & need,
-                "ThisExpression" | "Super" => return if in_arrow { 4 & need } else { 0 },
+                "ThisExpression" => return if in_arrow { 4 & need } else { 0 },
+                "Super" => return (if in_arrow { 4 } else { 0 } | 2) & need,
                 "Identifier" => return if m.get("name").and_then(|n| n.as_str()) == Some("arguments") { 1 & need } else { 0 },
                 "MetaProperty" if v["meta"]["name"] == "new" => return 2 & need,
                 _ => {}
@@ -241,7 +243,7 @@ impl Comp {
         let st = (node["start"].as_i64().unwrap() + self.cur_shift) as u32; let en = (node["end"].as_i64().unwrap() + self.cur_shift) as u32;
         // верхний уровень скрипта: у каждой отложенной функции свой срез текста, целый исходник после перевода освобождается
         let (src, st, en): (Rc<str>, u32, u32) = if self.slice { let t: Rc<str> = Rc::from(&src[st as usize..en as usize]); (t, 0, en - st) } else { (src, st, en) };
-        self.fns.push(FnOut { nslots: 0, nparams: if rest { np - 1 } else { np }, code: vec![Ins { op: Op::RetU, a: 0, b: 0 }], labels: Vec::new(), args_slot: u32::MAX, sloppy: !strict && !arrow, strict, flen: fn_len(node), rest, name: fname, kind: (gen_ as u8) | ((async_ as u8) << 1) });
+        self.fns.push(FnOut { arrow, nslots: 0, nparams: if rest { np - 1 } else { np }, code: vec![Ins { op: Op::RetU, a: 0, b: 0 }], labels: Vec::new(), args_slot: u32::MAX, sloppy: !strict && !arrow, strict, flen: fn_len(node), rest, name: fname, kind: (gen_ as u8) | ((async_ as u8) << 1) });
         let fid = (self.fn_base + self.fns.len() - 1) as u32;
         let scope = if self.ovl > 0 { self.snap_scope() } else { self.fs.last().unwrap().sc.clone() };
         self.lazies.push((fid, LazyInfo { src, start: st, end: en, async_, gen_, arrow, scope, strict }));
@@ -303,7 +305,7 @@ impl Comp {
         self.tdz.retain(|k| k.0 < lvl); self.tdz_hits.retain(|k| k.0 < lvl);
         let f = self.fs.pop().unwrap();
         if program { self.last_top = f.sc.names.borrow().iter().map(|(&k, &v)| (k, v)).collect(); }
-        self.fns.push(FnOut { nslots: f.nslots, nparams: f.nparams, code: f.code, labels: f.labels.into_iter().map(|l| l.unwrap()).collect(), args_slot: f.args_slot, sloppy: !f.strict && !f.arrow, strict: f.strict, flen: if program { 0 } else { fn_len(node) }, rest: f.rest, name: fname, kind: f.kind });
+        self.fns.push(FnOut { arrow: f.arrow, nslots: f.nslots, nparams: f.nparams, code: f.code, labels: f.labels.into_iter().map(|l| l.unwrap()).collect(), args_slot: f.args_slot, sloppy: !f.strict && !f.arrow, strict: f.strict, flen: if program { 0 } else { fn_len(node) }, rest: f.rest, name: fname, kind: f.kind });
         (self.fn_base + self.fns.len() - 1) as u32
     }
 }

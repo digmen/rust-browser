@@ -48,7 +48,7 @@ impl VM {
             }
             V::C(c) => {
                 if k == self.kk.prototype { return self.fn_prototype(c); }
-                let p = match c.obj.get() { Some(m) => V::O(m.clone()), None => self.pr.function.clone() };
+                let p = match c.obj.get() { Some(m) => V::O(m.clone()), None => self.fproto(c) };
                 let r = self.lookup(p, k, o);
                 if matches!(r, V::U) && k == self.k_length { return V::F(self.fns[c.fid as usize].flen as f64); }
                 if k == self.kk.name && c.obj.get().map_or(true, |m| !m.borrow().props.pos(k).is_some()) { let n = self.fns[c.fid as usize].name; return V::S(if n == u32::MAX { "".into() } else { self.keys[n as usize].clone() }); }
@@ -186,7 +186,7 @@ impl VM {
     pub(super) fn proto_of(&self, v: &V) -> V {
         match v {
             V::O(o) => o.borrow().proto.clone(),
-            V::C(c) => c.obj.get().map_or(self.pr.function.clone(), |o| o.borrow().proto.clone()),
+            V::C(c) => c.obj.get().map_or_else(|| self.fproto(c), |o| o.borrow().proto.clone()),
             V::A(_) => self.pr.array.clone(), V::Nat(_) => self.pr.function.clone(), V::Re(r) => r.obj.get().map_or(self.pr.regexp.clone(), |o| o.borrow().proto.clone()),
             V::S(_) => self.pr.string.clone(), V::F(_) => self.pr.number.clone(), V::B(_) => self.pr.boolean.clone(), V::Big(_) => self.pr.bigint.clone(), V::Sym(_) => self.pr.symbol.clone(),
             _ => V::N,
@@ -239,12 +239,18 @@ impl VM {
     pub(super) fn reobj(&self, r: &Rc<ReObj>) -> Rc<RefCell<Obj>> {
         r.obj.get_or_init(|| Rc::new(RefCell::new(Obj { props: Props::default(), proto: self.pr.regexp.clone(), kind: Kind::Plain, hidden: Hidden::new() }))).clone()
     }
+    // прототип самой функции: у генераторов и async-функций свой (с constructor GeneratorFunction / AsyncFunction)
+    pub(super) fn fproto(&self, c: &Rc<Clo>) -> V {
+        let k = self.fns[c.fid as usize].kind;
+        if k == 0 || self.pr.fkind.is_empty() { self.pr.function.clone() } else { self.pr.fkind[k as usize - 1].clone() }
+    }
     pub(super) fn fobj(&self, c: &Rc<Clo>) -> Rc<RefCell<Obj>> {
-        c.obj.get_or_init(|| Rc::new(RefCell::new(Obj { props: Props::default(), proto: self.pr.function.clone(), kind: Kind::Plain, hidden: Hidden::new() }))).clone()
+        c.obj.get_or_init(|| Rc::new(RefCell::new(Obj { props: Props::default(), proto: self.fproto(c), kind: Kind::Plain, hidden: Hidden::new() }))).clone()
     }
     pub(super) fn fn_prototype(&mut self, c: &Rc<Clo>) -> V {
         let o = self.fobj(c); let kp = self.kk.prototype;
         if let Some((_, v)) = o.borrow().props.at(kp) { return v.clone(); }
+        { let f = &self.fns[c.fid as usize]; if f.arrow || f.kind == 2 { return V::U; } }
         let p = new_o(&self.pr.object, Kind::Plain);
         if let V::O(pm) = &p { let kc = self.kk.constructor; pm.borrow_mut().props.push((kc, V::C(c.clone()))); pm.borrow_mut().hidden.push(kc); }
         let mut ob = o.borrow_mut(); ob.props.push((kp, p.clone())); ob.hidden.push(kp);
