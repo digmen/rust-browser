@@ -9,12 +9,14 @@ mod compute;
 mod grid;
 mod hints;
 mod pseudo;
+mod shadow;
 mod shorthands;
 mod values;
 mod vars;
 
 pub use cascade::{compute_all, INHERITED};
 pub use grid::{GridDef, Place, Sz, Track, TrackItem};
+pub use shadow::Shadow;
 pub use pseudo::expand as with_pseudo;
 pub use shorthands::expand;
 pub use values::{parse_color, parse_len, parse_num, Ctx};
@@ -173,6 +175,7 @@ pub struct Style {
     pub tr: Option<(Val, Val)>,
     pub line_clamp: u32,
     pub opacity: f32,
+    pub shadows: Vec<Shadow>,
     pub z: i32,
     pub float: u8,
     /// сетка контейнера (`display: grid`); `None` — шаблона нет, одна неявная колонка
@@ -228,6 +231,7 @@ impl Style {
             tr: None,
             line_clamp: 0,
             opacity: 1.0,
+            shadows: vec![],
             z: 0,
             float: 0,
             grid: None,

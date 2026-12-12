@@ -2,6 +2,7 @@
 
 use super::image::{Images, Img};
 use super::scene::{rgb, Scene};
+use crate::style::Shadow;
 use crate::layout::Rect;
 use ab_glyph::FontVec;
 use std::collections::HashMap;
@@ -69,6 +70,18 @@ fn rcov(fx: f32, fy: f32, x0: f32, y0: f32, x1: f32, y1: f32, rad: &[f32; 4]) ->
     a
 }
 
+/// Функция ошибок (приближение Абрамовица-Стегана, погрешность ~1e-7 хватает с запасом).
+fn erf(x: f32) -> f32 {
+    let t = 1.0 / (1.0 + 0.327_591_1 * x.abs());
+    let poly = t * (0.254_829_6 + t * (-0.284_496_7 + t * (1.421_413_7 + t * (-1.453_152_1 + t * 1.061_405_4))));
+    let y = 1.0 - poly * (-x * x).exp();
+    if x >= 0.0 {
+        y
+    } else {
+        -y
+    }
+}
+
 impl Canvas<'_> {
     pub fn rrect(&mut self, r: Rect, rad: [f32; 4], c: u32, alpha: f32, clip: Rect) {
         self.ring(r, rad, None, c, alpha, clip)
@@ -100,6 +113,63 @@ impl Canvas<'_> {
                 if a > 0.0 {
                     let p = &mut self.buf[(y * self.w + x) as usize];
                     *p = if a >= 1.0 { c } else { blend(*p, c, a) };
+                }
+            }
+        }
+    }
+
+    /// Внешняя тень блока `r` (скругления `rad`). Под самим блоком тень не рисуется.
+    /// Без размытия — обычная заливка; с размытием — гаусс с сигмой `blur / 2`, посчитанный точно для прямоугольника.
+    pub fn shadow(&mut self, r: Rect, rad: [f32; 4], sh: &Shadow, alpha: f32, clip: Rect) {
+        let sc = self.sc;
+        let body = Rect { x: r.x + sh.x - sh.spread, y: r.y + sh.y - sh.spread, w: r.w + 2.0 * sh.spread, h: r.h + 2.0 * sh.spread };
+        if body.w <= 0.0 || body.h <= 0.0 {
+            return;
+        }
+        let c = rgb(sh.color);
+        let alpha = alpha * sh.color[3] as f32 / 255.0;
+        let srad = rad.map(|v| (v + sh.spread).max(0.0));
+        if sh.blur <= 0.0 {
+            self.ring(body, srad, Some((r, rad)), c, alpha, clip);
+            return;
+        }
+        let sigma = sh.blur / 2.0 * sc;
+        let k = 1.0 / (sigma * std::f32::consts::SQRT_2);
+        let (x0, y0, x1, y1) = (body.x * sc, body.y * sc, (body.x + body.w) * sc, (body.y + body.h) * sc);
+        let reach = 3.0 * sigma;
+        let (cx0, cy0, cx1, cy1) = (clip.x * sc, clip.y * sc, (clip.x + clip.w) * sc, (clip.y + clip.h) * sc);
+        let ix0 = (x0 - reach).max(cx0).floor().max(0.0) as i32;
+        let ix1 = (x1 + reach).min(cx1).ceil().min(self.w as f32) as i32;
+        let iy0 = (y0 - reach).max(cy0).floor().max(0.0) as i32;
+        let iy1 = (y1 + reach).min(cy1).ceil().min(self.h as f32) as i32;
+        // по горизонтали и вертикали покрытие считается отдельно: тень прямоугольника — произведение двух гауссовых «ступенек»
+        let fx: Vec<f32> = (ix0..ix1)
+            .map(|x| {
+                let px = x as f32 + 0.5;
+                0.5 * (erf((px - x0) * k) - erf((px - x1) * k))
+            })
+            .collect();
+        let hole = {
+            let half = ((r.w * sc) / 2.0).min((r.h * sc) / 2.0).max(0.0);
+            ((r.x * sc, r.y * sc, (r.x + r.w) * sc, (r.y + r.h) * sc), rad.map(|v| (v * sc).min(half).max(0.0)))
+        };
+        for y in iy0..iy1 {
+            let py = y as f32 + 0.5;
+            let fy = 0.5 * (erf((py - y0) * k) - erf((py - y1) * k));
+            if fy <= 0.0 {
+                continue;
+            }
+            for x in ix0..ix1 {
+                let mut a = fx[(x - ix0) as usize] * fy;
+                if a <= 0.001 {
+                    continue;
+                }
+                let ((hx0, hy0, hx1, hy1), hr) = &hole;
+                a *= 1.0 - rcov(x as f32 + 0.5, py, *hx0, *hy0, *hx1, *hy1, hr);
+                let a = a * alpha;
+                if a > 0.001 {
+                    let p = &mut self.buf[(y * self.w + x) as usize];
+                    *p = blend(*p, c, a.min(1.0));
                 }
             }
         }
@@ -209,6 +279,9 @@ impl Canvas<'_> {
                 let r = Rect { y: it.r.y - dy, ..it.r };
                 let clip = Rect { y: it.clip.y - dy, ..it.clip };
                 nb += 1;
+                for sh in &it.shadows {
+                    self.shadow(r, it.rad, sh, it.a, clip);
+                }
                 if it.bg[3] > 0 {
                     self.rrect(r, it.rad, rgb(it.bg), it.a * it.bg[3] as f32 / 255.0, clip);
                 }

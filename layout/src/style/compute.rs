@@ -374,6 +374,9 @@ pub(super) fn compute(
     if let Some(v) = map.get("opacity").and_then(|v| parse_num(v, &c)) {
         s.opacity = v;
     }
+    if let Some(v) = map.get("box-shadow") {
+        s.shadows = super::shadow::parse(v, &c, s.color);
+    }
     if let Some(v) = map.get("z-index").and_then(|v| v.trim().parse().ok()) {
         s.z = v;
     }

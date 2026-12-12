@@ -18,6 +18,7 @@ pub struct Item {
     pub ph: bool,
     pub src: Option<String>,
     pub svg: Option<std::sync::Arc<Img>>,
+    pub shadows: Vec<crate::style::Shadow>,
 }
 pub struct Txt {
     pub r: Rect,
@@ -131,7 +132,7 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
         } else {
             None
         };
-        if s.bg[3] == 0 && s.border.iter().all(|&b| b == 0.0) && !ph && svg.is_none() {
+        if s.bg[3] == 0 && s.border.iter().all(|&b| b == 0.0) && !ph && svg.is_none() && s.shadows.is_empty() {
             continue;
         }
         let src = if dom[i].tag == "img" && ph {
@@ -155,6 +156,7 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
                 ph,
                 src,
                 svg,
+                shadows: s.shadows.clone(),
             },
         ));
     }
