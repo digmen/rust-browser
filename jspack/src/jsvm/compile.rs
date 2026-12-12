@@ -243,7 +243,7 @@ impl Comp {
         self.fs.push(FnC { sc: Rc::new(Scope { names: RefCell::new(FxHashMap::default()), consts: RefCell::new(FxHashSet::default()), strict, arrow, parent: self.fs.last().map(|f| f.sc.clone()) }), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false, kind: if program { 0 } else { (tru(&node["generator"]) as u8) | ((tru(&node["async"]) as u8) << 1) } });
         let exprbody = tru(&node["expression"]);
         let empty: Vec<Value> = Vec::new();
-        let stmts: &Vec<Value> = if exprbody { &empty } else { body["body"].as_array().unwrap() };
+        let stmts: &[Value] = if exprbody { &empty } else { body["body"].as_array().unwrap() };
         let params: &[Value] = if program { &empty } else { node["params"].as_array().unwrap() };
         self.decls.push(scan_decls(params, stmts));
         let mut pats = Vec::new();
