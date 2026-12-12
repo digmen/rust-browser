@@ -182,6 +182,20 @@ fn parse_tree_opt(src: &str, thr: u32, root: bool) -> Option<Value> {
         let (mut c, mut n) = (std::collections::HashMap::new(), 0usize); walk(&v, &mut c, &mut n);
         let mut cv: Vec<_> = c.into_iter().collect(); cv.sort_by(|a, b| b.1.cmp(&a.1));
         eprintln!("MEM parse: узлов {} ({} байт JSON на узел); топ: {:?}", n, j.len() / n.max(1), &cv[..cv.len().min(12)]);
+        // где сидят узлы: по глубине вложенности функций с непустым телом (0 — вне функций); заглушек и всего функций
+        fn walk2(v: &Value, d: usize, h: &mut [usize; 8], stubs: &mut usize, fns: &mut usize) {
+            match v {
+                Value::Object(m) => {
+                    let mut d2 = d;
+                    if let Some(Value::String(t)) = m.get("type") { if is_fn(t) { *fns += 1; if lz_mark(v).is_some() { *stubs += 1; } else if v["body"]["body"].as_array().map_or(false, |a| !a.is_empty()) { d2 = d + 1; } } h[d.min(7)] += 1; }
+                    for x in m.values() { walk2(x, d2, h, stubs, fns); }
+                }
+                Value::Array(a) => { for x in a { walk2(x, d, h, stubs, fns); } }
+                _ => {}
+            }
+        }
+        let (mut h, mut stubs, mut fns) = ([0usize; 8], 0usize, 0usize); walk2(&v, 0, &mut h, &mut stubs, &mut fns);
+        eprintln!("MEM parse: узлы по глубине функций {:?}; функций {}, из них заглушек {}", h, fns, stubs);
     }
     Some(v)
 }
@@ -2301,6 +2315,7 @@ fn serve(vm: &mut VM, h: &V) {
         let num = |i: usize| p.get(i).and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0);
         let (call, argv, run_ms): (&str, Vec<V>, f64) = match p.first().copied() {
             Some("click") => ("click", vec![V::F(num(1)), V::F(num(2)), V::F(num(3))], 1500.0),
+            Some("hover") => ("hover", vec![V::F(num(1)), V::F(num(2)), V::F(num(3))], 100.0),
             Some("scroll") => ("scrollTo", vec![V::F(num(1))], 300.0),
             Some("tick") => ("", vec![], num(1).max(16.0)),
             Some("type") => ("type", vec![V::S(line.splitn(2, ' ').nth(1).unwrap_or("").into())], 300.0),
