@@ -341,7 +341,10 @@ impl VM {
                 let r = match &mut m.borrow_mut().kind { Kind::Iter(xs, i) => if *i < xs.len() { *i += 1; Some(xs[*i - 1].clone()) } else { None }, _ => None };
                 match r { Some(v) => self.iter_result(v, false), None => self.iter_result(V::U, true) }
             }
-            JParse => { let s = self.to_str(&a(0)); let v = self.json_parse(&s); if self.exc.is_some() { return V::U; } let r = a(1); if callable(&r) { let _ = r; } v }
+            JParse => { let s = self.to_str(&a(0)); let v = self.json_parse(&s); if self.exc.is_some() { return V::U; }
+                let r = a(1);
+                if callable(&r) { let root = new_o(&self.pr.object, Kind::Plain); let ke = self.ks(""); self.define_own(&root, ke, v, false); return self.json_revive(&root, V::S("".into()), &r); }
+                v }
             JStringify => {
                 let ind: String = match a(2) { V::F(f) => " ".repeat((f.max(0.0) as usize).min(10)), V::S(s) => s.chars().take(10).collect(), _ => String::new() };
                 let rep = a(1); let holder = new_o(&self.pr.object, Kind::Plain);

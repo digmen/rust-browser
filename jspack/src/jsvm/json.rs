@@ -84,6 +84,34 @@ impl VM {
             _ => None,
         }
     }
+    // JSON.parse(текст, reviver): обход снизу вверх; undefined от reviver удаляет свойство (в массиве оставляет дыру)
+    pub(super) fn json_revive(&mut self, holder: &V, key: V, reviver: &V) -> V {
+        let val = self.get_elem(holder, &key);
+        if self.exc.is_some() { return V::U; }
+        match &val {
+            V::A(a) => {
+                let n = a.borrow().len();
+                for i in 0..n {
+                    let nv = self.json_revive(&val, V::F(i as f64), reviver);
+                    if self.exc.is_some() { return V::U; }
+                    if let Some(e) = a.borrow_mut().get_mut(i) { *e = if matches!(nv, V::U) { V::H } else { nv }; }
+                }
+            }
+            V::O(_) => {
+                for k in self.own_keys(&val, true) {
+                    let ksv = V::S(self.keys[k as usize].clone());
+                    let nv = self.json_revive(&val, ksv, reviver);
+                    if self.exc.is_some() { return V::U; }
+                    if let V::O(m) = &val {
+                        if matches!(nv, V::U) { m.borrow_mut().props.retain(|(x, _)| *x != k); } else { self.define_own(&val, k, nv, false); }
+                    }
+                }
+            }
+            _ => {}
+        }
+        let k = if let V::F(_) = key { V::S(self.to_str(&key)) } else { key };
+        self.call_fn(reviver, holder.clone(), vec![k, val]).unwrap_or(V::U)
+    }
     pub(super) fn json_str(&mut self, v: V, key: &V, holder: &V, rep: &V, ind: &str, cur: &str, out: &mut String, depth: usize) -> bool {
         if depth > 2000 { self.throw_err(1, "Converting circular structure to JSON"); return false; }
         let mut v = v;
@@ -110,7 +138,12 @@ impl VM {
                 if !ind.is_empty() { out.push('\n'); out.push_str(cur); } out.push(']');
             }
             _ => {
-                let keys = self.own_keys(&v, true);
+                let mut keys = self.own_keys(&v, true);
+                // JSON.stringify(x, [«список ключей»]): остаются только названные ключи, в порядке списка
+                if let V::A(w) = rep {
+                    let allow: Vec<Rc<str>> = w.borrow().iter().map(|x| self.to_str(x)).collect();
+                    keys = allow.iter().map(|s| self.ks(s)).filter(|k| keys.contains(k)).collect();
+                }
                 let inner = format!("{}{}", cur, ind); out.push('{'); let mut first = true;
                 for k in keys {
                     let x = self.get_prop(&v, k); if self.exc.is_some() { return false; }
