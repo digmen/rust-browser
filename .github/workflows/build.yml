@@ -4,11 +4,38 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'night/**']
   pull_request:
   workflow_dispatch:
 
 jobs:
+  # Движок JS на Linux: машина стартует быстрее macOS, тесты движка не зависят от окна.
+  engine-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: jspack
+      - name: Сборка движка JS (jsvm)
+        working-directory: jspack
+        run: cargo build --release
+      - name: Тесты движка JS против эталона node
+        env:
+          TMO: 1800
+        run: |
+          bash jspack/tests/run.sh -v 2>&1 | while IFS= read -r l; do echo "$(date +%H:%M:%S) $l"; done | tee /tmp/js_ts.txt || true
+          sed -E 's/^[0-9:]+ //' /tmp/js_ts.txt > /tmp/js.txt
+          summary=$(grep "тестов пройдено полностью" /tmp/js.txt)
+          full=$(echo "$summary" | sed -E 's/.*полностью: ([0-9]+) из.*/\1/')
+          lines=$(echo "$summary" | sed -E 's/.*совпало: ([0-9]+) из.*/\1/')
+          echo "полностью: $full, строк: $lines"
+          [ "$full" -ge 9 ] && [ "$lines" -ge 412 ]
+
   macos:
     runs-on: macos-latest
     steps:
