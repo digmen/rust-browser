@@ -287,6 +287,7 @@ pub(super) fn compute(
     s.overflow_hidden = ["overflow-x", "overflow-y"].iter().any(|k| {
         matches!(kw(map, k).as_deref(), Some("hidden") | Some("auto") | Some("scroll") | Some("clip") | Some("overlay"))
     });
+    s.ellipsis = kw(map, "text-overflow").map_or(false, |v| v.starts_with("ellipsis"));
     if let Some(v) = kw(map, "background-color") {
         if let Some(col) = parse_color(&v, s.color) {
             s.bg = col;

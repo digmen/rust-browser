@@ -6,6 +6,7 @@
 
 mod abs;
 mod block;
+mod ellipsis;
 mod flex;
 mod grid;
 mod inline;
@@ -148,6 +149,7 @@ impl<'a> L<'a> {
             let items = std::mem::take(&mut self.fixed);
             self.layout_abs(items, Rect { x: 0.0, y: 0.0, w: vw, h: vh });
         }
+        self.apply_ellipsis();
     }
 
     fn is_text(&self, n: usize) -> bool {
