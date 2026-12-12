@@ -135,6 +135,17 @@ pub enum Pos {
 /// Значение `line_height` для `normal` (отрицательное — множитель кегля; это число так не задают).
 pub const LH_NORMAL: f32 = -1.149;
 
+/// Виды маркера списка (`Style::list`).
+pub const LIST_NONE: u8 = 0;
+pub const LIST_DISC: u8 = 1;
+pub const LIST_CIRCLE: u8 = 2;
+pub const LIST_SQUARE: u8 = 3;
+pub const LIST_DECIMAL: u8 = 4;
+pub const LIST_LOWER_ALPHA: u8 = 5;
+pub const LIST_UPPER_ALPHA: u8 = 6;
+pub const LIST_LOWER_ROMAN: u8 = 7;
+pub const LIST_UPPER_ROMAN: u8 = 8;
+
 #[derive(Clone)]
 pub struct Style {
     pub display: Disp,
@@ -172,6 +183,10 @@ pub struct Style {
     /// `overflow-wrap: break-word | anywhere` (и `word-break: break-word`): слово, не влезающее в строку, рвётся
     pub break_word: bool,
     pub text_align: u8,
+    /// линии `text-decoration` (биты: 1 — подчёркивание, 2 — надчёркивание, 4 — зачёркивание); передаются потомкам
+    pub deco: u8,
+    /// `list-style-type` (см. `ListType`), наследуется
+    pub list: u8,
     pub overflow_hidden: bool,
     pub ellipsis: bool,
     pub visible: bool,
@@ -235,6 +250,8 @@ impl Style {
             break_all: false,
             break_word: false,
             text_align: 0,
+            deco: 0,
+            list: LIST_DISC,
             overflow_hidden: false,
             ellipsis: false,
             visible: true,

@@ -19,6 +19,23 @@ fn first_color(g: &str, cur: [u8; 4]) -> Option<[u8; 4]> {
     })
 }
 
+/// Вид маркера по ключевому слову `list-style-type`; незнакомое слово — `None`.
+pub(super) fn list_type(v: &str) -> Option<u8> {
+    use super::*;
+    Some(match v {
+        "none" => LIST_NONE,
+        "disc" => LIST_DISC,
+        "circle" => LIST_CIRCLE,
+        "square" => LIST_SQUARE,
+        "decimal" | "decimal-leading-zero" => LIST_DECIMAL,
+        "lower-alpha" | "lower-latin" => LIST_LOWER_ALPHA,
+        "upper-alpha" | "upper-latin" => LIST_UPPER_ALPHA,
+        "lower-roman" => LIST_LOWER_ROMAN,
+        "upper-roman" => LIST_UPPER_ROMAN,
+        _ => return None,
+    })
+}
+
 fn kw(map: &HashMap<String, String>, k: &str) -> Option<String> {
     map.get(k).map(|s| s.trim().to_ascii_lowercase())
 }
@@ -76,6 +93,8 @@ pub(super) fn compute(
     s.pre = parent.pre;
     s.visible = parent.visible;
     s.text_align = parent.text_align;
+    s.deco = parent.deco;
+    s.list = parent.list;
     let pc = Ctx { fs: parent.font_size, rem: ROOT_FS.with(|r| *r.borrow()), vw: env.vw, vh: env.vh };
     if let Some(v) = kw(map, "font-size") {
         let f = match v.as_str() {
@@ -160,6 +179,19 @@ pub(super) fn compute(
             "right" | "end" | "-webkit-right" => 2,
             _ => 0,
         };
+    }
+    if let Some(v) = kw(map, "text-decoration-line") {
+        s.deco = v.split_ascii_whitespace().fold(0, |m, t| {
+            m | match t {
+                "underline" => 1,
+                "overline" => 2,
+                "line-through" => 4,
+                _ => 0,
+            }
+        });
+    }
+    if let Some(t) = kw(map, "list-style-type").as_deref().and_then(list_type) {
+        s.list = t;
     }
     // ненаследуемые
     if let Some(v) = kw(map, "display") {
@@ -388,6 +420,13 @@ pub(super) fn compute(
             "right" => 2,
             _ => 0,
         };
+    }
+    // линии text-decoration не переходят в inline-block, обтекаемые и вынутые из потока блоки
+    let detached = matches!(s.display, Disp::InlineBlock | Disp::InlineFlex)
+        || s.float != 0
+        || matches!(s.position, Pos::Absolute | Pos::Fixed);
+    if detached && !map.contains_key("text-decoration-line") {
+        s.deco = 0;
     }
     s
 }

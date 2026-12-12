@@ -10,6 +10,13 @@ pub mod svg;
 pub const UA: &str = r#"
 html, body, div, p, section, article, header, footer, nav, main, aside, h1, h2, h3, h4, h5, h6, ul, ol, li, form, figure, figcaption, blockquote, pre, hr, dl, dt, dd, fieldset, legend, address, details, summary, center, menu, dialog, search { display: block }
 li { display: list-item }
+ul { list-style-type: disc }
+ul ul, ol ul { list-style-type: circle }
+ul ul ul, ul ol ul, ol ul ul, ol ol ul { list-style-type: square }
+ol { list-style-type: decimal }
+a:link { color: #0000ee; text-decoration: underline }
+u, ins { text-decoration: underline }
+s, strike, del { text-decoration: line-through }
 head, script, style, link, meta, title, template, noscript, base, datalist, param, source, track, area, map, [hidden], dialog:not([open]) { display: none }
 body { margin: 8px }
 p, blockquote, figure, dl, ul, ol, menu { margin-top: 1em; margin-bottom: 1em }

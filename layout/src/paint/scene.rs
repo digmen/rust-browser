@@ -340,6 +340,18 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
             },
         ));
     }
+    // линии text-decoration и маркеры списков
+    {
+        let env = super::decor::Env { layer: &layer, alpha: &alpha, clip: &clip, fixed: &fixed };
+        let mut d = super::decor::Decor::default();
+        super::decor::lines(dom, &st, &l, &env, &mut d);
+        super::decor::markers(dom, &st, &l, fonts, &env, l.texts.len() + 2 * n, &mut d);
+        for (ly, node, it) in d.items {
+            order.push((ly, pos[node]));
+            items.push((ly, node, it));
+        }
+        texts.extend(d.texts);
+    }
     let mut idx: Vec<usize> = (0..items.len()).collect();
     idx.sort_by_key(|&k| (order[k], k));
     let mut taken: Vec<Option<_>> = items.into_iter().map(Some).collect();
