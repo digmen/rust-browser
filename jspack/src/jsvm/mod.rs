@@ -4,7 +4,6 @@
 //
 // Все модули ниже — дочерние: общие типы и функции видны им через `use super::*`,
 // поэтому здесь только список модулей и общие импорты.
-#![allow(unused_imports)]
 use oxc::allocator::Allocator;
 use oxc::parser::Parser;
 use oxc::span::SourceType;
@@ -36,24 +35,15 @@ use ins::*;
 use astutil::*;
 use loopfn::*;
 use compile::*;
-use compile_class::*;
-use compile_stmt::*;
-use compile_expr::*;
 use install::*;
 use value::*;
 use convert::*;
 use arith::*;
 use vm::*;
-use object::*;
-use iter::*;
-use array::*;
-use json::*;
 use nat::*;
-use native::*;
 use setup::*;
 use strings::*;
 use collections::*;
-use exec::*;
 use regex::*;
 use async_loop::*;
 use typed::*;

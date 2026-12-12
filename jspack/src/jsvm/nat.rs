@@ -1,8 +1,6 @@
 // Номера встроенных функций.
-use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-#[allow(dead_code)]
 pub(super) enum Nat {
     Log, M1(u8), Max, Min, Pow, Random, Imul, Atan2, Hypot,
     CharCodeAt, IndexOf, LastIndexOf, Slice, Substring, Substr, ToLower, ToUpper, Trim, TrimStart, TrimEnd, CharAt, StartsWith, EndsWith, Includes,
@@ -11,7 +9,7 @@ pub(super) enum Nat {
     ReTest, ReExec, ReToString,
     Push, Pop, Shift, Unshift, Splice, Join, Reverse, Sort, ForEach, Map, Filter, Reduce, ReduceRight, ASome, Every, Find, FindIndex, FindLast, FindLastIndex,
     Fill, Keys, Values, Entries, Flat, FlatMap, ArrToString, IsArray, ArrFrom, ArrOf,
-    OKeys, OValues, OEntries, OAssign, OCreate, ODefProp, ODefProps, OGetDesc, OGetDescs, OGetNames, OGetSyms, OGetProto, OSetProto, ProtoGet, ProtoSet, RApply, RConstruct, RGet, RSet, RHas, RDelete, ROwnKeys, RDefProp, RTrue, OIdent, OFalse, OTrue, OIs, OFreeze(u8), OIsFrozen(u8), OFromEntries,
+    OKeys, OValues, OEntries, OAssign, OCreate, ODefProp, ODefProps, OGetDesc, OGetDescs, OGetNames, OGetSyms, OGetProto, OSetProto, ProtoGet, ProtoSet, RApply, RConstruct, RGet, RSet, RHas, RDelete, ROwnKeys, RDefProp, OIs, OFreeze(u8), OIsFrozen(u8), OFromEntries,
     HasOwn, OToString, ValueOf, IsProtoOf, PropIsEnum,
     FCall, FApply, FBind, FToString, RetGlobal, Noop,
     NToString, ToFixed, NIsFinite, NIsNaN, NIsInt, ParseInt, ParseFloat, GIsNaN, GIsFinite, BoolToString,

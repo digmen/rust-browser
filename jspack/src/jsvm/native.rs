@@ -121,7 +121,6 @@ impl VM {
                 match &o { V::O(m) => m.borrow_mut().proto = p, V::C(c) => self.fobj(c).borrow_mut().proto = p, V::Re(r) => self.reobj(r).borrow_mut().proto = p, _ => {} }
                 o
             }
-            OIdent => a(0), OFalse => V::B(false), OTrue => V::B(true),
             OFreeze(l) => { if let V::O(o) = &a(0) { let mut ob = o.borrow_mut(); if !ob.hidden.contains(&NOEXT) { ob.hidden.push(NOEXT) } if l == 3 && !ob.hidden.contains(&FROZEN) { ob.hidden.push(FROZEN) } } a(0) }
             OIsFrozen(l) => { let r = match &a(0) { V::O(o) => { let ob = o.borrow(); let f = ob.hidden.contains(&FROZEN); let ne = ob.hidden.contains(&NOEXT); match l { 3 => f || (ne && ob.props.is_empty()), 2 => ne, _ => !ne } } _ => l != 1 }; V::B(r) }
             OIs => { let (x, y) = (a(0), a(1)); V::B(match (&x, &y) { (V::F(p), V::F(q)) => (p.is_nan() && q.is_nan()) || (p == q && p.is_sign_negative() == q.is_sign_negative()), _ => seq_eq(&x, &y) }) }
@@ -158,7 +157,6 @@ impl VM {
             }
             ROwnKeys => { let o = a(0); let ks = self.own_keys(&o, false); let mut v: Vec<V> = ks.into_iter().map(|k| V::S(self.keys[k as usize].clone())).collect(); if let V::O(m) = &o { let syms: Vec<u32> = m.borrow().props.iter().map(|x| x.0).filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).collect(); for k in syms { v.push(V::Sym(k)); } } arr(v) }
             RDefProp => { let _ = self.native(ODefProp, V::U, args, false); V::B(self.exc.is_none()) }
-            RTrue => V::B(true),
             HasOwn => { let k = self.prop_key(&a(0)); V::B(self.own_has(&this, k)) }
             OToString => {
                 if let V::O(_) = &this { let t = self.get_prop(&this, self.kk.tostringtag); if let V::S(s) = t { return V::S(format!("[object {}]", s).into()); } }
