@@ -5,7 +5,7 @@
 #   tests/run.sh            прогнать всё, показать итог (расходящиеся тесты — списком)
 #   tests/run.sh -v         то же + diff (ожидалось '<', получилось '>') для каждого расхождения
 #   tests/run.sh 04 11      только тесты, имя которых содержит «04» или «11»
-#   tests/run.sh --update   пересоздать эталоны из node (нужен установленный node)
+#   tests/run.sh --update   пересоздать эталоны из node (нужен установленный node); тесты с «эталон вручную» в первой строке пропускаются
 #
 # Сравнивается только stdout: строки со временем и размерами движок пишет в stderr, их здесь нет.
 # Переменные: JSVM=путь к бинарнику (по умолчанию target/release/jsvm), TMO=таймаут на тест в секундах.
@@ -46,6 +46,7 @@ for src in tests/js/*.js; do
   cat tests/js/_prelude.js "$src" > "$combined"
   exp="tests/expected/$name.txt"
   if [ $update -eq 1 ]; then
+    if head -1 "$src" | grep -q 'эталон вручную'; then echo "пропущен (эталон вручную): $name"; continue; fi
     node "$combined" > "$exp" 2>/dev/null
     echo "эталон: $name ($(wc -l < "$exp") строк)"
     continue

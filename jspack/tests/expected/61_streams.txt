@@ -1,0 +1,34 @@
+false
+true
+{value: 1, done: false} {value: 2, done: false} {value: 3, done: false} {value: undefined, done: true}
+false
+TypeError
+start
+a b
+бум
+нет
+closed ok
+["x", "y", "z"] ["x", "y", "z"] true
+["q", "w", "e"]
+["A", "a!", "B", "b!", "end"]
+["1", "2"]
+1
+["a", "b"] true true
+["a", "b", 10, 20]
+не пишется
+привет, мир €😀 true
+2 Uint8Array [208, 191, 209, 128, 208, 184]
+true false
+200000 true true
+TypeError
+hi!
+true
+abcdef
+héllo мир
+ab ab
+3 1
+10 4
+2
+[1, 2, 3]
+["a", "b"]
+конец
