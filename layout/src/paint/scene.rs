@@ -79,16 +79,30 @@ fn tree_order(dom: &[crate::html::Node]) -> Vec<usize> {
     pos
 }
 
+/// Сцена страницы; таблица стилей каждый раз разбирается заново.
 pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
+    let env = css::Env { vw, vh, dpr };
+    let (sheet, _) = crate::sheet(p, &env);
+    build_with(p, fonts, vw, vh, dpr, &sheet)
+}
+
+/// Сцена страницы с кэшем стилей: css разбирается только когда он или размер окна изменился.
+pub fn build_cached(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, cache: &mut crate::StyleCache) -> Scene {
+    let env = css::Env { vw, vh, dpr };
+    let sheet = cache.get(p, &env);
+    build_with(p, fonts, vw, vh, dpr, sheet)
+}
+
+/// Вторая половина: дерево + готовая таблица стилей → сцена (каскад, раскладка, рисование).
+pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &css::Sheet) -> Scene {
     let t0 = Instant::now();
     if let Ok(path) = std::env::var("SNAP_SAVE") {
         let _ = std::fs::write(path, crate::snapshot::to_html(p));
     }
     let env = css::Env { vw, vh, dpr };
-    let (sheet, _) = crate::sheet(p, &env);
-    let dom_full = style::with_pseudo(&p.dom, &sheet);
+    let dom_full = style::with_pseudo(&p.dom, sheet);
     let dom: &[crate::html::Node] = &dom_full;
-    let st: Vec<Style> = style::compute_all(dom, &sheet, &env);
+    let st: Vec<Style> = style::compute_all(dom, sheet, &env);
     let mut l = L::new(dom, &st, fonts, vw, vh);
     l.base = p.url.clone();
     l.run();

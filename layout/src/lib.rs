@@ -103,3 +103,80 @@ pub fn sheet(p: &Page, env: &css::Env) -> (css::Sheet, usize) {
     }
     (sheet, ncss)
 }
+
+/// Подготовленные стили: разобранная таблица и ключ, по которому её можно не разбирать заново.
+/// Ключ — хэш текстов <style>, адресов и размеров/дат css-файлов и размеров окна (от них зависят @media).
+/// Пока ключ тот же, кадр берёт готовую таблицу; изменился любой стиль или размер окна — разбор заново.
+#[derive(Default)]
+pub struct StyleCache {
+    key: Option<u64>,
+    sheet: css::Sheet,
+    /// сколько раз таблицу пришлось разбирать (для замеров и тестов)
+    pub parses: usize,
+}
+
+impl StyleCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Готовая таблица стилей страницы; разбирает css только если ключ изменился.
+    pub fn get(&mut self, p: &Page, env: &css::Env) -> &css::Sheet {
+        let k = style_key(p, env);
+        if self.key != Some(k) {
+            self.sheet = sheet(p, env).0;
+            self.key = Some(k);
+            self.parses += 1;
+        }
+        &self.sheet
+    }
+}
+
+/// Хэш всего, от чего зависит таблица стилей. Файлы css не читаются, берутся только размер и дата.
+pub fn style_key(p: &Page, env: &css::Env) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (env.vw.to_bits(), env.vh.to_bits(), env.dpr.to_bits()).hash(&mut h);
+    for nd in &p.dom {
+        if nd.tag == "style" {
+            nd.text.hash(&mut h);
+            for &k in &nd.kids {
+                p.dom[k].text.hash(&mut h);
+            }
+        } else if nd.tag == "link" {
+            nd.attr("rel").hash(&mut h);
+            nd.attr("href").hash(&mut h);
+        }
+    }
+    for (u, f) in &p.list {
+        u.hash(&mut h);
+        f.hash(&mut h);
+        if let Ok(m) = std::fs::metadata(f) {
+            m.len().hash(&mut h);
+            m.modified().ok().hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page(css: &str) -> Page {
+        Page { dom: html::parse(&format!("<style>{css}</style><p>x</p>")), list: vec![], url: String::new() }
+    }
+
+    #[test]
+    fn style_cache_parses_once_per_change() {
+        let mut c = StyleCache::new();
+        let env = css::Env { vw: 800.0, vh: 600.0, dpr: 1.0 };
+        c.get(&page("p{color:red}"), &env);
+        c.get(&page("p{color:red}"), &env);
+        assert_eq!(c.parses, 1);
+        c.get(&page("p{color:blue}"), &env);
+        assert_eq!(c.parses, 2);
+        c.get(&page("p{color:blue}"), &css::Env { vw: 400.0, vh: 600.0, dpr: 1.0 });
+        assert_eq!(c.parses, 3);
+    }
+}
