@@ -24,7 +24,7 @@ impl VM {
                     Some(V::Acc(a)) => self.call_getter(a.0.clone(), o),
                     Some(v) => v,
                     None => {
-                        let p = { let mb = m.borrow(); if k == self.k_length { if let Kind::Prim(V::S(s)) = &mb.kind { return V::F(s.encode_utf16().count() as f64); } }
+                        let p = { let mb = m.borrow(); if let Kind::Proxy(_) = &mb.kind { drop(mb); return self.px_get(m, k, o); } if k == self.k_length { if let Kind::Prim(V::S(s)) = &mb.kind { return V::F(s.encode_utf16().count() as f64); } }
                             if let Kind::Typed(t) = &mb.kind { let ks = &self.keys[k as usize]; if is_index(ks) { return t.get(ks.parse().unwrap_or(usize::MAX)); } } mb.proto.clone() };
                         self.lookup(p, k, o)
                     }
@@ -79,6 +79,7 @@ impl VM {
                 V::O(m) => {
                     let mb = m.borrow();
                     if let Some((_, v)) = mb.props.at(k) { let v = v.clone(); drop(mb); return match v { V::Acc(a) => self.call_getter(a.0.clone(), recv), v => v }; }
+                    if let Kind::Proxy(_) = &mb.kind { drop(mb); let m = m.clone(); return self.px_get(&m, k, recv); }
                     mb.proto.clone()
                 }
                 V::C(c) => match c.obj.get() { Some(m) => V::O(m.clone()), None => self.pr.function.clone() },
@@ -92,12 +93,14 @@ impl VM {
     pub(super) fn set_prop(&mut self, o: &V, k: u32, v: V) {
         match o {
             V::O(m) => {
+                let mut px = false;
                 let acc = {
                     let mut mb = m.borrow_mut();
-                    let fz = !mb.hidden.is_empty() && mb.hidden.contains(&FROZEN);
-                    match mb.props.at_mut(k) { Some(x) => { if let V::Acc(a) = &x.1 { Some(a.1.clone()) } else { if !fz { x.1 = v; } return; } } None => None }
+                    let fz = !mb.hidden.is_empty() && mb.hidden.iter().any(|&h| h == FROZEN || h == (k | RO));
+                    match mb.props.at_mut(k) { Some(x) => { if let V::Acc(a) = &x.1 { Some(a.1.clone()) } else { if !fz { x.1 = v; } return; } } None => { px = matches!(mb.kind, Kind::Proxy(_)); None } }
                 };
                 if let Some(st) = acc { self.call_setter(st, o, v); return; }
+                if px { self.px_set(m, k, v, o); return; }
                 if self.n_setters > 0 || k == self.kk.proto { if let Some(st) = self.find_setter(o, k) { self.call_setter(st, o, v); return; } }
                 let mut mb = m.borrow_mut(); if !mb.hidden.is_empty() && mb.hidden.contains(&NOEXT) { return; } mb.props.push((k, v));
             }
@@ -187,6 +190,7 @@ impl VM {
     pub(super) fn has_prop(&mut self, o: &V, k: u32) -> bool {
         let mut p = o.clone();
         for _ in 0..10000 {
+            if let V::O(m) = &p { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return self.px_has(&m, k); } }
             if self.own_has(&p, k) { return true; }
             p = self.proto_of(&p); if matches!(p, V::N | V::U) { return false; }
         }
@@ -194,7 +198,7 @@ impl VM {
     }
     pub(super) fn own_has(&mut self, o: &V, k: u32) -> bool {
         match o {
-            V::O(m) => m.borrow().props.pos(k).is_some(),
+            V::O(m) => { let mb = m.borrow(); if mb.props.pos(k).is_some() { return true; } if let Kind::Proxy(p) = &mb.kind { let t = p.0.clone(); drop(mb); return self.own_has(&t, k); } false }
             V::C(c) => k == self.kk.prototype || c.obj.get().map_or(false, |m| m.borrow().props.pos(k).is_some()),
             V::Re(r) => &*self.keys[k as usize] == "lastIndex" || r.obj.get().map_or(false, |m| m.borrow().props.pos(k).is_some()),
             V::A(a) => k == self.k_length || { let s = &self.keys[k as usize]; is_index(s) && s.parse::<usize>().ok().and_then(|i| a.borrow().get(i).map(|x| !matches!(x, V::H))).unwrap_or(false) } || self.arr_extra(a).map_or(false, |ps| ps.iter().any(|(x, _)| *x == k)),
@@ -254,6 +258,7 @@ impl VM {
     // собственные ключи: целые по возрастанию, затем строки в порядке добавления; символьные пропускаются
     pub(super) fn own_keys(&mut self, o: &V, enum_only: bool) -> Vec<u32> {
         let raw: Vec<u32> = match o {
+            V::O(m) if matches!(m.borrow().kind, Kind::Proxy(_)) => { let m = m.clone(); self.px_own_keys(&m, enum_only) }
             V::O(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() }
             V::C(c) => match c.obj.get() { Some(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() } None => vec![] },
             V::Re(r) => match r.obj.get() { Some(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() } None => vec![] },
@@ -281,11 +286,14 @@ impl VM {
         match v {
             V::U => "Undefined", V::N => "Null", V::A(_) => "Array", V::S(_) => "String", V::F(_) => "Number", V::B(_) => "Boolean",
             V::C(_) | V::Nat(_) => "Function", V::Re(_) => "RegExp", V::Sym(_) => "Symbol",
-            V::O(o) => match &o.borrow().kind { Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..) => "Function", Kind::Promise(_) => "Promise", Kind::Err => "Error", Kind::Date(_) => "Date", Kind::Map(_) => "Map", Kind::Set(_) => "Set", Kind::Iter(..) => "Array Iterator", _ => "Object" },
+            V::O(o) => match &o.borrow().kind { Kind::Proxy(p) => self.obj_tag(&p.0), Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..) => "Function", Kind::Promise(_) => "Promise", Kind::Err => "Error", Kind::Date(_) => "Date", Kind::Map(_) => "Map", Kind::Set(_) => "Set", Kind::Iter(..) => "Array Iterator", _ => "Object" },
             _ => "Object",
         }
     }
     pub(super) fn descriptor(&mut self, o: &V, k: u32) -> V {
+        if let V::O(m) = o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return self.px_gopd(&m, k); } }
+        let (mut wr, mut cf) = (true, true);
+        if let V::O(m) = o { let mb = m.borrow(); if !mb.hidden.is_empty() { let fz = mb.hidden.contains(&FROZEN); wr = !(fz || mb.hidden.contains(&(k | RO))); cf = !fz; } }
         let found: Option<(V, bool)> = match o {
             V::O(m) => { let mb = m.borrow(); mb.props.at(k).map(|(_, v)| (v.clone(), !mb.hidden.contains(&k))) }
             V::C(c) => { if k == self.kk.prototype { Some((self.fn_prototype(c), false)) } else { c.obj.get().and_then(|m| { let mb = m.borrow(); mb.props.at(k).map(|(_, v)| (v.clone(), !mb.hidden.contains(&k))) }) } }
@@ -297,13 +305,14 @@ impl VM {
         let (kv, kg, kset, ke, kc, kw) = (self.kk.value, self.kk.get, self.kk.set, self.kk.enumerable, self.kk.configurable, self.kk.writable);
         if let V::O(dm) = &d {
             let mut dm = dm.borrow_mut();
-            match v { V::Acc(acc) => { dm.props.push((kg, acc.0.clone())); dm.props.push((kset, acc.1.clone())); } v => { dm.props.push((kv, v)); dm.props.push((kw, V::B(true))); } }
-            dm.props.push((ke, V::B(en))); dm.props.push((kc, V::B(true)));
+            match v { V::Acc(acc) => { dm.props.push((kg, acc.0.clone())); dm.props.push((kset, acc.1.clone())); } v => { dm.props.push((kv, v)); dm.props.push((kw, V::B(wr))); } }
+            dm.props.push((ke, V::B(en))); dm.props.push((kc, V::B(cf)));
         }
         d
     }
     pub(super) fn define_by_desc(&mut self, o: &V, k: u32, d: &V) {
         if !matches!(d, V::O(_)) { self.throw_err(1, "Property description must be an object"); return; }
+        if let V::O(m) = o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); if !self.px_define(&m, k, d) && self.exc.is_none() { let nm = self.key_disp(k); self.throw_err(1, &format!("'defineProperty' on proxy: trap returned falsish for property '{}'", nm)); } return; } }
         let (kg, kset, kv, ke) = (self.kk.get, self.kk.set, self.kk.value, self.kk.enumerable);
         let hg = self.has_prop(d, kg); let hs = self.has_prop(d, kset);
         let existed = self.own_has(o, k);
@@ -320,7 +329,10 @@ impl VM {
             self.define_own(o, k, V::Acc(Rc::new((g, s))), !en);
         } else {
             let v = if self.has_prop(d, kv) { self.get_prop(d, kv) } else if existed { self.get_prop(o, k) } else { V::U };
+            let kw = self.kk.writable; let ro_old = if let V::O(m) = o { m.borrow().hidden.contains(&(k | RO)) } else { false };
+            let wr = if self.has_prop(d, kw) { let w = self.get_prop(d, kw); truthy(&w) } else if existed { !ro_old } else { false };
             self.define_own(o, k, v, !en);
+            if let V::O(m) = o { let mut mb = m.borrow_mut(); mb.hidden.retain(|x| *x != (k | RO)); if !wr { mb.hidden.push(k | RO); } }
         }
     }
     // ошибка при смене прототипа: нерасширяемый объект или цикл в цепочке

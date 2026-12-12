@@ -1,0 +1,192 @@
+// Proxy и согласованность Reflect: ловушки get/set/has/deleteProperty/ownKeys/getOwnPropertyDescriptor/defineProperty/
+// getPrototypeOf/apply/construct. Прокси — обычный объект с видом Kind::Proxy(цель, обработчик); горячий путь свойств
+// его не знает: проверка стоит только там, где свойство не нашлось (промах), так что чтение и запись своих полей не замедляются.
+use super::*;
+use super::object::same_ref;
+
+// бит «только для чтения» у ключа в списке hidden (рядом с метками FROZEN и NOEXT)
+pub(super) const RO: u32 = 1 << 31;
+
+pub(super) fn is_proxy(v: &V) -> bool { matches!(v, V::O(o) if matches!(o.borrow().kind, Kind::Proxy(_))) }
+// цель прокси, пока это прокси (для Array.isArray и подписи типа)
+pub(super) fn proxy_target(v: &V) -> V {
+    let mut cur = v.clone();
+    for _ in 0..64 { let nx = match &cur { V::O(o) => match &o.borrow().kind { Kind::Proxy(p) => Some(p.0.clone()), _ => None }, _ => None }; match nx { Some(x) => cur = x, None => break } }
+    cur
+}
+
+impl VM {
+    pub(super) fn key_v(&self, k: u32) -> V { if self.sym_key(k) { V::Sym(k) } else { V::S(self.keys[k as usize].clone()) } }
+    // (цель, обработчик, ловушка); None — брошено исключение (прокси отозван или чтение ловушки упало)
+    fn px_trap(&mut self, m: &Rc<RefCell<Obj>>, name: &str) -> Option<(V, V, V)> {
+        let (t, h) = match &m.borrow().kind { Kind::Proxy(p) => (p.0.clone(), p.1.clone()), _ => return None };
+        if matches!(h, V::N) { self.throw_err(1, &format!("Cannot perform '{}' on a proxy that has been revoked", name)); return None; }
+        let kn = self.ks(name); let tr = self.get_prop(&h, kn); if self.exc.is_some() { return None; }
+        if !matches!(tr, V::U | V::N) && !callable(&tr) { self.throw_err(1, &format!("{} is not a function", name)); return None; }
+        Some((t, h, tr))
+    }
+    pub(super) fn px_get(&mut self, m: &Rc<RefCell<Obj>>, k: u32, recv: &V) -> V {
+        let Some((t, h, tr)) = self.px_trap(m, "get") else { return V::U };
+        if matches!(tr, V::U | V::N) { return self.get_prop_recv(&t, k, recv); }
+        let kv = self.key_v(k);
+        self.call_fn(&tr, h, vec![t, kv, recv.clone()]).unwrap_or(V::U)
+    }
+    pub(super) fn px_set(&mut self, m: &Rc<RefCell<Obj>>, k: u32, v: V, recv: &V) -> bool {
+        let Some((t, h, tr)) = self.px_trap(m, "set") else { return false };
+        if matches!(tr, V::U | V::N) { let r = if is_proxy(recv) { None } else { Some(recv) }; return self.reflect_set(&t, k, v, r); }
+        let kv = self.key_v(k);
+        match self.call_fn(&tr, h, vec![t, kv, v, recv.clone()]) { Some(r) => truthy(&r), None => false }
+    }
+    pub(super) fn px_has(&mut self, m: &Rc<RefCell<Obj>>, k: u32) -> bool {
+        let Some((t, h, tr)) = self.px_trap(m, "has") else { return false };
+        if matches!(tr, V::U | V::N) { return self.has_prop(&t, k); }
+        let kv = self.key_v(k);
+        match self.call_fn(&tr, h, vec![t, kv]) { Some(r) => truthy(&r), None => false }
+    }
+    pub(super) fn px_delete(&mut self, m: &Rc<RefCell<Obj>>, k: u32) -> bool {
+        let Some((t, h, tr)) = self.px_trap(m, "deleteProperty") else { return false };
+        if matches!(tr, V::U | V::N) { return self.del_prop(&t, k); }
+        let kv = self.key_v(k);
+        match self.call_fn(&tr, h, vec![t, kv]) { Some(r) => truthy(&r), None => false }
+    }
+    // все собственные ключи, которые вернула ловушка (включая символы); без ловушки — ключи цели
+    pub(super) fn px_own_keys_all(&mut self, m: &Rc<RefCell<Obj>>) -> Vec<u32> {
+        let Some((t, h, tr)) = self.px_trap(m, "ownKeys") else { return vec![] };
+        if matches!(tr, V::U | V::N) {
+            let mut ks = self.own_keys(&t, false);
+            if let V::O(tm) = &t { let syms: Vec<u32> = tm.borrow().props.iter().map(|x| x.0).filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).collect(); ks.extend(syms); }
+            return ks;
+        }
+        let Some(r) = self.call_fn(&tr, h, vec![t]) else { return vec![] };
+        let Some(items) = self.arr_like(&r) else { return vec![] };
+        let mut out = Vec::new();
+        for x in items { match x { V::Sym(k) => out.push(k), V::S(s) => out.push(self.ks(&s)), _ => { self.throw_err(1, "ownKeys trap result must be an array of strings or symbols"); return vec![]; } } }
+        out
+    }
+    pub(super) fn px_own_keys(&mut self, m: &Rc<RefCell<Obj>>, enum_only: bool) -> Vec<u32> {
+        let all = self.px_own_keys_all(m);
+        if !enum_only || self.exc.is_some() { return all; }
+        let mut out = Vec::new();
+        for k in all {
+            if self.sym_key(k) { continue; }
+            let d = self.px_gopd(m, k); if self.exc.is_some() { return out; }
+            if matches!(d, V::O(_)) { let ke = self.kk.enumerable; let e = self.get_prop(&d, ke); if truthy(&e) { out.push(k); } }
+        }
+        out
+    }
+    pub(super) fn px_gopd(&mut self, m: &Rc<RefCell<Obj>>, k: u32) -> V {
+        let Some((t, h, tr)) = self.px_trap(m, "getOwnPropertyDescriptor") else { return V::U };
+        if matches!(tr, V::U | V::N) { return self.descriptor(&t, k); }
+        let kv = self.key_v(k);
+        self.call_fn(&tr, h, vec![t, kv]).unwrap_or(V::U)
+    }
+    pub(super) fn px_define(&mut self, m: &Rc<RefCell<Obj>>, k: u32, d: &V) -> bool {
+        let Some((t, h, tr)) = self.px_trap(m, "defineProperty") else { return false };
+        if matches!(tr, V::U | V::N) { self.define_by_desc(&t, k, d); return self.exc.is_none(); }
+        let kv = self.key_v(k);
+        match self.call_fn(&tr, h, vec![t, kv, d.clone()]) { Some(r) => truthy(&r), None => false }
+    }
+    pub(super) fn px_get_proto(&mut self, m: &Rc<RefCell<Obj>>) -> V {
+        let Some((t, h, tr)) = self.px_trap(m, "getPrototypeOf") else { return V::U };
+        if matches!(tr, V::U | V::N) { return self.proto_of(&t); }
+        self.call_fn(&tr, h, vec![t]).unwrap_or(V::U)
+    }
+    pub(super) fn px_call(&mut self, m: &Rc<RefCell<Obj>>, this: V, args: Vec<V>) -> V {
+        let Some((t, h, tr)) = self.px_trap(m, "apply") else { return V::U };
+        if matches!(tr, V::U | V::N) { return self.call_fn(&t, this, args).unwrap_or(V::U); }
+        self.call_fn(&tr, h, vec![t, this, arr(args)]).unwrap_or(V::U)
+    }
+    pub(super) fn px_construct(&mut self, m: &Rc<RefCell<Obj>>, args: Vec<V>, nt: V) -> V {
+        let Some((t, h, tr)) = self.px_trap(m, "construct") else { return V::U };
+        if matches!(tr, V::U | V::N) { return self.construct_with(t.clone(), args, t); }
+        let Some(r) = self.call_fn(&tr, h, vec![t, arr(args), nt]) else { return V::U };
+        if !matches!(r, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) { return self.throw_err(1, "proxy [[Construct]] must return an object"); }
+        r
+    }
+    // new f(...args) с заданным new.target: общий путь для Reflect.construct и прокси без ловушки construct
+    pub(super) fn construct_with(&mut self, f: V, args: Vec<V>, nt: V) -> V {
+        let p = self.get_prop(&nt, self.kk.prototype); if self.exc.is_some() { return V::U; }
+        let p = if matches!(p, V::O(_) | V::C(_) | V::N) { p } else { self.pr.object.clone() };
+        let th = new_o(&p, Kind::Plain);
+        self.new_target = true; let k = args.len(); self.st.extend(args);
+        let r = self.invoke(f, th.clone(), k); if self.exc.is_some() { return V::U; }
+        if matches!(r, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) { r } else { th }
+    }
+    // чтение с получателем: геттеры вызываются с this = recv (Reflect.get(цель, ключ, получатель))
+    pub(super) fn get_prop_recv(&mut self, o: &V, k: u32, recv: &V) -> V {
+        if let V::O(m) = o {
+            if same_ref(o, recv) { return self.get_prop(o, k); }
+            if matches!(m.borrow().kind, Kind::Proxy(_)) { return self.px_get(m, k, recv); }
+            let own = m.borrow().props.at(k).map(|(_, v)| v.clone());
+            return match own {
+                Some(V::Acc(a)) => self.call_getter(a.0.clone(), recv),
+                Some(v) => v,
+                None => { if matches!(m.borrow().kind, Kind::Typed(_) | Kind::Prim(_)) { return self.get_prop(o, k); } let p = m.borrow().proto.clone(); self.lookup(p, k, recv) }
+            };
+        }
+        self.get_prop(o, k)
+    }
+    // запись с результатом «получилось»: false для замороженного, нерасширяемого и с отказом ловушки (Reflect.set)
+    pub(super) fn reflect_set(&mut self, o: &V, k: u32, v: V, recv: Option<&V>) -> bool {
+        if let V::O(m) = o {
+            if matches!(m.borrow().kind, Kind::Proxy(_)) { let r = match recv { Some(r) => r.clone(), None => o.clone() }; let m = m.clone(); return self.px_set(&m, k, v, &r); }
+            let (own, ro, ne) = { let mb = m.borrow(); (mb.props.at(k).map(|(_, x)| x.clone()), !mb.hidden.is_empty() && mb.hidden.iter().any(|&h| h == FROZEN || h == (k | RO)), !mb.hidden.is_empty() && mb.hidden.contains(&NOEXT)) };
+            let rv = recv.cloned().unwrap_or_else(|| o.clone());
+            match own {
+                Some(V::Acc(a)) => { if matches!(a.1, V::U) { return false; } self.call_setter(a.1.clone(), &rv, v); return self.exc.is_none(); }
+                Some(_) => { if ro { return false; } }
+                None => {
+                    if let Some(st) = self.find_setter(o, k) { if matches!(st, V::U) { return false; } self.call_setter(st, &rv, v); return self.exc.is_none(); }
+                    if ne { return false; }
+                }
+            }
+            if let Some(r) = recv { let r = proxy_target(r); if matches!(r, V::O(_)) && !same_ref(&r, o) { self.set_prop(&r, k, v); return self.exc.is_none(); } }
+        }
+        self.set_prop(o, k, v); self.exc.is_none()
+    }
+    pub(super) fn del_prop(&mut self, o: &V, k: u32) -> bool {
+        match o {
+            V::O(m) => {
+                if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return self.px_delete(&m, k); }
+                let mut mb = m.borrow_mut();
+                if !mb.hidden.is_empty() && mb.hidden.contains(&FROZEN) && mb.props.pos(k).is_some() { return false; }
+                mb.props.remove_key(k); true
+            }
+            V::C(c) => { self.fobj(c).borrow_mut().props.remove_key(k); true }
+            V::Re(r) => { if let Some(m) = r.obj.get() { m.borrow_mut().props.remove_key(k) } true }
+            V::A(x) => { let s = self.keys[k as usize].clone(); if is_index(&s) { if let Some(e) = x.borrow_mut().get_mut(s.parse::<usize>().unwrap()) { *e = V::H; } } true }
+            _ => true,
+        }
+    }
+    // push на прокси массива: каждая запись идёт через ловушку set (индексы, затем length)
+    pub(super) fn px_push(&mut self, this: &V, args: &[V]) -> V {
+        let l = self.get_prop(this, self.k_length); if self.exc.is_some() { return V::U; }
+        let len = self.num(&l); let len = if len.is_nan() { 0.0 } else { len };
+        for (i, x) in args.iter().enumerate() { self.set_elem(this, &V::F(len + i as f64), x.clone()); if self.exc.is_some() { return V::U; } }
+        let n = len + args.len() as f64; self.set_prop(this, self.k_length, V::F(n)); V::F(n)
+    }
+    pub(super) fn proxy_native(&mut self, n: Nat, args: &[V], nt: bool) -> V {
+        let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
+        match n {
+            Nat::ProxyRevoke => {
+                let d = match self.cur_data.take() { Some(d) => d, None => return V::U };
+                if let V::O(m) = &d[0] { if let Kind::Proxy(p) = &mut m.borrow_mut().kind { p.1 = V::N; } }
+                V::U
+            }
+            _ => {
+                if n == Nat::ProxyCtor && !nt { return self.throw_err(1, "Constructor Proxy requires 'new'"); }
+                let (t, h) = (a(0), a(1));
+                let isobj = |v: &V| matches!(v, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_));
+                if !isobj(&t) || !isobj(&h) { return self.throw_err(1, "Cannot create proxy with a non-object as target or handler"); }
+                let proto = self.proto_of(&t);
+                let p = new_o(&proto, Kind::Proxy(Box::new((t, h))));
+                if n == Nat::ProxyCtor { return p; }
+                let rv = self.natd(Nat::ProxyRevoke, vec![p.clone()]);
+                let res = new_o(&self.pr.object, Kind::Plain);
+                let (kp, kr) = (self.ks("proxy"), self.ks("revoke"));
+                if let V::O(m) = &res { let mut mb = m.borrow_mut(); mb.props.push((kp, p)); mb.props.push((kr, rv)); }
+                res
+            }
+        }
+    }
+}

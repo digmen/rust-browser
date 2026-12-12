@@ -95,6 +95,7 @@ impl VM {
                         self.new_target = nt;
                         self.invoke(b.0.clone(), th, n + cnt)
                     }
+                    None if matches!(o.borrow().kind, Kind::Proxy(_)) => { let m = o.clone(); let args: Vec<V> = self.st.drain(base..).collect(); if nt { self.px_construct(&m, args, f.clone()) } else { self.px_call(&m, this, args) } }
                     None => { self.st.truncate(base); let mut m = String::from("object is not a function"); if self.dbg_on { let pk = self.dbg_key; m += &self.dbg_ctx(pk); let kd = { let ob = o.borrow(); ob.props.iter().take(6).map(|(k, _)| self.keys[*k as usize].to_string()).collect::<Vec<_>>().join(",") }; m += &format!(" ключи объекта: {}", kd); } self.throw_err(1, &m) }
                 }
             }
@@ -184,7 +185,7 @@ impl VM {
                         1 if matches!(x, V::Big(_)) => if let V::Big(b) = &x { V::Big(Rc::new(-&**b)) } else { V::U }, 37 if matches!(x, V::Big(_)) => if let V::Big(b) = &x { V::Big(Rc::new(-&**b - 1)) } else { V::U },
                         35 => V::B(!truthy(&x)), 1 => V::F(-to_n(&x)), 0 => V::F(to_n(&x)), 37 => V::F(!i32_(&x) as f64), 38 => V::U,
                         36 => V::S(match &x { V::U | V::H => "undefined", V::B(_) => "boolean", V::F(_) => "number", V::S(_) => "string", V::Sym(_) => "symbol", V::Big(_) => "bigint", V::C(_) | V::Nat(_) => "function",
-                            V::O(o) if matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)) => "function", _ => "object" }.into()),
+                            V::O(_) if callable(&x) => "function", _ => "object" }.into()),
                         _ => panic!("унарный {} не поддержан", OPS[a as usize]),
                     })
                 }
@@ -241,7 +242,7 @@ impl VM {
                     let mut tg = fv.clone();
                     for _ in 0..64 { let nx = match &tg { V::O(o) => match &o.borrow().kind { Kind::Bound(bd) => Some(bd.0.clone()), _ => None }, _ => None }; match nx { Some(x) => tg = x, None => break } }
                     if let V::C(cl) = &tg { if unsafe { (**self.fns.as_ptr().add(cl.fid as usize)).lazy } { self.compile_lazy(cl.fid); } if self.fns[cl.fid as usize].kind != 0 { self.throw_err(1, "not a constructor"); check!(); } }
-                    let proto = match &tg { V::C(cl) => self.fn_prototype(cl), V::O(_) => { let k = self.kk.prototype; self.get_prop(&tg, k) } _ => V::U };
+                    let proto = match &tg { V::C(cl) => self.fn_prototype(cl), V::O(_) if is_proxy(&tg) => V::U, V::O(_) => { let k = self.kk.prototype; self.get_prop(&tg, k) } _ => V::U };
                     check!();
                     let proto = if matches!(proto, V::O(_) | V::C(_)) { proto } else { self.pr.object.clone() };
                     let this = new_o(&proto, Kind::Plain);
@@ -385,12 +386,12 @@ impl VM {
                 Op::TryPush => { sync!(); handlers.push((a, self.st.len())) }
                 Op::TryPop => { handlers.pop(); }
                 Op::Throw => { let v = pop!(); throw!(v) }
-                Op::DelProp => { let o = pop!(); match &o { V::O(m) => m.borrow_mut().props.remove_key(a), V::C(c) => self.fobj(c).borrow_mut().props.remove_key(a), V::Re(r) => { if let Some(m) = r.obj.get() { m.borrow_mut().props.remove_key(a) } } _ => {} } push!(V::B(true)) }
+                Op::DelProp => { let o = pop!(); if is_proxy(&o) { sync!(); let r = self.del_prop(&o, a); check!(); push!(V::B(r)); continue; } match &o { V::O(m) => m.borrow_mut().props.remove_key(a), V::C(c) => self.fobj(c).borrow_mut().props.remove_key(a), V::Re(r) => { if let Some(m) = r.obj.get() { m.borrow_mut().props.remove_key(a) } } _ => {} } push!(V::B(true)) }
                 Op::DelElem => {
                     let k = pop!(); let o = pop!();
                     match (&o, self.elem_key(&k)) {
                         (V::A(x), Ok(i)) => { if let Some(e) = x.borrow_mut().get_mut(i) { *e = V::H; } }
-                        (V::O(m), r) => { let kid = match r { Ok(i) => self.key(i.to_string().into()), Err(k) => k }; m.borrow_mut().props.remove_key(kid); }
+                        (V::O(m), r) => { let kid = match r { Ok(i) => self.key(i.to_string().into()), Err(k) => k }; if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); sync!(); let r = self.px_delete(&m, kid); check!(); push!(V::B(r)); continue; } m.borrow_mut().props.remove_key(kid); }
                         _ => {}
                     }
                     push!(V::B(true))
