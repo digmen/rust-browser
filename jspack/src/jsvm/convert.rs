@@ -1,7 +1,7 @@
 // Приведение типов по правилам JS: число, строка, равенство.
 use super::*;
 
-pub(super) fn truthy(v: &V) -> bool { match v { V::U | V::H | V::N => false, V::B(b) => *b, V::F(f) => *f != 0.0 && !f.is_nan(), V::S(s) => !s.is_empty(), V::Big(b) => **b != 0, _ => true } }
+pub(super) fn truthy(v: &V) -> bool { match v { V::U | V::H | V::N => false, V::B(b) => *b, V::F(f) => *f != 0.0 && !f.is_nan(), V::S(s) => !s.is_empty(), V::Big(b) => !num_traits::Zero::is_zero(&**b), _ => true } }
 // число в строку по правилам JS (кратчайшие цифры, экспонента вне 1e-7..1e21)
 pub(super) fn num_str(f: f64) -> String {
     if f.is_nan() { return "NaN".into(); } if f.is_infinite() { return if f > 0.0 { "Infinity".into() } else { "-Infinity".into() }; }
@@ -32,7 +32,7 @@ pub(super) fn to_s(v: &V) -> Rc<str> {
     }
 }
 pub(super) fn to_n(v: &V) -> f64 {
-    match v { V::F(f) => *f, V::B(b) => if *b { 1.0 } else { 0.0 }, V::N => 0.0, V::S(s) => str_to_num(s), V::A(_) => str_to_num(&to_s(v)), V::Big(b) => **b as f64, _ => f64::NAN }
+    match v { V::F(f) => *f, V::B(b) => if *b { 1.0 } else { 0.0 }, V::N => 0.0, V::S(s) => str_to_num(s), V::A(_) => str_to_num(&to_s(v)), V::Big(b) => big_f64(b), _ => f64::NAN }
 }
 pub(super) fn i32_(v: &V) -> i32 { let f = to_n(v); if !f.is_finite() { 0 } else { (f.trunc() as i64 as u64 & 0xffff_ffff) as u32 as i32 } }
 // == между примитивами (объекты сюда приходят уже приведёнными)
@@ -41,8 +41,7 @@ pub(super) fn loose_eq(a: &V, b: &V) -> bool {
         (V::U | V::N, V::U | V::N) => true, (V::U | V::N, _) | (_, V::U | V::N) => false,
         (V::B(_), _) => loose_eq(&V::F(to_n(a)), b), (_, V::B(_)) => loose_eq(a, &V::F(to_n(b))),
         (V::F(_), V::S(_)) | (V::S(_), V::F(_)) => to_n(a) == to_n(b),
-        (V::Big(x), V::F(y)) | (V::F(y), V::Big(x)) => **x as f64 == *y,
-        (V::Big(x), V::S(y)) | (V::S(y), V::Big(x)) => big_parse(y.trim()).map_or(false, |v| v == **x),
+        (V::Big(_), V::F(_) | V::S(_)) | (V::F(_) | V::S(_), V::Big(_)) => big_loose_eq(a, b),
         _ => seq_eq(a, b),
     }
 }

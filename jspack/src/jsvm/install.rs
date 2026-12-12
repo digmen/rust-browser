@@ -68,7 +68,7 @@ pub(super) fn load_script(vm: &mut VM, cp: &mut Comp, tree: &Value, plain: bool,
 // подключить переведённые функции cp.fns[f0..] к исполнителю: общие таблицы, склейка, сжатие отдельным куском
 pub(super) fn install(vm: &mut VM, cp: &mut Comp, f0: usize, plain: bool, nofuse: bool, st: &mut Stat) {
     for i in vm.keys.len()..cp.strs.len() { let k = vm.key(cp.strs[i].clone()); debug_assert_eq!(k as usize, i); }
-    for k in &cp.consts[vm.consts.len()..] { vm.consts.push(match k { KC::F(f) => V::F(*f), KC::S(s) => V::S(s.clone()), KC::Big(b) => V::Big(Rc::new(*b)) }); }
+    for k in &cp.consts[vm.consts.len()..] { vm.consts.push(match k { KC::F(f) => V::F(*f), KC::S(s) => V::S(s.clone()), KC::Big(b) => V::Big(Rc::new(Bi::from(*b))) }); }
     vm.re_lit.resize(vm.consts.len(), None);
     vm.gcache.resize(vm.keys.len(), u32::MAX);
     if !nofuse { for f in cp.fns[f0..].iter_mut() { fuse(f); fuse(f); fuse(f); } }

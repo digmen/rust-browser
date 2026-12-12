@@ -96,6 +96,7 @@ impl VM {
                         self.new_target = nt;
                         self.invoke(b.0.clone(), th, n + cnt)
                     }
+                    None if matches!(o.borrow().kind, Kind::Proxy(_)) => { let m = o.clone(); let args: Vec<V> = self.st.drain(base..).collect(); if nt { self.px_construct(&m, args, f.clone()) } else { self.px_call(&m, this, args) } }
                     None => { self.st.truncate(base); let mut m = String::from("object is not a function"); if self.dbg_on { let pk = self.dbg_key; m += &self.dbg_ctx(pk); let kd = { let ob = o.borrow(); ob.props.iter().take(6).map(|(k, _)| self.keys[*k as usize].to_string()).collect::<Vec<_>>().join(",") }; m += &format!(" ключи объекта: {}", kd); } self.throw_err(1, &m) }
                 }
             }
@@ -151,7 +152,7 @@ impl VM {
         macro_rules! jump { ($l:expr) => {{ c.pos = unsafe { *f.labels.get_unchecked($l as usize) }; c.sp = 0; }} }
         macro_rules! bin { ($op:expr, $x:expr, $y:expr) => {{ let (op, x, y): (u32, &V, &V) = ($op, $x, $y);
             if let (V::F(_), V::F(_)) = (x, y) { binop(op, x, y) }
-            else if op != 39 && op != 40 && !matches!(x, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_)) && !matches!(y, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_)) && !(op == 0 && cat_over(x, y)) { binop_slow(op, x, y) }
+            else if op != 39 && op != 40 && !matches!(x, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_) | V::Big(_)) && !matches!(y, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Sym(_) | V::Big(_)) && !(op == 0 && cat_over(x, y)) { binop_slow(op, x, y) }
             else { sync!(); let r = self.bin_slow(op, x, y); check!(); r } }} }
         loop {
             let t = code.next(&mut c);
@@ -165,11 +166,11 @@ impl VM {
                 Op::StoreUp => { let v = pop!(); let (p,) = Self::up(env, a); unsafe { set_v(&mut *p, v) } }
                 Op::TeeUp => { let v = last!().clone(); let (p,) = Self::up(env, a); unsafe { set_v(&mut *p, v) } }
                 Op::LL => { let (x, y) = unsafe { ((*slots.add((a >> 16) as usize)).clone(), (*slots.add((a & 0xffff) as usize)).clone()) }; push!(x); push!(y) }
-                Op::LBin => { let x = last!(); let r = bin!(a & 0xff, &*x, unsafe { &*slots.add((a >> 8) as usize) }); set_v(x, r) }
+                Op::LBin => { let x = last!(); if a & 0xff == 0 && matches!(x, V::S(_)) && self.str_append(code, &c, x, unsafe { &*slots.add((a >> 8) as usize) }, slots, env) { continue; } let r = bin!(a & 0xff, &*x, unsafe { &*slots.add((a >> 8) as usize) }); set_v(x, r) }
                 Op::IBin => { let x = last!(); let yv = V::F((a >> 8) as f64); let r = bin!(a & 0xff, &*x, &yv); set_v(x, r) }
                 Op::BinJF => { let b = pop!(); let x = pop!(); let r = bin!(a & 0xff, &x, &b); let t = truthy(&r); drop_v(r); drop_v(x); drop_v(b); if !t { jump!(a >> 8) } }
-                Op::IncL => { let x = unsafe { &mut *slots.add(a as usize) }; let r = if let V::Big(b) = x { V::Big(Rc::new(**b + 1)) } else { V::F(to_n(x) + 1.0) }; set_v(x, r) }
-                Op::DecL => { let x = unsafe { &mut *slots.add(a as usize) }; let r = if let V::Big(b) = x { V::Big(Rc::new(**b - 1)) } else { V::F(to_n(x) - 1.0) }; set_v(x, r) }
+                Op::IncL => { let x = unsafe { &mut *slots.add(a as usize) }; let r = if let V::Big(b) = x { V::Big(Rc::new(&**b + 1)) } else { V::F(to_n(x) + 1.0) }; set_v(x, r) }
+                Op::DecL => { let x = unsafe { &mut *slots.add(a as usize) }; let r = if let V::Big(b) = x { V::Big(Rc::new(&**b - 1)) } else { V::F(to_n(x) - 1.0) }; set_v(x, r) }
                 Op::LBinJF => { let x = pop!(); let r = bin!(b & 0xff, &x, unsafe { &*slots.add((b >> 8) as usize) }); let t = truthy(&r); drop_v(r); drop_v(x); if !t { jump!(a) } }
                 Op::IBinJF => { let x = pop!(); let yv = V::F((b >> 8) as f64); let r = bin!(b & 0xff, &x, &yv); let t = truthy(&r); drop_v(r); drop_v(x); if !t { jump!(a) } }
                 Op::SetElemP => { let v = pop!(); let k = pop!(); let o = pop!(); sync!(); self.set_elem_fast(&o, &k, v); drop_v(k); check_set!() }
@@ -177,22 +178,23 @@ impl VM {
                 Op::SetPropP => { let v = pop!(); let o = pop!(); sync!(); self.set_prop(&o, a, v); check_set!() }
                 Op::LLGetElem => { let (o, k) = unsafe { (&*slots.add(a as usize), &*slots.add(b as usize)) }; sync!(); let v = self.get_elem_fast(o, k); check!(); push!(v) }
                 Op::LGetProp => { let o = unsafe { &*slots.add(a as usize) }; sync!(); let v = self.get_prop(o, b); check!(); if matches!(v, V::U) { let o = o.clone(); self.priv_brand(&o, b); check!(); } push!(v) }
-                Op::Bin => { let b = pop!(); let x = last!(); let r = bin!(a, &*x, &b); set_v(x, r); drop_v(b) }
+                Op::Bin => { let b = pop!(); let x = last!(); if a == 0 && matches!(x, V::S(_)) && self.str_append(code, &c, x, &b, slots, env) { drop_v(b); continue; } let r = bin!(a, &*x, &b); set_v(x, r); drop_v(b) }
                 Op::Un => {
                     let x = pop!();
+                    if a == 0 && matches!(x, V::Big(_)) { sync!(); self.throw_err(1, "Cannot convert a BigInt value to a number"); check!(); }
                     let xn = if (a == 0 || a == 1 || a == 37) && matches!(x, V::O(_) | V::A(_)) { sync!(); let r = self.num(&x); check!(); V::F(r) } else { x };
                     let x = xn;
                     push!(match a {
-                        1 if matches!(x, V::Big(_)) => if let V::Big(b) = &x { V::Big(Rc::new(b.wrapping_neg())) } else { V::U }, 37 if matches!(x, V::Big(_)) => if let V::Big(b) = &x { V::Big(Rc::new(!**b)) } else { V::U },
+                        1 if matches!(x, V::Big(_)) => if let V::Big(b) = &x { V::Big(Rc::new(-&**b)) } else { V::U }, 37 if matches!(x, V::Big(_)) => if let V::Big(b) = &x { V::Big(Rc::new(-&**b - 1)) } else { V::U },
                         35 => V::B(!truthy(&x)), 1 => V::F(-to_n(&x)), 0 => V::F(to_n(&x)), 37 => V::F(!i32_(&x) as f64), 38 => V::U,
                         36 => V::S(match &x { V::U | V::H => "undefined", V::B(_) => "boolean", V::F(_) => "number", V::S(_) => "string", V::Sym(_) => "symbol", V::Big(_) => "bigint", V::C(_) | V::Nat(_) => "function",
-                            V::O(o) if matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)) => "function", _ => "object" }.into()),
+                            V::O(_) if callable(&x) => "function", _ => "object" }.into()),
                         _ => panic!("унарный {} не поддержан", OPS[a as usize]),
                     })
                 }
                 Op::ToNum => { let x = last!(); if !matches!(x, V::F(_) | V::Big(_)) { *x = V::F(to_n(x)); } }
-                Op::Inc => { let x = last!(); let r = if let V::Big(b) = x { V::Big(Rc::new(**b + 1)) } else { V::F(to_n(x) + 1.0) }; set_v(x, r) }
-                Op::Dec => { let x = last!(); let r = if let V::Big(b) = x { V::Big(Rc::new(**b - 1)) } else { V::F(to_n(x) - 1.0) }; set_v(x, r) }
+                Op::Inc => { let x = last!(); let r = if let V::Big(b) = x { V::Big(Rc::new(&**b + 1)) } else { V::F(to_n(x) + 1.0) }; set_v(x, r) }
+                Op::Dec => { let x = last!(); let r = if let V::Big(b) = x { V::Big(Rc::new(&**b - 1)) } else { V::F(to_n(x) - 1.0) }; set_v(x, r) }
                 Op::Undef => push!(if a == 1 { V::H } else { V::U }), Op::Null => push!(V::N),
                 Op::True => push!(V::B(true)), Op::False => push!(V::B(false)),
                 Op::Const => push!(self.consts[a as usize].clone()),
@@ -242,7 +244,8 @@ impl VM {
                     sync!();
                     let mut tg = fv.clone();
                     for _ in 0..64 { let nx = match &tg { V::O(o) => match &o.borrow().kind { Kind::Bound(bd) => Some(bd.0.clone()), _ => None }, _ => None }; match nx { Some(x) => tg = x, None => break } }
-                    let proto = match &tg { V::C(cl) => self.fn_prototype(cl), V::O(_) => { let k = self.kk.prototype; self.get_prop(&tg, k) } _ => V::U };
+                    if let V::C(cl) = &tg { if unsafe { (**self.fns.as_ptr().add(cl.fid as usize)).lazy } { self.compile_lazy(cl.fid); } if self.fns[cl.fid as usize].kind != 0 { self.throw_err(1, "not a constructor"); check!(); } }
+                    let proto = match &tg { V::C(cl) => self.fn_prototype(cl), V::O(_) if is_proxy(&tg) => V::U, V::O(_) => { let k = self.kk.prototype; self.get_prop(&tg, k) } _ => V::U };
                     check!();
                     let proto = if matches!(proto, V::O(_) | V::C(_)) { proto } else { self.pr.object.clone() };
                     let this = new_o(&proto, Kind::Plain);
@@ -260,6 +263,7 @@ impl VM {
                 }
                 Op::ClsExt => {
                     let sv = pop!(); let cv = pop!(); sync!();
+                    if !matches!(sv, V::N | V::C(_) | V::Nat(_)) && !(matches!(&sv, V::O(o) if matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)))) { let d = self.to_str(&sv); self.throw_err(1, &format!("Class extends value {} is not a constructor or null", d)); check!(); }
                     let pp = if matches!(sv, V::N) { V::N } else { let kp = self.kk.prototype; self.get_prop(&sv, kp) }; check!();
                     if let V::C(cl) = &cv { let p = self.fn_prototype(cl); if let V::O(pm) = &p { pm.borrow_mut().proto = pp; } if !matches!(sv, V::N) { self.fobj(cl).borrow_mut().proto = sv; } }
                 }
@@ -386,11 +390,12 @@ impl VM {
                 Op::TryPush => { sync!(); handlers.push((a, self.st.len())) }
                 Op::TryPop => { handlers.pop(); }
                 Op::Throw => { let v = pop!(); throw!(v) }
-                Op::DelProp => { let o = pop!(); sync!(); let ok = self.delete_key(&o, a); if !ok && f.strict { let m = format!("Cannot delete property '{}' of #<Object>", self.key_disp(a)); self.throw_err(1, &m); check!() } push!(V::B(ok)) }
+                Op::DelProp => { let o = pop!(); if is_proxy(&o) { sync!(); let r = self.del_prop(&o, a); check!(); push!(V::B(r)); continue; } sync!(); let ok = self.delete_key(&o, a); if !ok && f.strict { let m = format!("Cannot delete property '{}' of #<Object>", self.key_disp(a)); self.throw_err(1, &m); check!() } push!(V::B(ok)) }
                 Op::DelElem => {
                     let k = pop!(); let o = pop!(); sync!(); let mut ok = true;
                     match (&o, self.elem_key(&k)) {
                         (V::A(x), Ok(i)) => { if self.arr_st(x) >= 2 { ok = x.borrow().get(i).map_or(true, |e| matches!(e, V::H)); } else if let Some(e) = x.borrow_mut().get_mut(i) { *e = V::H; } }
+                        (V::O(m), r) if matches!(m.borrow().kind, Kind::Proxy(_)) => { let kid = match r { Ok(i) => self.key(i.to_string().into()), Err(k) => k }; let m = m.clone(); sync!(); let r = self.px_delete(&m, kid); check!(); push!(V::B(r)); continue; }
                         (V::O(_), r) | (V::C(_), r) | (V::Re(_), r) => { let kid = match r { Ok(i) => self.key(i.to_string().into()), Err(k) => k }; ok = self.delete_key(&o, kid); }
                         _ => {}
                     }

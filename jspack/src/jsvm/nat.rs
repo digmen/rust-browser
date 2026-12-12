@@ -22,6 +22,6 @@ pub(super) enum Nat {
     ABufCtor, ABufLen, ABufSlice, ABufIsView, TACtor(u8), TAFrom(u8), TAOf(u8), TALen, TAByteLen, TAByteOff, TABuf, TASet, TASub, DVCtor, DVGet(u8), DVSet(u8),
     TEncCtor, TDecCtor, TEncode, TDecode, Btoa, Atob, CopyWithin,
     HostParse, HostExec, HostFetch, HostFetchAsync, HostConstruct, HostSetProto, Eval, ImportMeta, ImportDyn,
-    BigCtor, BigToString, BigAsN(bool),
-    GenNext(u8), AsyncStep(bool), AgStep(bool), AgRet(bool), StrRaw,
+    BigCtor, BigToString, BigValueOf, BigAsN(bool),
+    GenNext(u8), AsyncStep(bool), AgStep(bool), AgRet(bool), StrRaw, ProxyCtor, ProxyRevocable, ProxyRevoke,
 }

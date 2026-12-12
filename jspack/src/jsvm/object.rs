@@ -24,7 +24,7 @@ impl VM {
                     Some(V::Acc(a)) => self.call_getter(a.0.clone(), o),
                     Some(v) => v,
                     None => {
-                        let p = { let mb = m.borrow(); if k == self.k_length { if let Kind::Prim(V::S(s)) = &mb.kind { return V::F(s.encode_utf16().count() as f64); } }
+                        let p = { let mb = m.borrow(); if let Kind::Proxy(_) = &mb.kind { drop(mb); return self.px_get(m, k, o); } if k == self.k_length { if let Kind::Prim(V::S(s)) = &mb.kind { return V::F(s.encode_utf16().count() as f64); } }
                             if let Kind::Typed(t) = &mb.kind { let ks = &self.keys[k as usize]; if is_index(ks) { return t.get(ks.parse().unwrap_or(usize::MAX)); } } mb.proto.clone() };
                         self.lookup(p, k, o)
                     }
@@ -79,6 +79,7 @@ impl VM {
                 V::O(m) => {
                     let mb = m.borrow();
                     if let Some((_, v)) = mb.props.at(k) { let v = v.clone(); drop(mb); return match v { V::Acc(a) => self.call_getter(a.0.clone(), recv), v => v }; }
+                    if let Kind::Proxy(_) = &mb.kind { drop(mb); let m = m.clone(); return self.px_get(&m, k, recv); }
                     mb.proto.clone()
                 }
                 V::C(c) => match c.obj.get() { Some(m) => V::O(m.clone()), None => self.pr.function.clone() },
@@ -92,12 +93,14 @@ impl VM {
     pub(super) fn set_prop(&mut self, o: &V, k: u32, v: V) {
         match o {
             V::O(m) => {
+                let mut px = false;
                 let acc = {
                     let mut mb = m.borrow_mut();
                     let ro = mb.is_ro(k);
-                    match mb.props.at_mut(k) { Some(x) => { if let V::Acc(a) = &x.1 { Some(a.1.clone()) } else { if !ro { x.1 = v; drop(mb); return; } drop(mb); self.set_fail(o, k, 0); return; } } None => None }
+                    match mb.props.at_mut(k) { Some(x) => { if let V::Acc(a) = &x.1 { Some(a.1.clone()) } else { if !ro { x.1 = v; drop(mb); return; } drop(mb); self.set_fail(o, k, 0); return; } } None => { px = matches!(mb.kind, Kind::Proxy(_)); None } }
                 };
                 if let Some(st) = acc { if matches!(st, V::U) { self.set_fail(o, k, 1); } else { self.call_setter(st, o, v); } return; }
+                if px { self.px_set(m, k, v, o); return; }
                 if self.n_setters > 0 || k == self.kk.proto { if let Some(st) = self.find_setter(o, k) { if matches!(st, V::U) { self.set_fail(o, k, 1); } else { self.call_setter(st, o, v); } return; } }
                 let mut mb = m.borrow_mut(); if mb.no_ext() { drop(mb); self.set_fail(o, k, 2); return; } mb.props.push((k, v));
             }
@@ -178,7 +181,7 @@ impl VM {
     pub(super) fn set_elem(&mut self, o: &V, k: &V, v: V) {
         match (o, self.elem_key(k)) {
             (V::A(a), Ok(i)) => { let cur = a.borrow().len(); if self.guard_arrs != 0 && self.arr_write_blocked(a, i, cur) { return; } if i >= cur && !arr_grow_ok(cur, i.saturating_add(1)) { self.throw_err(2, "Invalid array length"); return; } let mut a = a.borrow_mut(); if i >= a.len() { a.resize(i + 1, V::H); } a[i] = v; }
-            (V::O(m), Ok(i)) if matches!(m.borrow().kind, Kind::Typed(_)) => { let t = if let Kind::Typed(t) = &m.borrow().kind { t.clone() } else { unreachable!() }; let x = self.num(&v); t.set(i, x); }
+            (V::O(m), Ok(i)) if matches!(m.borrow().kind, Kind::Typed(_)) => { let t = if let Kind::Typed(t) = &m.borrow().kind { t.clone() } else { unreachable!() }; let x = self.ta_conv(t.t, &v); t.set(i, x); }
             (_, Ok(i)) => { let k = self.key(i.to_string().into()); self.set_prop(o, k, v) }
             (_, Err(k)) => self.set_prop(o, k, v),
         }
@@ -193,6 +196,11 @@ impl VM {
         }
     }
     pub(super) fn op_instanceof(&mut self, v: &V, f: &V) -> V {
+        if matches!(f, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) {
+            let hk = self.ks("\u{1}Symbol.hasInstance");
+            let h = self.get_prop(f, hk);
+            if callable(&h) { return match self.call_fn(&h, f.clone(), vec![v.clone()]) { Some(r) => V::B(truthy(&r)), None => V::U }; }
+        }
         if !callable(f) { return self.throw_err(1, "Right-hand side of 'instanceof' is not callable"); }
         let hk = self.ks("\u{1}Symbol.hasInstance"); let h = self.get_prop(f, hk);
         if callable(&h) { let r = self.call_fn(&h, f.clone(), vec![v.clone()]).unwrap_or(V::U); return V::B(truthy(&r)); }
@@ -206,6 +214,7 @@ impl VM {
     pub(super) fn has_prop(&mut self, o: &V, k: u32) -> bool {
         let mut p = o.clone();
         for _ in 0..10000 {
+            if let V::O(m) = &p { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return self.px_has(&m, k); } }
             if self.own_has(&p, k) { return true; }
             p = self.proto_of(&p); if matches!(p, V::N | V::U) { return false; }
         }
@@ -213,7 +222,7 @@ impl VM {
     }
     pub(super) fn own_has(&mut self, o: &V, k: u32) -> bool {
         match o {
-            V::O(m) => m.borrow().props.pos(k).is_some(),
+            V::O(m) => { let mb = m.borrow(); if mb.props.pos(k).is_some() { return true; } if let Kind::Proxy(p) = &mb.kind { let t = p.0.clone(); drop(mb); return self.own_has(&t, k); } false }
             V::C(c) => k == self.kk.prototype || c.obj.get().map_or(false, |m| m.borrow().props.pos(k).is_some()),
             V::Re(r) => &*self.keys[k as usize] == "lastIndex" || r.obj.get().map_or(false, |m| m.borrow().props.pos(k).is_some()),
             V::A(a) => k == self.k_length || { let s = &self.keys[k as usize]; is_index(s) && s.parse::<usize>().ok().and_then(|i| a.borrow().get(i).map(|x| !matches!(x, V::H))).unwrap_or(false) } || self.arr_extra(a).map_or(false, |ps| ps.iter().any(|(x, _)| *x == k)),
@@ -287,6 +296,7 @@ impl VM {
     // собственные ключи: целые по возрастанию, затем строки в порядке добавления; символьные пропускаются
     pub(super) fn own_keys(&mut self, o: &V, enum_only: bool) -> Vec<u32> {
         let raw: Vec<u32> = match o {
+            V::O(m) if matches!(m.borrow().kind, Kind::Proxy(_)) => { let m = m.clone(); self.px_own_keys(&m, enum_only) }
             V::O(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() }
             V::C(c) => match c.obj.get() { Some(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() } None => vec![] },
             V::Re(r) => match r.obj.get() { Some(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() } None => vec![] },
@@ -314,11 +324,12 @@ impl VM {
         match v {
             V::U => "Undefined", V::N => "Null", V::A(_) => "Array", V::S(_) => "String", V::F(_) => "Number", V::B(_) => "Boolean",
             V::C(_) | V::Nat(_) => "Function", V::Re(_) => "RegExp", V::Sym(_) => "Symbol",
-            V::O(o) => match &o.borrow().kind { Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..) => "Function", Kind::Promise(_) => "Promise", Kind::Err => "Error", Kind::Date(_) => "Date", Kind::Map(_) => "Map", Kind::Set(_) => "Set", Kind::Iter(..) => "Array Iterator", _ => "Object" },
+            V::O(o) => match &o.borrow().kind { Kind::Proxy(p) => self.obj_tag(&p.0), Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..) => "Function", Kind::Promise(_) => "Promise", Kind::Err => "Error", Kind::Date(_) => "Date", Kind::Map(_) => "Map", Kind::Set(_) => "Set", Kind::Iter(..) => "Array Iterator", _ => "Object" },
             _ => "Object",
         }
     }
     pub(super) fn descriptor(&mut self, o: &V, k: u32) -> V {
+        if let V::O(m) = o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return self.px_gopd(&m, k); } }
         // (значение, перечислимо, записываемо, настраиваемо)
         let mut found: Option<(V, bool, bool, bool)> = None;
         let from_obj = |m: &Rc<RefCell<Obj>>| { let mb = m.borrow(); mb.props.at(k).map(|(_, v)| (v.clone(), !mb.hidden.contains(&k), !mb.is_ro(k), !mb.is_nc(k))) };
@@ -369,6 +380,7 @@ impl VM {
     }
     pub(super) fn define_by_desc(&mut self, o: &V, k: u32, d: &V) {
         if !matches!(d, V::O(_)) { self.throw_err(1, "Property description must be an object"); return; }
+        if let V::O(m) = o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); if !self.px_define(&m, k, d) && self.exc.is_none() { let nm = self.key_disp(k); self.throw_err(1, &format!("'defineProperty' on proxy: trap returned falsish for property '{}'", nm)); } return; } }
         let (kg, kset, kv, ke, kc, kw) = (self.kk.get, self.kk.set, self.kk.value, self.kk.enumerable, self.kk.configurable, self.kk.writable);
         let (hg, hs, hv, he, hc, hw) = (self.has_prop(d, kg), self.has_prop(d, kset), self.has_prop(d, kv), self.has_prop(d, ke), self.has_prop(d, kc), self.has_prop(d, kw));
         let gv = if hg { self.get_prop(d, kg) } else { V::U }; let sv = if hs { self.get_prop(d, kset) } else { V::U };
@@ -409,8 +421,16 @@ impl VM {
             if let Some(m) = &cell { let mut mb = m.borrow_mut(); mb.set_flag(k, RO_BIT, !wr); mb.set_flag(k, NC_BIT, !cf); }
         }
     }
+    // ошибка при смене прототипа: нерасширяемый объект или цикл в цепочке
+    pub(super) fn proto_set_error(&self, o: &V, p: &V) -> Option<&'static str> {
+        if let V::O(m) = o { if !m.borrow().hidden.is_empty() && m.borrow().hidden.contains(&NOEXT) && !same_ref(&m.borrow().proto, p) { return Some("#<Object> is not extensible"); } }
+        let mut cur = p.clone();
+        for _ in 0..100000 { if matches!(cur, V::N | V::U) { return None; } if same_ref(&cur, o) { return Some("Cyclic __proto__ value"); } cur = self.proto_of(&cur); }
+        None
+    }
     pub(super) fn prop_key(&mut self, v: &V) -> u32 { match v { V::Sym(k) => *k, v => { let s = self.to_str(v); self.ks(&s) } } }
 
 }
 
 pub(super) fn same_value(a: &V, b: &V) -> bool { match (a, b) { (V::F(p), V::F(q)) => (p.is_nan() && q.is_nan()) || (p == q && p.is_sign_negative() == q.is_sign_negative()), _ => seq_eq(a, b) } }
+pub(super) fn same_ref(a: &V, b: &V) -> bool { match (a, b) { (V::O(x), V::O(y)) => Rc::ptr_eq(x, y), (V::C(x), V::C(y)) => Rc::ptr_eq(x, y), _ => false } }

@@ -11,6 +11,9 @@ oxc_estree = { version = "0.162.0", features = ["serialize"] }
 oxc_data_structures = { version = "0.162.0", features = ["code_buffer"] }
 oxc = { version = "0.162.0", features = ["serialize", "ast_visit"] }
 rustc-hash = "2.1.4"
+icu_normalizer = "2.4"
+num-bigint = "0.5"
+num-traits = "0.2"
 serde = "1.0.230"
 serde_json = { version = "1.0.157", features = ["unbounded_depth", "float_roundtrip"] }
 

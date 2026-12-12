@@ -33,7 +33,7 @@ impl VM {
         self.define_own(&pr.string, it, V::Nat(StrIter), true);
         meths(self, &pr.number, &[("toString", NToString), ("toFixed", ToFixed), ("toPrecision", NToPrec), ("toExponential", NToExp), ("valueOf", ValueOf), ("toLocaleString", NToString)]);
         meths(self, &pr.boolean, &[("toString", BoolToString), ("valueOf", ValueOf)]);
-        meths(self, &pr.bigint, &[("toString", BigToString), ("toLocaleString", BigToString), ("valueOf", ValueOf)]);
+        meths(self, &pr.bigint, &[("toString", BigToString), ("toLocaleString", BigToString), ("valueOf", BigValueOf)]);
         { let tt = self.ks("\u{1}Symbol.toStringTag"); let pb = pr.bigint.clone(); self.define_own(&pb, tt, V::S("BigInt".into()), true); }
         meths(self, &pr.regexp, &[("test", ReTest), ("exec", ReExec), ("toString", ReToString)]);
         meths(self, &pr.symbol, &[("toString", SymToString)]); getter(self, &pr.symbol, "description", SymDesc);
@@ -74,6 +74,7 @@ impl VM {
             ("POSITIVE_INFINITY", f64::INFINITY), ("NEGATIVE_INFINITY", f64::NEG_INFINITY), ("NaN", f64::NAN)] { val(self, &number, k, V::F(v)); }
         let boolean = ctor(self, BooleanCtor, &pr.boolean);
         let bigint = ctor(self, BigCtor, &pr.bigint); meths(self, &bigint, &[("asIntN", BigAsN(true)), ("asUintN", BigAsN(false))]);
+        let proxy = { let pp = new_o(&pr.object, Kind::Plain); let c = ctor(self, ProxyCtor, &pp); meths(self, &c, &[("revocable", ProxyRevocable)]); let k = self.ks("prototype"); if let V::O(m) = &c { m.borrow_mut().props.remove_key(k); } c };
         let function = ctor(self, FunctionCtor, &pr.function);
         // прототипы функций особых видов: у них свой constructor (GeneratorFunction, AsyncFunction, AsyncGeneratorFunction)
         { let mut ks = Vec::new(); for nm in ["GeneratorFunction", "AsyncFunction", "AsyncGeneratorFunction"] {
@@ -102,7 +103,7 @@ impl VM {
         let perf = new_o(&pr.object, Kind::Plain); meths(self, &perf, &[("now", PerfNow)]);
         let console = new_o(&pr.object, Kind::Plain); meths(self, &console, &[("log", Log), ("info", Log), ("warn", LogErr), ("error", LogErr), ("debug", Log)]);
         let mut g: Vec<(String, V)> = vec![
-            ("Object".into(), object), ("Array".into(), array), ("String".into(), string), ("Number".into(), number), ("Boolean".into(), boolean), ("BigInt".into(), bigint), ("Function".into(), function),
+            ("Object".into(), object), ("Array".into(), array), ("String".into(), string), ("Number".into(), number), ("Boolean".into(), boolean), ("BigInt".into(), bigint), ("Proxy".into(), proxy), ("Function".into(), function),
             ("RegExp".into(), regexp), ("Symbol".into(), symbol), ("Map".into(), map), ("Set".into(), set), ("WeakMap".into(), wmap), ("WeakSet".into(), wset), ("Date".into(), date),
             ("Math".into(), math), ("JSON".into(), json), ("console".into(), console), ("Promise".into(), promise), ("performance".into(), perf),
             ("queueMicrotask".into(), V::Nat(QueueMicro)), ("structuredClone".into(), V::Nat(StructClone)), (" tostr".into(), V::Nat(TplStr)), ("setTimeout".into(), V::Nat(SetTimer(0))), ("setInterval".into(), V::Nat(SetTimer(1))), ("setImmediate".into(), V::Nat(SetTimer(4))), ("clearImmediate".into(), V::Nat(ClearTimer)),

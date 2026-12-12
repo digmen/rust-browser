@@ -16,7 +16,7 @@ pub(super) fn binop(op: u32, a: &V, b: &V) -> V {
     binop_slow(op, a, b)
 }
 pub(super) fn binop_slow(op: u32, a: &V, b: &V) -> V {
-    if matches!(a, V::Big(_)) || matches!(b, V::Big(_)) { if let Some(r) = big_bin(op, a, b) { return r; } }
+    if matches!(a, V::Big(_)) || matches!(b, V::Big(_)) { match big_bin(op, a, b) { Ok(Some(r)) => return r, Err(_) => return V::U, _ => {} } }
     match op {
         0 => match (a, b) { (V::S(_), _) | (_, V::S(_)) => { let mut s = String::with_capacity(32); push_s(&mut s, a); push_s(&mut s, b); V::S(s.into()) }, _ => V::F(to_n(a) + to_n(b)) },
         1 => V::F(to_n(a) - to_n(b)), 2 => V::F(to_n(a) * to_n(b)), 3 => V::F(to_n(a) / to_n(b)), 4 => V::F(to_n(a) % to_n(b)),
@@ -35,7 +35,7 @@ pub(super) fn binop_slow(op: u32, a: &V, b: &V) -> V {
     }
 }
 
-// BigInt: 128 бит хватает для всего, что делает YouTube (64-битные поля protobuf)
+// разбор литерала BigInt в 128 бит (компилятор кладёт его в таблицу констант); остальное — в bigint.rs
 pub(super) fn big_parse(s: &str) -> Option<i128> {
     let t: String = s.trim().trim_end_matches('n').chars().filter(|c| *c != '_').collect();
     let (neg, t) = if let Some(r) = t.strip_prefix('-') { (true, r.to_string()) } else { (false, t.trim_start_matches('+').to_string()) };
@@ -43,37 +43,6 @@ pub(super) fn big_parse(s: &str) -> Option<i128> {
     let v = if let Some(h) = l.strip_prefix("0x") { u128::from_str_radix(h, 16).ok()? as i128 } else if let Some(o) = l.strip_prefix("0o") { i128::from_str_radix(o, 8).ok()? }
         else if let Some(b) = l.strip_prefix("0b") { i128::from_str_radix(b, 2).ok()? } else if l.is_empty() { 0 } else { l.parse::<i128>().ok()? };
     Some(if neg { v.wrapping_neg() } else { v })
-}
-pub(super) fn big_of(v: &V) -> Option<i128> {
-    match v { V::Big(b) => Some(**b), V::B(b) => Some(*b as i128), V::F(f) if f.is_finite() && *f == f.trunc() => Some(*f as i128), V::S(s) => big_parse(s), _ => None }
-}
-pub(super) fn big_bin(op: u32, a: &V, b: &V) -> Option<V> {
-    let big = |x: i128| V::Big(Rc::new(x));
-    match op {
-        0 if matches!(a, V::S(_)) || matches!(b, V::S(_)) => None,
-        5..=8 => { let (x, y) = (big_of(a).map(|v| v as f64).unwrap_or_else(|| to_n(a)), big_of(b).map(|v| v as f64).unwrap_or_else(|| to_n(b)));
-            if let (Some(p), Some(q)) = (big_of(a), big_of(b)) { return Some(V::B(match op { 5 => p < q, 6 => p > q, 7 => p <= q, _ => p >= q })); }
-            Some(V::B(match op { 5 => x < y, 6 => x > y, 7 => x <= y, _ => x >= y })) }
-        9 | 10 | 11 | 12 => None,
-        _ => {
-            let (x, y) = (big_of(a)?, big_of(b)?);
-            Some(match op {
-                0 => big(x.wrapping_add(y)), 1 => big(x.wrapping_sub(y)), 2 => big(x.wrapping_mul(y)),
-                3 => big(if y == 0 { 0 } else { x.wrapping_div(y) }), 4 => big(if y == 0 { 0 } else { x.wrapping_rem(y) }),
-                41 => big(x.wrapping_pow(y.clamp(0, 127) as u32)),
-                13 => big(x & y), 14 => big(x | y), 15 => big(x ^ y),
-                16 => big(if y >= 0 { x.wrapping_shl(y.min(127) as u32) } else { x >> (-y).min(127) as u32 }),
-                17 => big(if y >= 0 { x >> y.min(127) as u32 } else { x.wrapping_shl((-y).min(127) as u32) }),
-                _ => return None,
-            })
-        }
-    }
-}
-pub(super) fn big_as_n(bits: f64, x: i128, signed: bool) -> i128 {
-    let n = bits.max(0.0) as u32;
-    if n == 0 { return 0; } if n >= 127 { return x; }
-    let m = (1i128 << n) - 1; let u = x & m;
-    if signed && n > 0 && (u >> (n - 1)) & 1 == 1 { u - (1i128 << n) } else { u }
 }
 impl VM {
     pub(super) fn bin_slow(&mut self, op: u32, a: &V, b: &V) -> V {
@@ -88,6 +57,7 @@ impl VM {
             }
         }
         let obj = |v: &V| matches!(v, V::O(_) | V::C(_) | V::A(_) | V::Re(_));
+        if (matches!(a, V::Big(_)) || matches!(b, V::Big(_))) && !obj(a) && !obj(b) { if let Some(r) = self.big_arith(op, a, b) { return r; } }
         let nul = |v: &V| matches!(v, V::U | V::N);
         let conv = match op { 9 | 10 => obj(a) != obj(b) && !nul(a) && !nul(b), 11 | 12 => false, _ => obj(a) || obj(b) };
         if conv {
@@ -101,11 +71,61 @@ impl VM {
             if dflt { super::convert::DEFAULT_HINT.with(|h| h.set(true)); }
             let pb = self.to_prim(&b, hb); if self.exc.is_some() { return V::U; }
             if op == 0 && cat_over(&pa, &pb) { return self.throw_err(2, "Invalid string length"); }
+            if matches!(pa, V::Big(_)) || matches!(pb, V::Big(_)) { if let Some(r) = self.big_arith(op, &pa, &pb) { return r; } }
             return binop_slow(op, &pa, &pb);
         }
         if op == 0 && (matches!(a, V::A(_)) || matches!(b, V::A(_))) {
             let (x, y) = (self.to_str(a), self.to_str(b)); let mut s = String::with_capacity(x.len() + y.len()); s.push_str(&x); s.push_str(&y); return V::S(s.into());
         }
         binop_slow(op, a, b)
+    }
+}
+
+// Приписывание строки к переменной (`s += x`) без полного копирования. Если строка принадлежит только этой переменной
+// и стеку (счётчик 2) и следующая команда кладёт результат обратно в ту же переменную, строка растёт на месте
+// (realloc у mimalloc чаще всего продлевает блок, не копируя): 200 тысяч приписываний перестают быть квадратичными.
+const APPEND_MIN: usize = 256;
+unsafe fn grow_rc_str(rc: Rc<str>, add: &str) -> Rc<str> {
+    use std::alloc::Layout;
+    let len = rc.len(); let newlen = len + add.len();
+    let data = Rc::into_raw(rc) as *const u8 as *mut u8;
+    unsafe {
+        let old = Layout::from_size_align_unchecked(16 + len, 8).pad_to_align();
+        let new_size = Layout::from_size_align_unchecked(16 + newlen, 8).pad_to_align().size();
+        let nb = std::alloc::realloc(data.sub(16), old, new_size);
+        if nb.is_null() { std::alloc::handle_alloc_error(Layout::from_size_align_unchecked(new_size, 8)); }
+        let nd = nb.add(16);
+        std::ptr::copy_nonoverlapping(add.as_ptr(), nd.add(len), add.len());
+        Rc::from_raw(std::ptr::slice_from_raw_parts(nd as *const u8, newlen) as *const str)
+    }
+}
+impl VM {
+    // true — результат уже лежит в x, обычный путь пропускаем
+    #[inline(never)]
+    pub(super) fn str_append(&mut self, code: &Code, c: &Cur, x: &mut V, y: &V, slots: *mut V, env: Option<&Rc<Frame>>) -> bool {
+        let V::S(xs) = &*x else { return false };
+        if xs.len() < APPEND_MIN || Rc::strong_count(xs) != 2 || Rc::weak_count(xs) != 0 { return false; }
+        let nxt = { let mut c2 = Cur { pos: c.pos, sp: c.sp, st: c.st }; let t2 = code.next(&mut c2); code.ins[t2 as usize] };
+        let tp: *mut V = match nxt.op {
+            Op::Store | Op::Tee => unsafe { slots.add(nxt.a as usize) },
+            Op::StoreUp | Op::TeeUp => Self::up(env, nxt.a).0,
+            Op::GSet => {
+                let V::O(g) = &self.global else { return false };
+                let hit = { let ob = g.borrow(); ob.props.at(nxt.a).map(|(_, v)| if let V::Acc(a) = v { Some(a.1.clone()) } else { None }) };
+                match hit { Some(Some(V::Nat(Nat::GSlotSet(s, i)))) => unsafe { &mut (&mut *self.scripts[s as usize].s.get())[i as usize] as *mut V }, _ => return false }
+            }
+            _ => return false,
+        };
+        let tgt = unsafe { &mut *tp };
+        match tgt { V::S(ts) if Rc::ptr_eq(ts, xs) => {} _ => return false }
+        if std::ptr::eq(y, tp as *const V) { return false; }
+        let num;
+        let add: &str = match y { V::S(ys) => { if Rc::ptr_eq(ys, xs) { return false; } &ys[..] } V::F(f) => { num = num_str(*f); &num } _ => return false };
+        if xs.len() + add.len() > MAX_STR { return false; }
+        // освобождаем переменную: у строки остаётся один владелец — стек
+        *tgt = V::U;
+        let V::S(rc) = std::mem::replace(x, V::U) else { unreachable!() };
+        *x = V::S(unsafe { grow_rc_str(rc, add) });
+        true
     }
 }

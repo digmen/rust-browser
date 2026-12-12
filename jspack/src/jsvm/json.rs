@@ -103,7 +103,7 @@ impl VM {
                     let nv = self.json_revive(&val, ksv, reviver);
                     if self.exc.is_some() { return V::U; }
                     if let V::O(m) = &val {
-                        if matches!(nv, V::U) { m.borrow_mut().props.retain(|(x, _)| *x != k); } else { self.define_own(&val, k, nv, false); }
+                        if matches!(nv, V::U) { m.borrow_mut().props.remove_key(k); } else { self.define_own(&val, k, nv, false); }
                     }
                 }
             }
@@ -113,7 +113,12 @@ impl VM {
         self.call_fn(reviver, holder.clone(), vec![k, val]).unwrap_or(V::U)
     }
     pub(super) fn json_str(&mut self, v: V, key: &V, holder: &V, rep: &V, ind: &str, cur: &str, out: &mut String, depth: usize) -> bool {
-        if depth > 2000 { self.throw_err(1, "Converting circular structure to JSON"); return false; }
+        if depth >= 2000 {
+            let p = match &v { V::A(a) => Rc::as_ptr(a) as *const u8 as usize, V::O(o) => Rc::as_ptr(o) as *const u8 as usize, _ => 0 };
+            if depth == 2000 { self.json_mark = p; }
+            else if p != 0 && p == self.json_mark { self.throw_err(1, "Converting circular structure to JSON"); return false; }
+            if depth > 5000 { self.throw_err(2, "Maximum call stack size exceeded"); return false; }
+        }
         let mut v = v;
         if matches!(v, V::O(_) | V::Big(_)) {
             let f = self.get_prop(&v, self.kk.tojson); if self.exc.is_some() { return false; }

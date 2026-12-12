@@ -11,6 +11,7 @@ pub(super) struct Timer {
     pub(super) args: Vec<V>,
     pub(super) every: Option<f64>,
     pub(super) kind: u8,
+    pub(super) nest: u32,
 }
 #[derive(Default)]
 pub(super) struct Loop {
@@ -23,6 +24,8 @@ pub(super) struct Loop {
     pub(super) errors: Vec<String>,
     pub(super) limit: f64,
     pub(super) net_wait: f64,
+    pub(super) nest: u32,
+    pub(super) notified: Vec<V>,
 }
 
 pub(super) fn prom_of(v: &V) -> Option<Rc<RefCell<Prom>>> {
@@ -92,7 +95,14 @@ impl VM {
     }
     pub(super) fn then_p(&mut self, p: &V, f: V, r: V, derived: V) {
         let Some(pr) = prom_of(p) else { return };
-        let mut b = pr.borrow_mut(); b.handled = true;
+        let mut b = pr.borrow_mut(); let was = b.handled; b.handled = true;
+        if !was && b.state == 2 && !self.lp.notified.is_empty() {
+            if let Some(i) = self.lp.notified.iter().position(|u| seq_eq(u, p)) {
+                self.lp.notified.remove(i);
+                let hk = self.ks("__rej"); let g = self.global.clone(); let hf = self.get_prop(&g, hk);
+                if callable(&hf) { self.lp.micro.push_back(Job::Call { f: hf, args: vec![V::S("rejectionhandled".into()), p.clone(), b.val.clone()] }); }
+            }
+        }
         match b.state {
             0 => b.reacts.push((f, r, derived)),
             st => { let v = b.val.clone(); drop(b); self.lp.unhandled.retain(|u| !seq_eq(u, p)); self.lp.micro.push_back(Job::React { h: if st == 1 { f } else { r }, arg: v, ok: st == 1, derived }) }
@@ -124,6 +134,25 @@ impl VM {
         let m = self.to_str(e); self.exc = None;
         if self.lp.errors.len() < 50 { self.lp.errors.push(format!("{}: {}", wh, m)); }
     }
+    // событие unhandledrejection для отказов, у которых после задачи так и нет обработчика
+    pub(super) fn notify_rejections(&mut self) -> usize {
+        if self.lp.unhandled.is_empty() { return 0; }
+        let hk = self.ks("__rej"); let g = self.global.clone(); let hf = self.get_prop(&g, hk);
+        if !callable(&hf) { return 0; }
+        let mut n = 0;
+        for p in std::mem::take(&mut self.lp.unhandled) {
+            let Some(pr) = prom_of(&p) else { continue };
+            let (h, v) = { let b = pr.borrow(); (b.handled, b.val.clone()) };
+            if h { continue; }
+            let ok = self.call_fn(&hf, V::U, vec![V::S("unhandledrejection".into()), p.clone(), v.clone()]);
+            let prevented = match ok { Some(r) => !truthy(&r), None => { let e = self.exc.take().unwrap(); self.report(&e, "в unhandledrejection"); false } };
+            if !prevented { self.report(&v, "необработанный отказ обещания"); }
+            if self.lp.notified.len() >= 1000 { self.lp.notified.remove(0); }
+            self.lp.notified.push(p);
+            n += 1 + self.drain_micro();
+        }
+        n
+    }
     pub(super) fn drain_micro(&mut self) -> usize {
         let mut n = 0;
         while let Some(j) = self.lp.micro.pop_front() { self.run_job(j); n += 1; if n > 5_000_000 { break; } }
@@ -132,7 +161,7 @@ impl VM {
     // цикл событий: микрозадачи, затем таймеры по виртуальному времени (без реального ожидания)
     pub(super) fn event_loop(&mut self) -> usize {
         let limit_ms: f64 = if self.lp.limit > 0.0 { self.lp.limit } else { std::env::var("JSVM_VTIME").ok().and_then(|x| x.parse().ok()).unwrap_or(10000.0) };
-        let mut n = self.drain_micro();
+        let mut n = self.drain_micro(); n += self.notify_rejections();
         let mut tasks = 0usize;
         // ответы сети ждём настоящим временем, но не дольше net_wait от начала цикла
         // ждём, пока ответы идут один за другим: пауза больше GAP — кадр показывается, остальное подтянут следующие кадры
@@ -150,10 +179,12 @@ impl VM {
             let t = self.lp.timers.swap_remove(i);
             self.lp.clock = self.lp.clock.max(t.at);
             let args = match t.kind { 2 => vec![V::F(self.lp.clock)], 3 => vec![self.idle_deadline()], _ => t.args.clone() };
-            if let Some(ev) = t.every { self.lp.seq += 1; self.lp.timers.push(Timer { id: t.id, at: t.at + ev.max(1.0), seq: self.lp.seq, f: t.f.clone(), args: t.args.clone(), every: t.every, kind: t.kind }); }
+            if let Some(ev) = t.every { self.lp.seq += 1; let nest = t.nest + 1; let step = if nest > 5 { ev.max(4.0) } else { ev.max(1.0) }; self.lp.timers.push(Timer { id: t.id, at: t.at + step, seq: self.lp.seq, f: t.f.clone(), args: t.args.clone(), every: t.every, kind: t.kind, nest }); }
+            self.lp.nest = if t.kind < 2 { t.nest } else { 0 };
             if callable(&t.f) { if self.call_fn(&t.f, V::U, args).is_none() { let e = self.exc.take().unwrap(); self.report(&e, "в таймере"); } }
             tasks += 1;
-            n += 1 + self.drain_micro();
+            let dm = self.drain_micro(); self.lp.nest = 0;
+            n += 1 + dm + self.notify_rejections();
         }
         for p in std::mem::take(&mut self.lp.unhandled) {
             if let Some(pr) = prom_of(&p) { let (h, v) = { let b = pr.borrow(); (b.handled, b.val.clone()) }; if !h { self.report(&v, "необработанный отказ обещания"); } }
@@ -191,7 +222,7 @@ impl VM {
                 }
                 d
             }
-            PResolveS => self.to_promise(a(0)),
+            PResolveS => { if !matches!(this, V::O(_) | V::C(_) | V::Nat(_) | V::U) { return self.throw_err(1, "PromiseResolve called on non-object"); } self.to_promise(a(0)) }
             PRejectS => { let p = self.new_promise(); self.settle(&p, false, a(0)); p }
             PWithResolvers => {
                 let p = self.new_promise(); let (res, rej) = self.resolvers(&p);
@@ -254,12 +285,12 @@ impl VM {
             }
             QueueMicro => { self.lp.micro.push_back(Job::Call { f: a(0), args: vec![] }); V::U }
             SetTimer(kind) => {
-                let ms = if kind >= 2 { if kind == 2 { 16.0 } else if kind == 4 { 0.0 } else { 1.0 } } else { let m = to_n(&a(1)); if m.is_nan() || m < 1.0 || m > 2147483647.0 { 1.0 } else { m } };
+                let ms = if kind >= 2 { if kind == 2 { 16.0 } else if kind == 4 { 0.0 } else { 1.0 } } else { let m = to_n(&a(1)); let m = if m.is_nan() || m < 1.0 || m > 2147483647.0 { 1.0 } else { m }; if self.lp.nest + 1 > 5 { m.max(4.0) } else { m } };
                 self.lp.next_id += 1; self.lp.seq += 1;
                 let id = self.lp.next_id;
                 let at = self.lp.clock + if kind == 2 { (16.0 - self.lp.clock % 16.0).max(1.0) } else { ms };
                 let extra = if kind < 2 && args.len() > 2 { args[2..].to_vec() } else if kind == 4 && args.len() > 1 { args[1..].to_vec() } else { vec![] };
-                self.lp.timers.push(Timer { id, at, seq: self.lp.seq, f: a(0), args: extra, every: if kind == 1 { Some(ms) } else { None }, kind });
+                self.lp.timers.push(Timer { id, at, seq: self.lp.seq, f: a(0), args: extra, every: if kind == 1 { Some(ms) } else { None }, kind, nest: if kind < 2 { self.lp.nest + 1 } else { 0 } });
                 V::F(id as f64)
             }
             ClearTimer => { let id = to_n(&a(0)); self.lp.timers.retain(|t| t.id as f64 != id); V::U }

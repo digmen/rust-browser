@@ -1851,7 +1851,9 @@ G.Intl = G.Intl || {};
   const compactWords = (l) => /^ru/.test(l) ? [[1e12, ' трлн'], [1e9, ' млрд'], [1e6, ' млн'], [1e3, ' тыс.']] : [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
   function canon(l) { return [].concat(l || []).map((t) => String(t).split(/[-_]/).map((p, i) => i === 0 ? p.toLowerCase() : p.length === 2 ? p.toUpperCase() : p.length === 4 ? p[0].toUpperCase() + p.slice(1).toLowerCase() : p.toLowerCase()).join('-')); }
   function fmt(x, l, o) {
-    o = o || {}; x = Number(x);
+    o = o || {};
+    if (typeof x === 'bigint') { let b = x < 0n ? -x : x, t = b.toString(); if (o.useGrouping !== false) t = t.replace(/\B(?=(\d{3})+(?!\d))/g, seps(l)[0]); return (x < 0n ? '-' : '') + t; }
+    x = Number(x);
     if (x !== x) return 'NaN'; if (x === Infinity) return '∞'; if (x === -Infinity) return '-∞';
     const [g, d] = seps(l); let suffix = '', neg = x < 0; x = Math.abs(x);
     let minF = o.minimumFractionDigits, maxF = o.maximumFractionDigits;
@@ -1886,8 +1888,8 @@ G.Intl = G.Intl || {};
     o = o || {}; const ru = /^ru/.test(l); const utc = o.timeZone === 'UTC';
     const Y = utc ? d.getUTCFullYear() : d.getFullYear(), M = utc ? d.getUTCMonth() : d.getMonth(), D = utc ? d.getUTCDate() : d.getDate();
     const h = utc ? d.getUTCHours() : d.getHours(), mi = utc ? d.getUTCMinutes() : d.getMinutes(), se = utc ? d.getUTCSeconds() : d.getSeconds();
-    const hasDate = o.year || o.month || o.day || o.dateStyle, hasTime = o.hour || o.minute || o.second || o.timeStyle;
-    const wantDate = hasDate || (!hasTime && kind !== 'time'), wantTime = hasTime || (!hasDate && kind !== 'date' && kind === 'time') || kind === 'both' && !hasDate && !hasTime;
+    const hasDate = o.year || o.month || o.day || o.dateStyle || o.weekday, hasTime = o.hour || o.minute || o.second || o.timeStyle;
+    const wantDate = hasDate || o.weekday || (!hasTime && kind !== 'time'), wantTime = hasTime || (!hasDate && kind !== 'date' && kind === 'time') || kind === 'both' && !hasDate && !hasTime;
     let parts = [];
     if (wantDate) {
       if (o.month === 'long' || o.month === 'short' || o.dateStyle === 'long' || o.dateStyle === 'medium') { const mn = ru ? MONR[M] : MON[M]; const mm = o.month === 'short' || o.dateStyle === 'medium' ? mn.slice(0, 3) : mn; parts.push(ru ? D + ' ' + mm + (o.year || o.dateStyle ? ' ' + Y + ' г.' : '') : mm + ' ' + D + (o.year || o.dateStyle ? ', ' + Y : '')); }
@@ -1934,11 +1936,13 @@ G.Intl = G.Intl || {};
   Object.defineProperty(G.Intl, Symbol.toStringTag, { value: 'Intl', configurable: true });
   const def = (o, n, f) => Object.defineProperty(o, n, { value: f, writable: true, configurable: true, enumerable: false });
   def(Number.prototype, 'toLocaleString', function (l, o) { return fmt(this, loc(l), o); });
+  def(BigInt.prototype, 'toLocaleString', function (l, o) { return fmt(this.valueOf(), loc(l), o); });
   def(Date.prototype, 'toLocaleDateString', function (l, o) { return dfmt(this, loc(l), o, 'date'); });
   def(Date.prototype, 'toLocaleTimeString', function (l, o) { return dfmt(this, loc(l), o, 'time'); });
   def(Date.prototype, 'toLocaleString', function (l, o) { return dfmt(this, loc(l), o, 'both'); });
   def(Array.prototype, 'toLocaleString', function (l, o) { return this.map((x) => x == null ? '' : x.toLocaleString(l, o)).join(','); });
   def(String.prototype, 'localeCompare', function (b, l, o) { return Collator.prototype.compare.call({ _o: o || {} }, this, b); });
+  Object.defineProperty(G.Intl, Symbol.toStringTag, { value: 'Intl', configurable: true });
 })();
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -1968,6 +1972,7 @@ if (!G.atob) G.atob = function atob(s) { s = String(s).replace(/[\t\n\f\r ]/g, '
     webkitRequestAnimationFrame: G.requestAnimationFrame, webkitCancelAnimationFrame: G.cancelAnimationFrame,
   });
   G.top = G; G.parent = G; G.frames = G; G.self = G; G.window = G;
+  Object.defineProperty(G, '__rej', { configurable: true, writable: true, value: function (type, promise, reason) { return fire(G, type, { promise, reason, cancelable: type === 'unhandledrejection' }, G.PromiseRejectionEvent); } });
   delete G.global;
 }
 // performance: добавляем то, чего нет в движке

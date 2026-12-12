@@ -1,11 +1,11 @@
 // Двоичные данные: ArrayBuffer, типизированные массивы, DataView, TextEncoder/TextDecoder, atob/btoa.
 use super::*;
 
-// вид элемента: 0 Int8, 1 Uint8, 2 Uint8Clamped, 3 Int16, 4 Uint16, 5 Int32, 6 Uint32, 7 Float32, 8 Float64
-pub(super) const TA_NAMES: [&str; 9] = ["Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float32Array", "Float64Array"];
-pub(super) const TA_SIZE: [usize; 9] = [1, 1, 1, 2, 2, 4, 4, 4, 8];
-// индексы в pr.typed после девяти массивов
-pub(super) const P_ABUF: usize = 9; pub(super) const P_DVIEW: usize = 10; pub(super) const P_TENC: usize = 11; pub(super) const P_TDEC: usize = 12;
+// вид элемента: 0 Int8, 1 Uint8, 2 Uint8Clamped, 3 Int16, 4 Uint16, 5 Int32, 6 Uint32, 7 Float32, 8 Float64, 9 BigInt64, 10 BigUint64
+pub(super) const TA_NAMES: [&str; 11] = ["Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float32Array", "Float64Array", "BigInt64Array", "BigUint64Array"];
+pub(super) const TA_SIZE: [usize; 11] = [1, 1, 1, 2, 2, 4, 4, 4, 8, 8, 8];
+// индексы в pr.typed после одиннадцати массивов
+pub(super) const P_ABUF: usize = 11; pub(super) const P_DVIEW: usize = 12; pub(super) const P_TENC: usize = 13; pub(super) const P_TDEC: usize = 14;
 
 pub(super) type Bytes = Rc<RefCell<Vec<u8>>>;
 // окно в буфер: off в байтах, len в элементах (у DataView — в байтах)
@@ -32,8 +32,9 @@ pub(super) fn ta_write(b: &mut [u8], t: u8, p: usize, x: f64) {
     }
 }
 impl TA {
-    pub(super) fn get(&self, i: usize) -> V { if i >= self.len { return V::U; } let b = self.buf.borrow(); let s = TA_SIZE[self.t as usize]; if self.off + (i + 1) * s > b.len() { return V::U; } V::F(ta_read(&b, self.t, self.off + i * s)) }
+    pub(super) fn get(&self, i: usize) -> V { if i >= self.len { return V::U; } let b = self.buf.borrow(); let s = TA_SIZE[self.t as usize]; if self.off + (i + 1) * s > b.len() { return V::U; } { let x = ta_read(&b, self.t, self.off + i * s); if self.t >= 9 { big_from_bits(x.to_bits(), self.t) } else { V::F(x) } } }
     pub(super) fn set(&self, i: usize, x: f64) { if i >= self.len { return; } let mut b = self.buf.borrow_mut(); let s = TA_SIZE[self.t as usize]; if self.off + (i + 1) * s > b.len() { return; } ta_write(&mut b, self.t, self.off + i * s, x) }
+    pub(super) fn vals_v(&self) -> Vec<V> { let b = self.buf.borrow(); let s = TA_SIZE[self.t as usize]; (0..self.len).map(|i| { let x = ta_read(&b, self.t, self.off + i * s); if self.t >= 9 { big_from_bits(x.to_bits(), self.t) } else { V::F(x) } }).collect() }
     pub(super) fn values(&self) -> Vec<f64> { let b = self.buf.borrow(); let s = TA_SIZE[self.t as usize]; (0..self.len).map(|i| ta_read(&b, self.t, self.off + i * s)).collect() }
 }
 pub(super) fn ta_of(v: &V) -> Option<TA> { if let V::O(o) = v { if let Kind::Typed(t) = &o.borrow().kind { return Some(t.clone()); } } None }
@@ -84,7 +85,7 @@ impl VM {
                     if off + len * sz > bl { return self.throw_err(2, &format!("Invalid typed array length: {}", len)); }
                     return self.new_ta(t, b, off, len);
                 }
-                if let Some(src) = ta_of(&x) { return self.ta_from_vals(t, &src.values()); }
+                if let Some(src) = ta_of(&x) { if (src.t >= 9) != (t >= 9) { return self.throw_err(1, "Cannot mix BigInt and other types, use explicit conversions"); } return self.ta_from_vals(t, &src.values()); }
                 match x {
                     V::U | V::N | V::F(_) | V::B(_) | V::S(_) => {
                         let l = idx(self, &x); if l < 0.0 || l > 2.0e9 { return self.throw_err(2, &format!("Invalid typed array length: {}", l)); }
@@ -93,7 +94,7 @@ impl VM {
                     _ => {
                         let has_it = { let f = self.get_prop(&x, self.kk.iter); callable(&f) };
                         let Some(xs) = (if has_it { self.iterate(&x) } else { self.arr_like(&x) }) else { return V::U };
-                        let mut fs = Vec::with_capacity(xs.len()); for v in &xs { let f = self.num(v); if self.exc.is_some() { return V::U; } fs.push(f); }
+                        let mut fs = Vec::with_capacity(xs.len()); for v in &xs { let f = self.ta_conv(t, v); if self.exc.is_some() { return V::U; } fs.push(f); }
                         self.ta_from_vals(t, &fs)
                     }
                 }
@@ -106,7 +107,7 @@ impl VM {
                 let f = a(1); let mut fs = Vec::with_capacity(xs.len());
                 for (i, v) in xs.into_iter().enumerate() {
                     let v = if callable(&f) && matches!(n, TAFrom(_)) { match self.call_fn(&f, a(2), vec![v, V::F(i as f64)]) { Some(r) => r, None => return V::U } } else { v };
-                    let x = self.num(&v); if self.exc.is_some() { return V::U; } fs.push(x);
+                    let x = self.ta_conv(t, &v); if self.exc.is_some() { return V::U; } fs.push(x);
                 }
                 self.ta_from_vals(t, &fs)
             }
@@ -118,7 +119,7 @@ impl VM {
             TASet => {
                 let Some(ta) = ta_of(&this) else { return self.throw_err(1, "set called on incompatible receiver") };
                 let off = idx(self, &a(1)) as usize;
-                let src: Vec<f64> = match ta_of(&a(0)) { Some(s) => s.values(), None => { let Some(xs) = self.arr_like(&a(0)) else { return V::U }; let mut fs = Vec::with_capacity(xs.len()); for v in &xs { fs.push(self.num(v)); } fs } };
+                let src: Vec<f64> = match ta_of(&a(0)) { Some(s) => { if (s.t >= 9) != (ta.t >= 9) { return self.throw_err(1, "Cannot mix BigInt and other types, use explicit conversions"); } s.values() } None => { let Some(xs) = self.arr_like(&a(0)) else { return V::U }; let mut fs = Vec::with_capacity(xs.len()); for v in &xs { let f = self.ta_conv(ta.t, v); if self.exc.is_some() { return V::U; } fs.push(f); } fs } };
                 if off + src.len() > ta.len { return self.throw_err(2, "offset is out of bounds"); }
                 for (i, x) in src.iter().enumerate() { ta.set(off + i, *x); }
                 V::U
@@ -143,13 +144,13 @@ impl VM {
                 let le = truthy(&a(if matches!(n, DVGet(_)) { 1 } else { 2 }));
                 let pos = dv.off + p as usize;
                 if let DVSet(_) = n {
-                    let x = self.num(&a(1)); let mut tmp = [0u8; 8]; ta_write(&mut tmp, t, 0, x);
+                    let x = self.ta_conv(t, &a(1)); if self.exc.is_some() { return V::U; } let mut tmp = [0u8; 8]; ta_write(&mut tmp, t, 0, x);
                     if !le { tmp[..sz].reverse(); }
                     dv.buf.borrow_mut()[pos..pos + sz].copy_from_slice(&tmp[..sz]); V::U
                 } else {
                     let mut tmp = [0u8; 8]; tmp[..sz].copy_from_slice(&dv.buf.borrow()[pos..pos + sz]);
                     if !le { tmp[..sz].reverse(); }
-                    V::F(ta_read(&tmp, t, 0))
+                    let x = ta_read(&tmp, t, 0); if t >= 9 { big_from_bits(x.to_bits(), t) } else { V::F(x) }
                 }
             }
             TEncCtor | TDecCtor => {
@@ -196,13 +197,14 @@ impl VM {
     // методы массивов на типизированном массиве: через временный обычный массив
     pub(super) fn ta_arr_method(&mut self, n: Nat, this: &V, ta: TA, args: &[V]) -> Option<V> {
         use Nat::*;
+        if n == Sort && ta.t >= 9 && !args.first().map_or(false, callable) { self.ta_big_sort(&ta); return Some(this.clone()); }
         if n == Sort && !args.first().map_or(false, callable) {
             let mut xs = ta.values(); xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(if a.is_nan() { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Less }));
             for (i, x) in xs.iter().enumerate() { ta.set(i, *x); } return Some(this.clone());
         }
         if !matches!(n, Slice | Join | IndexOf | LastIndexOf | Includes | ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | Find | FindIndex | FindLast | FindLastIndex
             | At | Keys | Values | Entries | Fill | Reverse | Sort | ArrToString | CopyWithin) { return None; }
-        let tmp = arr(ta.values().into_iter().map(V::F).collect());
+        let tmp = arr(ta.vals_v());
         let r = if n == CopyWithin {
             let len = ta.len; let t = rel(args.first(), len, 0); let s = rel(args.get(1), len, 0); let e = rel(args.get(2), len, len);
             let xs = ta.values(); let cnt = e.saturating_sub(s).min(len - t.min(len));
@@ -210,10 +212,10 @@ impl VM {
         } else { self.arr_native(n, &tmp, args)? };
         if self.exc.is_some() { return Some(V::U); }
         match n {
-            Fill | Reverse | Sort => { let xs = tmp.clone(); if let V::A(a) = &xs { let a = a.borrow().clone(); for (i, v) in a.iter().enumerate() { let f = self.num(v); ta.set(i, f); } } Some(this.clone()) }
+            Fill | Reverse | Sort => { let xs = tmp.clone(); if let V::A(a) = &xs { let a = a.borrow().clone(); for (i, v) in a.iter().enumerate() { let f = self.ta_conv(ta.t, v); ta.set(i, f); } } Some(this.clone()) }
             Map | Filter | Slice => {
                 let V::A(a) = &r else { return Some(r) }; let a = a.borrow().clone();
-                let mut fs = Vec::with_capacity(a.len()); for v in &a { fs.push(self.num(v)); }
+                let mut fs = Vec::with_capacity(a.len()); for v in &a { fs.push(self.ta_conv(ta.t, v)); }
                 Some(self.ta_from_vals(ta.t, &fs))
             }
             _ => Some(r),
@@ -235,7 +237,7 @@ impl VM {
             ("toString", ArrToString), ("toLocaleString", ArrToString), ("copyWithin", CopyWithin)]);
         self.define_own(&base, it, V::Nat(Values), true);
         gt(self, &base, "length", TALen); gt(self, &base, "byteLength", TAByteLen); gt(self, &base, "byteOffset", TAByteOff); gt(self, &base, "buffer", TABuf);
-        for t in 0..9u8 {
+        for t in 0..11u8 {
             let p = new_o(&base, Kind::Plain);
             let c = new_o(&base_ctor, Kind::Fn(TACtor(t)));
             let (kp, kc) = (self.kk.prototype, self.kk.constructor); self.define_own(&c, kp, p.clone(), true); self.define_own(&p, kc, c.clone(), true);
@@ -253,7 +255,7 @@ impl VM {
         m(self, &ab, &[("slice", ABufSlice)]); gt(self, &ab, "byteLength", ABufLen);
         if let Some((_, c)) = g.last() { let c = c.clone(); m(self, &c, &[("isView", ABufIsView)]); }
         let dv = mk_ctor(self, DVCtor, "DataView", g);
-        let dn = ["Int8", "Uint8", "", "Int16", "Uint16", "Int32", "Uint32", "Float32", "Float64"];
+        let dn = ["Int8", "Uint8", "", "Int16", "Uint16", "Int32", "Uint32", "Float32", "Float64", "BigInt64", "BigUint64"];
         for (t, nm) in dn.iter().enumerate() { if nm.is_empty() { continue; } m(self, &dv, &[(&format!("get{}", nm), DVGet(t as u8)), (&format!("set{}", nm), DVSet(t as u8))]); }
         gt(self, &dv, "byteLength", TAByteLen); gt(self, &dv, "byteOffset", TAByteOff); gt(self, &dv, "buffer", TABuf);
         let te = mk_ctor(self, TEncCtor, "TextEncoder", g); m(self, &te, &[("encode", TEncode)]);

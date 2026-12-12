@@ -4,7 +4,7 @@ use super::*;
 // ---------- значения ----------
 #[derive(Clone)]
 pub(super) enum V { U, H, N, B(bool), F(f64), S(Rc<str>), A(Rc<RefCell<Vec<V>>>), O(Rc<RefCell<Obj>>), C(Rc<Clo>), Nat(Nat), It(Rc<RefCell<(Vec<V>, usize)>>), Re(Rc<ReObj>),
-    Sym(u32), Acc(Rc<(V, V)>), Big(Rc<i128>) }
+    Sym(u32), Acc(Rc<(V, V)>), Big(Rc<Bi>) }
 // объект: свойства в порядке добавления, прототип, особый вид; hidden — неперечисляемые ключи
 // свойства объекта: список по порядку добавления; у больших объектов поверх него строится хэш-индекс
 #[derive(Default)]
@@ -21,6 +21,14 @@ impl Props {
     #[inline] pub(super) fn val_mut(&mut self, i: usize) -> &mut V { &mut self.v[i].1 }
     pub(super) fn push(&mut self, x: (u32, V)) { let n = self.v.len() as u32; let k = x.0; self.v.push(x); match &mut self.idx { Some(m) => { m.insert(k, n); } None => if self.v.len() == Self::BIG { self.reindex(); } } }
     pub(super) fn retain(&mut self, f: impl FnMut(&(u32, V)) -> bool) { self.v.retain(f); self.reindex(); }
+    // убрать ключ, порядок остальных не меняется; индекс правим на месте, без пересборки
+    pub(super) fn remove_key(&mut self, k: u32) {
+        let Some(i) = self.pos(k) else { return };
+        let last = i + 1 == self.v.len();
+        let old = self.v.remove(i);
+        if let Some(m) = &mut self.idx { m.remove(&k); if !last { for x in m.values_mut() { if *x as usize > i { *x -= 1; } } } }
+        drop(old);
+    }
 }
 // неперечисляемые и служебные ключи: у большинства объектов пусто, поэтому один указатель вместо вектора
 #[derive(Default)]
@@ -33,7 +41,7 @@ impl Hidden {
 impl std::ops::Deref for Hidden { type Target = [u32]; fn deref(&self) -> &[u32] { match &self.0 { Some(v) => &v[..], None => &[] } } }
 impl IntoIterator for Hidden { type Item = u32; type IntoIter = std::vec::IntoIter<u32>; fn into_iter(self) -> Self::IntoIter { self.0.map_or_else(Vec::new, |b| *b).into_iter() } }
 pub(super) struct Obj { pub(super) props: Props, pub(super) proto: V, pub(super) kind: Kind, pub(super) hidden: Hidden }
-pub(super) enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), NatD(Nat, Rc<Vec<V>>), Promise(Rc<RefCell<Prom>>), Map(Box<MapData>), Set(Box<MapData>), Iter(Vec<V>, usize), Date(f64), Err, Prim(V), Buf(Bytes), Typed(TA), DView(TA), Gen(Rc<RefCell<GenSt>>) }
+pub(super) enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), NatD(Nat, Rc<Vec<V>>), Promise(Rc<RefCell<Prom>>), Map(Box<MapData>), Set(Box<MapData>), Iter(Vec<V>, usize), Date(f64), Err, Prim(V), Buf(Bytes), Typed(TA), DView(TA), Gen(Rc<RefCell<GenSt>>), Proxy(Box<(V, V)>) }
 #[derive(Clone)]
 pub(super) struct Protos {
     pub(super) object: V,
@@ -76,7 +84,7 @@ impl Obj {
     pub(super) fn forget_key(&mut self, k: u32) { if !self.hidden.is_empty() { self.hidden.retain(|y| *y != k && *y != (k | RO_BIT) && *y != (k | NC_BIT)) } }
 }
 pub(super) fn new_o(proto: &V, kind: Kind) -> V { V::O(Rc::new(RefCell::new(Obj { props: Props::default(), proto: proto.clone(), kind, hidden: Hidden::new() }))) }
-pub(super) fn callable(v: &V) -> bool { match v { V::C(_) | V::Nat(_) => true, V::O(o) => matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)), _ => false } }
+pub(super) fn callable(v: &V) -> bool { match v { V::C(_) | V::Nat(_) => true, V::O(o) => match &o.borrow().kind { Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..) => true, Kind::Proxy(p) => callable(&p.0), _ => false }, _ => false } }
 pub(super) fn is_index(s: &str) -> bool { !s.is_empty() && s.len() < 11 && s.bytes().all(|b| b.is_ascii_digit()) && (s == "0" || !s.starts_with('0')) && s.parse::<u64>().map_or(false, |x| x < u32::MAX as u64) }
 // дырка в массиве читается как undefined
 #[inline(always)] pub(super) fn unh(v: &V) -> V { if let V::H = v { V::U } else { v.clone() } }
