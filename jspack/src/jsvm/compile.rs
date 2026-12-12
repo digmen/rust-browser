@@ -242,7 +242,6 @@ impl Comp {
         if !arrow && !program && flags & 1 != 0 { let s = self.declare("arguments"); self.f().args_slot = s; }
         if !arrow && !program && flags & 2 != 0 { let s = self.declare(" nt"); self.e(Op::NewTarget, 0); self.e(Op::Store, s); }
         if !arrow && flags & 4 != 0 { let s = self.declare(" this"); self.e(Op::This, 0); self.e(Op::Store, s); }
-        if self.f().kind == 3 { self.unsup("async generator"); self.e(Op::Pop, 0); }
         for (i, p) in pats {
             if ty(p) == "RestElement" { self.load(&format!(" p{}", i)); self.bind(&p["argument"]); continue; }
             self.load(&format!(" p{}", i)); self.bind(p);

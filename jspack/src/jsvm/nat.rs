@@ -23,5 +23,5 @@ pub(super) enum Nat {
     TEncCtor, TDecCtor, TEncode, TDecode, Btoa, Atob, CopyWithin,
     HostParse, HostExec, HostFetch, HostFetchAsync, HostConstruct, HostSetProto, Eval,
     BigCtor, BigToString, BigAsN(bool),
-    GenNext(u8), AsyncStep(bool), StrRaw,
+    GenNext(u8), AsyncStep(bool), AgStep(bool), AgRet(bool), StrRaw,
 }

@@ -218,6 +218,11 @@ impl Comp {
                 self.place(lx);
             }
             "ThrowStatement" => { self.expr(&s["argument"]); self.e(Op::Throw, 0); }
+            "ReturnStatement" if self.f().kind == 3 && !s["argument"].is_null() && s["_aw"].is_null() => {
+                // в async-генераторе return x сначала ждёт x
+                let mut s2 = s.clone(); s2["_aw"] = json!(true); s2["argument"] = json!({"type":"AwaitExpression","argument":s["argument"].clone()});
+                self.stmt_inner(&s2)
+            }
             "ReturnStatement" => if !self.f().tries.iter().any(|t| !t.1.is_null()) {
                 if s["argument"].is_null() { self.e(Op::RetU, 0) } else { self.expr(&s["argument"]); self.e(Op::Ret, 0) }
             } else {

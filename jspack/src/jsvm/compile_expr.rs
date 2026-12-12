@@ -202,6 +202,13 @@ impl Comp {
             "FunctionExpression" | "ArrowFunctionExpression" => { let mark = self.tdz_hits.len(); let fid = self.func(e, false); self.tdz_mark(mark); self.e(Op::Closure, fid) }
             "ClassExpression" => self.class(e),
             "AwaitExpression" => { self.expr(&e["argument"]); self.e(Op::Yield, 0); }
+            "YieldExpression" if self.f().kind == 3 => {
+                // в async-генераторе yield и yield* помечаются объектом-обёрткой, await идёт обычным Yield
+                let arg = if e["argument"].is_null() { json!({"type":"Identifier","name":"undefined"}) } else { e["argument"].clone() };
+                let key = if tru(&e["delegate"]) { "\u{1}ad" } else { "\u{1}ay" };
+                let w = json!({"type":"ObjectExpression","properties":[{"type":"Property","kind":"init","computed":false,"shorthand":false,"method":false,"key":{"type":"Literal","value":key},"value":arg}]});
+                self.expr(&w); self.e(Op::YieldStar, 0);
+            }
             "YieldExpression" => { if e["argument"].is_null() { self.e(Op::Undef, 0) } else { self.expr(&e["argument"]) } self.e(if tru(&e["delegate"]) { Op::YieldStar } else { Op::Yield }, 0); }
             "ArrayExpression" => {
                 let xs = e["elements"].as_array().unwrap();
