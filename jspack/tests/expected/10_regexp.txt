@@ -1,0 +1,19 @@
+false 42-abc 42 abc 3 3 xx 42-abc yy
+["1:2", "3:4", "5:6"] 0
+["1", "22", "333"] null 1
+["a1@0", "b2@2"]
+Smith, John bbb xx a[b1abc]c a+b+c a!b
+2024 05 05/2024
+42 7 ["c"] a_
+gims true true true true a.b /a.b/gims
+true false true true
+true 6 false
+["a", "b", "c", ""] ["a", "1", "b", "2", "c", "3", ""] ["a", "b", "c"] ["a", "b", ""] [""] []
+true 1 2 héllo
+aaaa aaa a ["abcd", "a", "bcd", ""]
+a.b+c@ex-ample.co.uk true ab
+true gi \d+\.\d* true
+2 -1 a\.b\*c
+aa|cc $$$ xyy$0z
+true
+false true 2

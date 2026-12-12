@@ -1,0 +1,40 @@
+{"a":1,"b":[1,2,{"c":null}],"d":"x\"y\n","e":true} [1,"a",null] "s" null 5
+{"n":null,"nan":null,"inf":null} [null,null,null] undefined undefined
+{
+  "a": [
+    1,
+    2
+  ],
+  "b": {
+    "c": 3
+  },
+  "e": [],
+  "o": {}
+}
+[
+--1,
+--[
+----2
+--]
+]
+20
+{"a":10,"b":"x","c":{"d":20}}
+{"a":1,"c":3}
+["<root>", "a", "0", "b"]
+{"d":"2020-01-02T03:04:05.000Z","o":"custom-o"}
+{a: [1, 2, {b: null}], c: "é\n", d: -150, e: true} [1, 2] s null 0
+{a: 2, b: {c: 3, d: [4, 5]}}
+["y", "x", "z", ""]
+{b: 2}
+[1, <hole>, 3]
+{d: Date(2020-01-02T00:00:00.000Z)}
+["b:b", "a:a", ":"]
+["SyntaxError", "SyntaxError", "SyntaxError", "SyntaxError", "SyntaxError", "SyntaxError", "SyntaxError", "SyntaxError", "SyntaxError", "SyntaxError", "SyntaxError", "SyntaxError"]
+{"s":"  \"\\/\b\f\t\u0001","u":"é😀"} true
+["__proto__", "a"] 2 true
+TypeError
+TypeError
+{"n":"5n"}
+[1e+21,1e-7,0,0.30000000000000004,123456789012345680000] 1000 -0
+[1,"s",false,{},{}]
+499

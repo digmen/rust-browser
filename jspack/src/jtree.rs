@@ -1,0 +1,189 @@
+// Компактное дерево разбора вместо serde_json::Value.
+// serde_json::Value хранит каждый объект в BTreeMap: около 640 байт на узел только на «пустой» лист.
+// У YouTube 900 тысяч узлов на скрипт — это 600+ МБ. Здесь объект — короткий вектор пар (ключ, значение),
+// ключи — общие строки на всю программу (их десятки), позиции start/end оставлены только там, где они нужны
+// (функции и их тела), поэтому узел занимает около 150–200 байт.
+// API намеренно повторяет нужную часть serde_json::Value, чтобы переводчик (Comp) не менялся.
+use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::fmt;
+use std::ops::{Index, IndexMut};
+
+pub use serde_json::Number;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Value { #[default] Null, Bool(bool), Number(Number), String(String), Array(Vec<Value>), Object(Map) }
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Map(Vec<(&'static str, Value)>);
+
+thread_local! { static KEYS: RefCell<HashMap<Box<str>, &'static str>> = RefCell::new(HashMap::new()); }
+// один экземпляр строки на каждое имя поля (type, name, body, …)
+pub fn intern(s: &str) -> &'static str {
+    KEYS.with(|k| {
+        let mut k = k.borrow_mut();
+        if let Some(&r) = k.get(s) { return r; }
+        let r: &'static str = Box::leak(s.to_string().into_boxed_str());
+        k.insert(s.into(), r); r
+    })
+}
+
+impl Map {
+    pub fn new() -> Map { Map(Vec::new()) }
+    pub fn get(&self, k: &str) -> Option<&Value> { self.0.iter().find(|e| e.0 == k).map(|e| &e.1) }
+    pub fn get_mut(&mut self, k: &str) -> Option<&mut Value> { self.0.iter_mut().find(|e| e.0 == k).map(|e| &mut e.1) }
+    pub fn contains_key(&self, k: &str) -> bool { self.0.iter().any(|e| e.0 == k) }
+    pub fn insert(&mut self, k: impl AsRef<str>, v: Value) -> Option<Value> {
+        let k = k.as_ref();
+        if let Some(x) = self.get_mut(k) { return Some(std::mem::replace(x, v)); }
+        self.0.push((intern(k), v)); None
+    }
+    pub fn remove(&mut self, k: &str) -> Option<Value> { let i = self.0.iter().position(|e| e.0 == k)?; Some(self.0.remove(i).1) }
+    pub fn values(&self) -> impl Iterator<Item = &Value> { self.0.iter().map(|e| &e.1) }
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Value> { self.0.iter_mut().map(|e| &mut e.1) }
+    pub fn iter(&self) -> impl Iterator<Item = (&&'static str, &Value)> { self.0.iter().map(|e| (&e.0, &e.1)) }
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&&'static str, &mut Value)> { self.0.iter_mut().map(|e| (&e.0, &mut e.1)) }
+    pub fn len(&self) -> usize { self.0.len() }
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+}
+
+static NULL: Value = Value::Null;
+
+impl Value {
+    pub fn get<I: Idx>(&self, i: I) -> Option<&Value> { i.get(self) }
+    pub fn get_mut<I: Idx>(&mut self, i: I) -> Option<&mut Value> { i.get_mut(self) }
+    pub fn as_str(&self) -> Option<&str> { if let Value::String(s) = self { Some(s) } else { None } }
+    pub fn as_array(&self) -> Option<&Vec<Value>> { if let Value::Array(a) = self { Some(a) } else { None } }
+    pub fn as_array_mut(&mut self) -> Option<&mut Vec<Value>> { if let Value::Array(a) = self { Some(a) } else { None } }
+    pub fn as_object(&self) -> Option<&Map> { if let Value::Object(m) = self { Some(m) } else { None } }
+    pub fn as_object_mut(&mut self) -> Option<&mut Map> { if let Value::Object(m) = self { Some(m) } else { None } }
+    pub fn as_bool(&self) -> Option<bool> { if let Value::Bool(b) = self { Some(*b) } else { None } }
+    pub fn as_f64(&self) -> Option<f64> { if let Value::Number(n) = self { n.as_f64() } else { None } }
+    pub fn as_u64(&self) -> Option<u64> { if let Value::Number(n) = self { n.as_u64() } else { None } }
+    pub fn as_i64(&self) -> Option<i64> { if let Value::Number(n) = self { n.as_i64() } else { None } }
+    pub fn is_null(&self) -> bool { matches!(self, Value::Null) }
+    pub fn is_string(&self) -> bool { matches!(self, Value::String(_)) }
+    pub fn is_array(&self) -> bool { matches!(self, Value::Array(_)) }
+    pub fn is_object(&self) -> bool { matches!(self, Value::Object(_)) }
+    pub fn take(&mut self) -> Value { std::mem::take(self) }
+}
+
+pub trait Idx { fn get<'a>(&self, v: &'a Value) -> Option<&'a Value>; fn get_mut<'a>(&self, v: &'a mut Value) -> Option<&'a mut Value>; }
+impl Idx for &str {
+    fn get<'a>(&self, v: &'a Value) -> Option<&'a Value> { if let Value::Object(m) = v { m.get(self) } else { None } }
+    fn get_mut<'a>(&self, v: &'a mut Value) -> Option<&'a mut Value> { if let Value::Object(m) = v { m.get_mut(self) } else { None } }
+}
+impl Idx for &String {
+    fn get<'a>(&self, v: &'a Value) -> Option<&'a Value> { Idx::get(&self.as_str(), v) }
+    fn get_mut<'a>(&self, v: &'a mut Value) -> Option<&'a mut Value> { Idx::get_mut(&self.as_str(), v) }
+}
+impl Idx for usize {
+    fn get<'a>(&self, v: &'a Value) -> Option<&'a Value> { if let Value::Array(a) = v { a.get(*self) } else { None } }
+    fn get_mut<'a>(&self, v: &'a mut Value) -> Option<&'a mut Value> { if let Value::Array(a) = v { a.get_mut(*self) } else { None } }
+}
+
+impl Index<&str> for Value { type Output = Value; fn index(&self, k: &str) -> &Value { Idx::get(&k, self).unwrap_or(&NULL) } }
+impl Index<usize> for Value { type Output = Value; fn index(&self, i: usize) -> &Value { Idx::get(&i, self).unwrap_or(&NULL) } }
+impl Index<&str> for Map { type Output = Value; fn index(&self, k: &str) -> &Value { self.get(k).unwrap_or(&NULL) } }
+impl fmt::Display for Value { fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { f.write_str(&serde_json::to_string(self).map_err(|_| fmt::Error)?) } }
+// как у serde_json: запись по отсутствующему ключу создаёт его (null превращается в объект)
+impl IndexMut<&str> for Value {
+    fn index_mut(&mut self, k: &str) -> &mut Value {
+        if self.is_null() { *self = Value::Object(Map::new()); }
+        let Value::Object(m) = self else { panic!("индекс по строке у не-объекта") };
+        if !m.contains_key(k) { m.0.push((intern(k), Value::Null)); }
+        m.get_mut(k).unwrap()
+    }
+}
+impl IndexMut<usize> for Value {
+    fn index_mut(&mut self, i: usize) -> &mut Value { match self { Value::Array(a) => &mut a[i], _ => panic!("индекс по числу у не-массива") } }
+}
+
+impl PartialEq<str> for Value { fn eq(&self, o: &str) -> bool { self.as_str() == Some(o) } }
+impl PartialEq<&str> for Value { fn eq(&self, o: &&str) -> bool { self.as_str() == Some(*o) } }
+impl PartialEq<String> for Value { fn eq(&self, o: &String) -> bool { self.as_str() == Some(o.as_str()) } }
+impl PartialEq<Value> for &str { fn eq(&self, o: &Value) -> bool { o.as_str() == Some(*self) } }
+
+// переход от serde_json::Value (для небольших «синтетических» узлов, которые переводчик собирает через json!)
+impl From<serde_json::Value> for Value {
+    fn from(v: serde_json::Value) -> Value {
+        match v {
+            serde_json::Value::Null => Value::Null,
+            serde_json::Value::Bool(b) => Value::Bool(b),
+            serde_json::Value::Number(n) => Value::Number(n),
+            serde_json::Value::String(s) => Value::String(s),
+            serde_json::Value::Array(a) => Value::Array(a.into_iter().map(Value::from).collect()),
+            serde_json::Value::Object(m) => Value::Object(Map(m.into_iter().map(|(k, v)| (intern(&k), Value::from(v))).collect())),
+        }
+    }
+}
+impl From<&str> for Value { fn from(s: &str) -> Value { Value::String(s.to_string()) } }
+impl From<String> for Value { fn from(s: String) -> Value { Value::String(s) } }
+impl From<bool> for Value { fn from(b: bool) -> Value { Value::Bool(b) } }
+impl From<u32> for Value { fn from(n: u32) -> Value { Value::Number(n.into()) } }
+impl From<Vec<Value>> for Value { fn from(a: Vec<Value>) -> Value { Value::Array(a) } }
+
+// json! для внутренних узлов: строим обычным serde_json и переводим в компактный вид
+#[macro_export]
+macro_rules! json {
+    ($($t:tt)*) => { $crate::jtree::Value::from(serde_json::json!($($t)*)) };
+}
+
+impl serde::Serialize for Value {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::{SerializeMap, SerializeSeq};
+        match self {
+            Value::Null => s.serialize_unit(),
+            Value::Bool(b) => s.serialize_bool(*b),
+            Value::Number(n) => serde::Serialize::serialize(n, s),
+            Value::String(x) => s.serialize_str(x),
+            Value::Array(a) => { let mut q = s.serialize_seq(Some(a.len()))?; for x in a { q.serialize_element(x)?; } q.end() }
+            Value::Object(m) => { let mut q = s.serialize_map(Some(m.len()))?; for (k, x) in m.iter() { q.serialize_entry(*k, x)?; } q.end() }
+        }
+    }
+}
+
+// ---- чтение прямо из JSON в компактное дерево (без промежуточного serde_json::Value) ----
+struct KeySeed;
+impl<'de> DeserializeSeed<'de> for KeySeed {
+    type Value = &'static str;
+    fn deserialize<D: de::Deserializer<'de>>(self, d: D) -> Result<&'static str, D::Error> { d.deserialize_str(self) }
+}
+impl<'de> Visitor<'de> for KeySeed {
+    type Value = &'static str;
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result { f.write_str("ключ") }
+    fn visit_str<E: de::Error>(self, s: &str) -> Result<&'static str, E> { Ok(intern(s)) }
+}
+
+// позиции start/end нужны только функциям и телу функции (см. ленивую компиляцию); остальным узлам они не нужны
+fn keeps_span(t: &str) -> bool { matches!(t, "FunctionExpression" | "FunctionDeclaration" | "ArrowFunctionExpression" | "BlockStatement") }
+
+struct V;
+impl<'de> Visitor<'de> for V {
+    type Value = Value;
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result { f.write_str("JSON") }
+    fn visit_unit<E>(self) -> Result<Value, E> { Ok(Value::Null) }
+    fn visit_none<E>(self) -> Result<Value, E> { Ok(Value::Null) }
+    fn visit_bool<E>(self, b: bool) -> Result<Value, E> { Ok(Value::Bool(b)) }
+    fn visit_i64<E>(self, n: i64) -> Result<Value, E> { Ok(Value::Number(n.into())) }
+    fn visit_u64<E>(self, n: u64) -> Result<Value, E> { Ok(Value::Number(n.into())) }
+    fn visit_f64<E: de::Error>(self, n: f64) -> Result<Value, E> { Number::from_f64(n).map(Value::Number).ok_or_else(|| E::custom("число не в JSON")) }
+    fn visit_str<E>(self, s: &str) -> Result<Value, E> { Ok(Value::String(s.to_string())) }
+    fn visit_string<E>(self, s: String) -> Result<Value, E> { Ok(Value::String(s)) }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
+        let mut v = Vec::new();
+        while let Some(x) = a.next_element::<Value>()? { v.push(x); }
+        v.shrink_to_fit(); Ok(Value::Array(v))
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
+        let mut v: Vec<(&'static str, Value)> = Vec::with_capacity(6);
+        while let Some(k) = a.next_key_seed(KeySeed)? { v.push((k, a.next_value::<Value>()?)); }
+        let keep = match v.iter().find(|e| e.0 == "type") { Some((_, Value::String(t))) => keeps_span(t), _ => true };
+        if !keep { v.retain(|e| e.0 != "start" && e.0 != "end"); }
+        v.shrink_to_fit(); Ok(Value::Object(Map(v)))
+    }
+}
+impl<'de> serde::Deserialize<'de> for Value {
+    fn deserialize<D: de::Deserializer<'de>>(d: D) -> Result<Value, D::Error> { d.deserialize_any(V) }
+}

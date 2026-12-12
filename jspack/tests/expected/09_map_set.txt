@@ -1,0 +1,15 @@
+Map{"a" => 10, "c" => 3} 3 10 false true false ["a", "c"] [10, 3] [["a", 10], ["c", 3]]
+nan zero obj undefined fn s1 n1 6
+[1, 3, 4]
+Set{2, 3, NaN, 0, 5} 5 true true true true [2, 3, NaN, 0, 5]
+[2, 3] [1, 2, 3, 4]
+[["x", "x"]] ["x"] ["x"]
+v true false true false
+TypeError
+true false
+{x: 1, y: 2} 2
+0
+Map{"odd" => [1, 3, 5], "even" => [2, 4]}
+["a=1", "b=2"]
+1000 500 19999
+[object Map] [object Set] [object Map]

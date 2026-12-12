@@ -1,0 +1,30 @@
+// Падения интерпретатора должны превращаться в исключения JS, а не в аварию процесса.
+function kind(f) { try { f(); return 'no-throw'; } catch (e) { return e && e.name; } }
+t('stack-overflow-simple', function () { function f() { f(); } p(kind(f)); });
+t('stack-overflow-mutual', function () { function a() { b(); } function b() { a(); } p(kind(a)); });
+t('stack-overflow-method', function () { var o = { m: function () { return this.m() + 1; } }; p(kind(function () { o.m(); })); });
+t('stack-overflow-getter', function () { var o = { get g() { return this.g; } }; p(kind(function () { return o.g; })); });
+t('stack-overflow-toString', function () { var o = { toString: function () { return '' + this; } }; p(kind(function () { return '' + o; })); });
+t('stack-overflow-class', function () { class A { constructor() { new A(); } } p(kind(function () { new A(); })); });
+t('stack-overflow-json', function () { var a = []; var cur = a; for (var i = 0; i < 100000; i++) { var n = []; cur.push(n); cur = n; } p(kind(function () { JSON.stringify(a); })); });
+t('stack-overflow-then-recover', function () { function f() { return f(); } kind(f); function ok(n) { return n ? ok(n - 1) : 'fine'; } p(ok(100)); });
+t('array-length-limits', function () { p(kind(function () { new Array(-1); }), kind(function () { new Array(1.5); }), kind(function () { [].length = -1; }), kind(function () { new Array(4294967296); })); });
+t('string-length-limits', function () { p(kind(function () { 'x'.repeat(2 ** 31); }), kind(function () { 'x'.repeat(Infinity); }), kind(function () { 'x'.repeat(-1); })); });
+t('number-range-errors', function () { p(kind(function () { (1).toFixed(101); }), kind(function () { (1).toString(1); }), kind(function () { (1).toPrecision(0); }), kind(function () { (1).toExponential(-1); })); });
+t('call-non-function', function () { p(kind(function () { var o = {}; o.f(); }), kind(function () { null(); }), kind(function () { var u; u.x.y; }), kind(function () { [].x.y; }), kind(function () { new (void 0)(); })); });
+t('bad-property-ops', function () { p(kind(function () { null[0]; }), kind(function () { undefined['k'] = 1; }), kind(function () { Object.defineProperty(Object.freeze({}), 'x', { value: 1 }); }), kind(function () { Object.setPrototypeOf(Object.freeze({}), {}); })); });
+t('circular-proto', function () { var a = {}, b = Object.create(a); p(kind(function () { Object.setPrototypeOf(a, b); })); });
+t('uri-errors', function () { p(kind(function () { decodeURIComponent('%E0%A4%A'); }), kind(function () { encodeURIComponent('\uD800'); })); });
+t('regex-errors', function () { p(kind(function () { new RegExp('('); }), kind(function () { new RegExp('a', 'zz'); }), kind(function () { new RegExp('[b-a]'); })); });
+t('reduce-empty-and-misc', function () { p(kind(function () { [].reduce(function (a, b) { return a; }); }), kind(function () { new Set(5); }), kind(function () { new Map([1]); }), kind(function () { Symbol() + 1; }), kind(function () { BigInt(1.5); })); });
+t('instanceof-and-in-errors', function () { p(kind(function () { ({}) instanceof ({}); }), kind(function () { 'a' in 5; }), kind(function () { 1 in 'str'; })); });
+t('class-errors', function () { p(kind(function () { class A {} A(); }), kind(function () { class A { constructor() { this.x; } } class B extends A { constructor() { this.y = 1; super(); } } new B(); }), kind(function () { class A extends 5 {} }), kind(function () { class B extends null {} new B(); })); });
+t('generator-errors', function () { p(kind(function () { function* g() {} new g(); }), kind(function () { var g = (function* () { yield 1; })(); g.next(); g.throw(new RangeError('x')); })); });
+t('promise-errors', function () { p(kind(function () { new Promise(); }), kind(function () { Promise.resolve.call(1); }), kind(function () { Promise(function () {}); })); });
+t('typed-array-errors', function () { p(kind(function () { new Uint8Array(-1); }), kind(function () { new DataView(new ArrayBuffer(1)).getInt32(0); }), kind(function () { new Float64Array(new ArrayBuffer(3)); }), kind(function () { new ArrayBuffer(-1); })); });
+t('bigint-mix-errors', function () { p(kind(function () { 1n + 1; }), kind(function () { BigInt('1.5'); }), kind(function () { 1n / 0n; })); });
+t('getter-throws-propagate', function () { var o = { get x() { throw new TypeError('from getter'); } }; p(kind(function () { o.x; }), kind(function () { JSON.stringify(o); }), kind(function () { ({ ...o }); }), kind(function () { Object.assign({}, o); })); });
+t('huge-alloc-ok-or-error', function () { var r = kind(function () { var a = []; a[2 ** 32 - 2] = 1; return a.length; }); p(r); });
+t('string-escape-errors', function () { p(kind(function () { eval('"\\u{110000}"'); }), kind(function () { eval('var 1x'); }), kind(function () { eval('({'); }), kind(function () { new Function('return ('); })); });
+t('error-after-error', function () { try { null.x; } catch (e) { try { undefined.y; } catch (e2) { p(e.name, e2.name, e === e2); } } });
+console.log('survived');

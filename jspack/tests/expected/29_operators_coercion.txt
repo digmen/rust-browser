@@ -1,0 +1,14 @@
+number string boolean undefined object object object function function symbol bigint undefined object object object object number
+33 123 1 [object Object]1 1,23 nullx undefinedx 2 a0 1 NaN null 0 0 0 0 0 NaN 1 16 1 0 NaN -5
+true true true false false true false true false true false true false true true true true false
+true true true false false true true false true false false true true true
+1 7 6 -6 5 16 -4 15 2 5 -5 12 0 0 0 -1
+true false false true true false true true undefined null 0
+true false true false true true true true false true false undefined
+9 x1null 5
+7 4 [1, 0, 0] 2
+512 4 0.25 NaN 1 1 NaN
+0.30000000000000004 0.30 Infinity -Infinity 2.5 2 2147483648 12 320 3 0.010000000000000002
+43 str 42 str 42 str true false {"k":{}}
+string number true
+false true true false 7 5-2 5 string true 1
