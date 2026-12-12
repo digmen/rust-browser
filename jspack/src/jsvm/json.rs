@@ -115,7 +115,7 @@ impl VM {
     pub(super) fn json_str(&mut self, v: V, key: &V, holder: &V, rep: &V, ind: &str, cur: &str, out: &mut String, depth: usize) -> bool {
         if depth > 2000 { self.throw_err(1, "Converting circular structure to JSON"); return false; }
         let mut v = v;
-        if matches!(v, V::O(_)) {
+        if matches!(v, V::O(_) | V::Big(_)) {
             let f = self.get_prop(&v, self.kk.tojson); if self.exc.is_some() { return false; }
             if callable(&f) { match self.call_fn(&f, v.clone(), vec![key.clone()]) { Some(r) => v = r, None => return false } }
         }
@@ -125,6 +125,7 @@ impl VM {
             V::N => out.push_str("null"), V::B(b) => out.push_str(if *b { "true" } else { "false" }),
             V::F(f) => if f.is_finite() { out.push_str(&num_str(*f)) } else { out.push_str("null") },
             V::S(s) => json_quote(s, out),
+            V::Big(_) => { self.throw_err(1, "Do not know how to serialize a BigInt"); return false; }
             V::U | V::H | V::C(_) | V::Nat(_) | V::Sym(_) | V::Acc(_) => return false,
             V::O(o) if matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)) => return false,
             V::A(a) => {
