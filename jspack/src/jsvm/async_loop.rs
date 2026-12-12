@@ -185,12 +185,14 @@ impl VM {
             tasks += 1;
             let dm = self.drain_micro(); self.lp.nest = 0;
             n += 1 + dm + self.notify_rejections();
+            self.gc_cycles(false);
         }
         for p in std::mem::take(&mut self.lp.unhandled) {
             if let Some(pr) = prom_of(&p) { let (h, v) = { let b = pr.borrow(); (b.handled, b.val.clone()) }; if !h { self.report(&v, "необработанный отказ обещания"); } }
         }
         for e in &self.lp.errors { eprintln!("ошибка {}", e); }
         self.lp.errors.clear();
+        self.gc_cycles(true);
         n
     }
     pub(super) fn idle_deadline(&mut self) -> V {
