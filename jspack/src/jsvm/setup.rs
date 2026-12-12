@@ -50,7 +50,7 @@ impl VM {
             ("toString", 20), ("toDateString", 21), ("toTimeString", 22), ("toUTCString", 23), ("toGMTString", 23), ("toLocaleString", 24), ("toLocaleDateString", 25), ("toLocaleTimeString", 26),
             ("setYear", 11)];
           let list: Vec<(&str, Nat)> = dm.iter().map(|&(n, c)| (n, DateM(c))).collect(); meths(self, &pr.date, &list); }
-        let ename = ["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "URIError", "EvalError"];
+        let ename = ["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "URIError", "EvalError", "AggregateError"];
         meths(self, &pr.errs[0], &[("toString", ErrToString)]);
         let mut errs = Vec::new();
         for (i, nm) in ename.iter().enumerate() {

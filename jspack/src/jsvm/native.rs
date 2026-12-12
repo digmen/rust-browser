@@ -263,8 +263,11 @@ impl VM {
             ErrCtor(kind) => {
                 let o = if nt && matches!(this, V::O(_)) { this } else { let p = self.pr.errs[kind as usize].clone(); new_o(&p, Kind::Plain) };
                 if let V::O(m) = &o { m.borrow_mut().kind = Kind::Err; }
-                if !matches!(a(0), V::U) { let m = self.to_str(&a(0)); self.define_own(&o, self.kk.message, V::S(m), true); }
-                if let V::O(_) = a(1) { let kc = self.ks("cause"); if self.has_prop(&a(1), kc) { let c = self.get_prop(&a(1), kc); self.define_own(&o, kc, c, true); } }
+                // AggregateError(errors, message, options): сообщение и параметры сдвинуты на одну позицию
+                let sh = (kind == 7) as usize;
+                if kind == 7 { let errs = self.iterate(&a(0)).unwrap_or_default(); let ke = self.ks("errors"); self.define_own(&o, ke, arr(errs), true); }
+                if !matches!(a(sh), V::U) { let m = self.to_str(&a(sh)); self.define_own(&o, self.kk.message, V::S(m), true); }
+                if let V::O(_) = a(sh + 1) { let kc = self.ks("cause"); if self.has_prop(&a(sh + 1), kc) { let c = self.get_prop(&a(sh + 1), kc); self.define_own(&o, kc, c, true); } }
                 let s = self.to_str(&o); let ks = self.ks("stack"); self.define_own(&o, ks, V::S(format!("{}\n    at <jsvm>", s).into()), true);
                 o
             }

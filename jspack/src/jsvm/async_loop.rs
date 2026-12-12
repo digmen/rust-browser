@@ -203,7 +203,7 @@ impl VM {
                 let Some(items) = self.iterate(&a(0)) else { return V::U };
                 let d = self.new_promise();
                 let len = items.len();
-                if len == 0 { if kind == 3 { let e = self.make_err(0, "All promises were rejected"); self.settle(&d, false, e); } else if kind != 2 { self.settle(&d, true, arr(vec![])); } return d; }
+                if len == 0 { if kind == 3 { let e = self.make_err(7, "All promises were rejected"); self.settle(&d, false, e); } else if kind != 2 { self.settle(&d, true, arr(vec![])); } return d; }
                 let results = arr(vec![V::U; len]); let rem = arr(vec![V::F(len as f64)]);
                 let (res, rej) = self.resolvers(&d);
                 for (i, x) in items.into_iter().enumerate() {
@@ -236,7 +236,7 @@ impl VM {
                         let left = to_n(&rem.borrow()[0]) - 1.0; rem.borrow_mut()[0] = V::F(left);
                         if left == 0.0 {
                             let all = V::A(res.clone());
-                            if k == 5 { let e = self.make_err(0, "All promises were rejected"); let ke = self.ks("errors"); self.define_own(&e, ke, all, true); self.settle(&d[2], false, e) }
+                            if k == 5 { let e = self.make_err(7, "All promises were rejected"); let ke = self.ks("errors"); self.define_own(&e, ke, all, true); self.settle(&d[2], false, e) }
                             else { self.settle(&d[2], true, all) }
                         }
                         V::U
