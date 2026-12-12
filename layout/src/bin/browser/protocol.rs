@@ -56,10 +56,7 @@ pub fn read_message(r: &mut impl BufRead) -> Option<Message> {
                 None => continue,
             }
         }
-        let Some(n) = l
-            .strip_prefix("FRAME ")
-            .and_then(|x| x.parse::<usize>().ok())
-        else {
+        let Some(n) = l.strip_prefix("FRAME ").and_then(|x| x.parse::<usize>().ok()) else {
             continue;
         };
         // после json идёт ещё один перевод строки
@@ -91,28 +88,15 @@ fn parse_frame(json: &[u8]) -> Option<RawFrame> {
     let text = |k: &str| j[k].as_str().unwrap_or("").to_string();
     let nav = j["nav"]
         .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x.as_str().map(String::from))
-                .collect()
-        })
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
         .unwrap_or_default();
-    Some(RawFrame {
-        url: text("url"),
-        title: text("title"),
-        nav,
-        html: text("html"),
-    })
+    Some(RawFrame { url: text("url"), title: text("title"), nav, html: text("html") })
 }
 
 /// Строка для stdin движка (без перевода строки). Управляющие знаки в тексте
 /// заменяются пробелами: перевод строки внутри команды сломал бы протокол.
 pub fn command_line(cmd: &Command) -> String {
-    let clean = |s: &str| {
-        s.chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect::<String>()
-    };
+    let clean = |s: &str| s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
     match cmd {
         Command::Click { jid, x, y } => format!("click {jid} {} {}", x.round(), y.round()),
         Command::Hover { jid, x, y } => format!("hover {jid} {} {}", x.round(), y.round()),
@@ -132,27 +116,12 @@ mod tests {
     #[test]
     fn reads_stream() {
         let json = r#"{"url":"https://a/","title":"T","nav":["reload"],"html":"<p>x</p>"}"#;
-        let s = format!(
-            "PROG page 1 2 30\nмусор\nFRAME {}\n{}\nDONE\n",
-            json.len(),
-            json
-        );
+        let s = format!("PROG page 1 2 30\nмусор\nFRAME {}\n{}\nDONE\n", json.len(), json);
         let mut r = Cursor::new(s.into_bytes());
-        assert_eq!(
-            read_message(&mut r),
-            Some(Message::Prog(Progress {
-                stage: "page".into(),
-                a: 1,
-                b: 2,
-                ms: 30
-            }))
-        );
+        assert_eq!(read_message(&mut r), Some(Message::Prog(Progress { stage: "page".into(), a: 1, b: 2, ms: 30 })));
         match read_message(&mut r) {
             Some(Message::Frame(f)) => {
-                assert_eq!(
-                    (f.url.as_str(), f.title.as_str(), f.html.as_str()),
-                    ("https://a/", "T", "<p>x</p>")
-                );
+                assert_eq!((f.url.as_str(), f.title.as_str(), f.html.as_str()), ("https://a/", "T", "<p>x</p>"));
                 assert_eq!(f.nav, vec!["reload".to_string()]);
             }
             m => panic!("ожидался кадр, пришло {m:?}"),
@@ -169,29 +138,11 @@ mod tests {
 
     #[test]
     fn command_lines() {
-        assert_eq!(
-            command_line(&Command::Click {
-                jid: 7,
-                x: 10.4,
-                y: 20.6
-            }),
-            "click 7 10 21"
-        );
-        assert_eq!(
-            command_line(&Command::Hover {
-                jid: 3,
-                x: 1.0,
-                y: 2.0
-            }),
-            "hover 3 1 2"
-        );
+        assert_eq!(command_line(&Command::Click { jid: 7, x: 10.4, y: 20.6 }), "click 7 10 21");
+        assert_eq!(command_line(&Command::Hover { jid: 3, x: 1.0, y: 2.0 }), "hover 3 1 2");
         assert_eq!(command_line(&Command::Type("a\nb".into())), "type a b");
         assert_eq!(command_line(&Command::Eval("1\n+2".into())), "eval 1 +2");
         assert!(Command::Scroll(5.0).replaces(&Command::Scroll(1.0)));
-        assert!(!Command::Scroll(5.0).replaces(&Command::Hover {
-            jid: 1,
-            x: 0.0,
-            y: 0.0
-        }));
+        assert!(!Command::Scroll(5.0).replaces(&Command::Hover { jid: 1, x: 0.0, y: 0.0 }));
     }
 }

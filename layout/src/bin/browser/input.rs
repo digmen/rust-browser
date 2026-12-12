@@ -36,12 +36,7 @@ pub fn cursor_of(dom: &[Node], node: usize) -> CursorKind {
         let kind = d.attr("type").unwrap_or("text");
         match d.tag.as_str() {
             "textarea" => return CursorKind::Text,
-            "input"
-                if matches!(
-                    kind,
-                    "checkbox" | "radio" | "submit" | "button" | "image" | "reset" | "file"
-                ) =>
-            {
+            "input" if matches!(kind, "checkbox" | "radio" | "submit" | "button" | "image" | "reset" | "file") => {
                 return CursorKind::Pointer
             }
             "input" => return CursorKind::Text,
@@ -52,9 +47,7 @@ pub fn cursor_of(dom: &[Node], node: usize) -> CursorKind {
         if d.attr("contenteditable").is_some_and(|v| v != "false") {
             return CursorKind::Text;
         }
-        if d.attr("onclick").is_some()
-            || matches!(d.attr("role"), Some("button" | "link" | "tab" | "menuitem"))
-        {
+        if d.attr("onclick").is_some() || matches!(d.attr("role"), Some("button" | "link" | "tab" | "menuitem")) {
             return CursorKind::Pointer;
         }
         if d.parent == i {
@@ -115,10 +108,7 @@ pub enum Typing {
 
 pub fn typing_key(ev: &KeyEvent) -> Typing {
     match &ev.logical_key {
-        Key::Named(NamedKey::Escape) => Typing::Send {
-            cmd: Command::Key("Escape".into()),
-            leave: true,
-        },
+        Key::Named(NamedKey::Escape) => Typing::Send { cmd: Command::Key("Escape".into()), leave: true },
         Key::Named(
             k @ (NamedKey::Enter
             | NamedKey::Backspace
@@ -130,20 +120,10 @@ pub fn typing_key(ev: &KeyEvent) -> Typing {
         ) => {
             let name = format!("{k:?}");
             let leave = name == "Enter";
-            Typing::Send {
-                cmd: Command::Key(name),
-                leave,
-            }
+            Typing::Send { cmd: Command::Key(name), leave }
         }
-        _ => match ev
-            .text
-            .as_ref()
-            .filter(|t| !t.chars().any(|c| c.is_control()))
-        {
-            Some(t) => Typing::Send {
-                cmd: Command::Type(t.to_string()),
-                leave: false,
-            },
+        _ => match ev.text.as_ref().filter(|t| !t.chars().any(|c| c.is_control())) {
+            Some(t) => Typing::Send { cmd: Command::Type(t.to_string()), leave: false },
             None => Typing::Ignore,
         },
     }

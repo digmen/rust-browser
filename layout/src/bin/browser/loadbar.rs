@@ -33,10 +33,7 @@ pub struct Load {
 
 impl Load {
     pub fn for_url(url: &str) -> Load {
-        Load {
-            expect: profile_get(&host_of(url)),
-            ..Default::default()
-        }
+        Load { expect: profile_get(&host_of(url)), ..Default::default() }
     }
 
     pub fn apply(&mut self, p: &Progress) {
@@ -94,16 +91,11 @@ impl Load {
             0.01
         };
         let f = match self.expect {
-            Some(e) if e > 0 && self.prelude_ms.is_some() => {
-                base + 0.85 * (self.bytes as f32 / e as f32).min(1.0)
-            }
+            Some(e) if e > 0 && self.prelude_ms.is_some() => base + 0.85 * (self.bytes as f32 / e as f32).min(1.0),
             _ => base,
         };
         self.shown = self.shown.max(f.min(0.97));
-        (
-            self.shown,
-            self.expect.is_some() && self.prelude_ms.is_some(),
-        )
+        (self.shown, self.expect.is_some() && self.prelude_ms.is_some())
     }
 }
 
@@ -127,11 +119,8 @@ fn profile_get(host: &str) -> Option<usize> {
 
 fn profile_put(host: &str, bytes: usize) {
     let old = std::fs::read_to_string(profile_path()).unwrap_or_default();
-    let mut lines: Vec<String> = old
-        .lines()
-        .filter(|l| l.split_once(' ').is_some_and(|(h, _)| h != host))
-        .map(String::from)
-        .collect();
+    let mut lines: Vec<String> =
+        old.lines().filter(|l| l.split_once(' ').is_some_and(|(h, _)| h != host)).map(String::from).collect();
     lines.push(format!("{host} {bytes}"));
     let _ = std::fs::write(profile_path(), lines.join("\n") + "\n");
 }
@@ -143,23 +132,11 @@ const FILL_DONE: u32 = 0x188038;
 const TRACK: u32 = 0xe8eaed;
 
 /// Полоса поверх страницы: заливка, подпись «сколько прошло, что идёт», время по этапам.
-pub fn draw_bar(
-    cv: &mut Canvas,
-    ld: &mut Load,
-    open: Duration,
-    sc: f32,
-    vw: f32,
-    font: &FontVec,
-    cache: &mut Glyphs,
-) {
+pub fn draw_bar(cv: &mut Canvas, ld: &mut Load, open: Duration, sc: f32, vw: f32, font: &FontVec, cache: &mut Glyphs) {
     let secs = ld.done.unwrap_or_else(|| open.as_secs_f64());
     let (frac, known) = ld.fraction();
     let (bw, bh) = (cv.w as usize, ((6.0 * sc) as usize).max(3));
-    let fill = if ld.done.is_some() {
-        FILL_DONE
-    } else {
-        FILL_LOADING
-    };
+    let fill = if ld.done.is_some() { FILL_DONE } else { FILL_LOADING };
     let filled_to = frac * bw as f32;
     // длина неизвестна: по полосе бежит отрезок
     let (run_centre, run_half) = {
@@ -180,18 +157,9 @@ pub fn draw_bar(
     }
 
     let head = if ld.done.is_some() {
-        format!(
-            "Готово за {:.1} с · скриптов {}, {:.1} МБ",
-            secs,
-            ld.scripts,
-            ld.bytes as f64 / 1e6
-        )
+        format!("Готово за {:.1} с · скриптов {}, {:.1} МБ", secs, ld.scripts, ld.bytes as f64 / 1e6)
     } else {
-        let pct = if known {
-            format!("{:.0}% · ", frac * 100.0)
-        } else {
-            String::new()
-        };
+        let pct = if known { format!("{:.0}% · ", frac * 100.0) } else { String::new() };
         let what = if ld.page_ms.is_none() {
             "скачивание страницы".to_string()
         } else if ld.prelude_ms.is_none() {
@@ -201,47 +169,21 @@ pub fn draw_bar(
         } else {
             ld.stage.clone()
         };
-        let net = if ld.net > 0 {
-            format!(" · в сети {}", ld.net)
-        } else {
-            String::new()
-        };
-        format!(
-            "{pct}{secs:.1} с · {what} · скриптов {}, {:.1} МБ{net}",
-            ld.scripts,
-            ld.bytes as f64 / 1e6
-        )
+        let net = if ld.net > 0 { format!(" · в сети {}", ld.net) } else { String::new() };
+        format!("{pct}{secs:.1} с · {what} · скриптов {}, {:.1} МБ{net}", ld.scripts, ld.bytes as f64 / 1e6)
     };
     let steps = {
         let sec = |x: f64| format!("{x:.1} с");
         let page = ld.page_ms.map(|x| x as f64 / 1000.0);
-        let browser = ld
-            .prelude_ms
-            .zip(ld.page_ms)
-            .map(|(a, b)| (a - b) as f64 / 1000.0);
+        let browser = ld.prelude_ms.zip(ld.page_ms).map(|(a, b)| (a - b) as f64 / 1000.0);
         let scripts = ld.prelude_ms.map(|a| (ld.ms.max(a) - a) as f64 / 1000.0);
         let show = |v: Option<f64>| v.map_or("…".to_string(), sec);
-        format!(
-            "страница {} · браузер {} · скрипты {}",
-            show(page),
-            show(browser),
-            show(scripts)
-        )
+        format!("страница {} · браузер {} · скрипты {}", show(page), show(browser), show(scripts))
     };
-    let clip = Rect {
-        x: 0.0,
-        y: 0.0,
-        w: 1e6,
-        h: 1e6,
-    };
+    let clip = Rect { x: 0.0, y: 0.0, w: 1e6, h: 1e6 };
     for (i, t) in [head, steps].into_iter().enumerate() {
         let line = Txt {
-            r: Rect {
-                x: 24.0,
-                y: 56.0 + 24.0 * i as f32,
-                w: vw,
-                h: 22.0,
-            },
+            r: Rect { x: 24.0, y: 56.0 + 24.0 * i as f32, w: vw, h: 22.0 },
             t,
             fs: 14.0,
             bold: i == 0,

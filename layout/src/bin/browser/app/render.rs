@@ -1,0 +1,109 @@
+//! Построение сцены в фоне и рисование кадра окна.
+use super::{App, Ev};
+use crate::images::ImageLoader;
+use crate::loadbar::draw_bar;
+use crate::overlay::draw_status;
+use crate::scenebuild::{Built, Job, SceneBuilder};
+use layout::paint::Canvas;
+use std::num::NonZeroU32;
+use winit::window::Window;
+
+impl App {
+    /// Просит фоновый поток построить сцену, если страница изменилась или сменился размер окна.
+    pub(super) fn ensure_scene(&mut self, vw: f32, vh: f32, sc: f32) {
+        let Some(page) = &self.page else { return };
+        if !(self.dirty || vw != self.scene_width || sc != self.scene_scale) {
+            return;
+        }
+        self.scene_width = vw;
+        self.scene_scale = sc;
+        self.dirty = false;
+        self.seq += 1;
+        let proxy = self.proxy.clone();
+        let paths = (self.type_faces.regular_path.clone(), self.type_faces.bold_path.clone());
+        let builder = self.builder.get_or_insert_with(|| {
+            SceneBuilder::new(paths, move |b| {
+                let _ = proxy.send_event(Ev::Scene(b));
+            })
+        });
+        builder.request(Job { seq: self.seq, page: page.clone(), vw, vh, sc });
+    }
+
+    /// Готовая сцена из фонового потока: показываем её и просим картинки.
+    pub(super) fn on_scene_built(&mut self, b: Built) {
+        if b.seq < self.accept_from {
+            return;
+        }
+        if debug_frames() {
+            eprintln!("сцена построена за {:.0} мс (окно не ждало)", b.ms);
+        }
+        let loader = self.loader.get_or_insert_with(|| {
+            let proxy = self.proxy.clone();
+            ImageLoader::new(move |u, im| {
+                let _ = proxy.send_event(Ev::Img(u, im));
+            })
+        });
+        loader.request_scene(&b.scene);
+        self.scene = Some(b.scene);
+        self.scene_page = Some(b.page);
+        self.redraw();
+    }
+
+    pub(super) fn paint(&mut self, window: &Window) {
+        let sc = window.scale_factor() as f32;
+        let size = window.inner_size();
+        let (pw, ph) = (size.width.max(1), size.height.max(1));
+        let (vw, vh) = ((pw as f32 / sc).round(), (ph as f32 / sc).round());
+        self.ensure_scene(vw, vh, sc);
+        let Some(surface) = self.surface.as_mut() else {
+            return;
+        };
+        let (Some(nw), Some(nh)) = (NonZeroU32::new(pw), NonZeroU32::new(ph)) else {
+            return;
+        };
+        if let Err(e) = surface.resize(nw, nh) {
+            eprintln!("не удалось изменить размер окна: {e}");
+            return;
+        }
+        let mut buf = match surface.buffer_mut() {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!("не удалось получить буфер окна: {e}");
+                return;
+            }
+        };
+        let mut cv = Canvas { buf: &mut buf, w: pw as i32, h: ph as i32, sc };
+        let tf = &mut self.type_faces;
+        if let Some(scene) = &self.scene {
+            self.scroll = self.scroll.clamp(0.0, (scene.h - vh).max(0.0));
+            cv.paint_with(scene, self.scroll, &tf.regular, &tf.bold, &mut tf.glyphs, &self.images);
+        } else {
+            cv.buf.fill(0xffffff);
+        }
+        if !self.status.is_empty() {
+            // пока страница грузится, за сообщением бегут точки
+            let loading = self.page.is_none() && self.source.is_some();
+            let dots = if loading {
+                ".".repeat((self.opened_at.elapsed().as_millis() / 400 % 4) as usize)
+            } else {
+                String::new()
+            };
+            let shown = format!("{}{}", self.status, dots);
+            let is_error = self.source.is_none();
+            draw_status(&mut cv, &tf.regular, &mut tf.glyphs, &shown, is_error, vw);
+        }
+        // полоса загрузки: идёт, пока страницы нет, и ещё 3,5 с после готовности
+        if self.scene.is_none() && self.source.is_some() || self.load.recently_done() {
+            draw_bar(&mut cv, &mut self.load, self.opened_at.elapsed(), sc, vw, &tf.regular, &mut tf.glyphs);
+        }
+        if let Err(e) = buf.present() {
+            eprintln!("не удалось показать кадр: {e}");
+        }
+    }
+}
+
+/// Печатать в stderr время кадров и сцен (переменная окружения FRAME_DBG).
+pub(super) fn debug_frames() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("FRAME_DBG").is_some())
+}

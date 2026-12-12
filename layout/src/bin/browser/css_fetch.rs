@@ -13,11 +13,7 @@ const PARALLEL: usize = 8;
 
 /// Возвращает пары (href из страницы, путь к файлу). `have` помнит уже обработанные адреса,
 /// чтобы следующие кадры той же страницы не качали стили заново.
-pub fn stylesheets(
-    dom: &[Node],
-    page_url: &str,
-    have: &mut HashMap<String, String>,
-) -> Vec<(String, String)> {
+pub fn stylesheets(dom: &[Node], page_url: &str, have: &mut HashMap<String, String>) -> Vec<(String, String)> {
     let dir = crate::data_dir().join("net").join("css");
     let _ = std::fs::create_dir_all(&dir);
 
@@ -42,10 +38,7 @@ pub fn stylesheets(
     }
     download_all(&missing);
 
-    links
-        .into_iter()
-        .map(|(href, url)| (href.to_string(), have[&url].clone()))
-        .collect()
+    links.into_iter().map(|(href, url)| (href.to_string(), have[&url].clone())).collect()
 }
 
 fn hash(s: &str) -> u64 {
