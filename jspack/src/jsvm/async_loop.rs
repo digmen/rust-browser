@@ -254,11 +254,11 @@ impl VM {
             }
             QueueMicro => { self.lp.micro.push_back(Job::Call { f: a(0), args: vec![] }); V::U }
             SetTimer(kind) => {
-                let ms = if kind >= 2 { if kind == 2 { 16.0 } else { 1.0 } } else { let m = to_n(&a(1)); if m.is_nan() || m < 0.0 { 0.0 } else { m } };
+                let ms = if kind >= 2 { if kind == 2 { 16.0 } else if kind == 4 { 0.0 } else { 1.0 } } else { let m = to_n(&a(1)); if m.is_nan() || m < 1.0 || m > 2147483647.0 { 1.0 } else { m } };
                 self.lp.next_id += 1; self.lp.seq += 1;
                 let id = self.lp.next_id;
                 let at = self.lp.clock + if kind == 2 { (16.0 - self.lp.clock % 16.0).max(1.0) } else { ms };
-                let extra = if kind < 2 && args.len() > 2 { args[2..].to_vec() } else { vec![] };
+                let extra = if kind < 2 && args.len() > 2 { args[2..].to_vec() } else if kind == 4 && args.len() > 1 { args[1..].to_vec() } else { vec![] };
                 self.lp.timers.push(Timer { id, at, seq: self.lp.seq, f: a(0), args: extra, every: if kind == 1 { Some(ms) } else { None }, kind });
                 V::F(id as f64)
             }
