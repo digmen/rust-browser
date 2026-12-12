@@ -171,6 +171,8 @@ impl VM {
             }
             ROwnKeys => { let o = a(0); let ks = self.own_keys(&o, false); let mut v: Vec<V> = ks.into_iter().map(|k| V::S(self.keys[k as usize].clone())).collect(); if let V::O(m) = &o { let syms: Vec<u32> = m.borrow().props.iter().map(|x| x.0).filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).collect(); for k in syms { v.push(V::Sym(k)); } } arr(v) }
             RDefProp => { let _ = self.native(ODefProp, V::U, args, false); V::B(self.exc.is_none()) }
+            StructClone => { let mut seen = FxHashMap::default(); match self.sclone(&a(0), &mut seen) { Some(v) => v, None => V::U } }
+            ObjHasOwn => { let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } let k = self.prop_key(&a(1)); V::B(self.own_has(&o, k)) }
             HasOwn => { let k = self.prop_key(&a(0)); V::B(self.own_has(&this, k)) }
             OToString => {
                 if let V::O(_) = &this { let t = self.get_prop(&this, self.kk.tostringtag); if let V::S(s) = t { return V::S(format!("[object {}]", s).into()); } }
@@ -299,10 +301,24 @@ impl VM {
             SymFor => { let d = self.to_str(&a(0)); V::Sym(self.ks(&format!("\u{1}for:{}", d))) }
             SymToString => match this { V::Sym(k) => V::S(format!("Symbol({})", self.sym_desc(k)).into()), _ => V::U },
             SymDesc => match this { V::Sym(k) => V::S(self.sym_desc(k).into()), _ => V::U },
-            MapCtor(set) => {
+            MGroupBy => {
+                let Some(items) = self.iterate(&a(0)) else { return V::U };
+                let f = a(1); if !callable(&f) { return self.throw_err(1, "callback is not a function"); }
+                let m = new_o(&self.pr.map, Kind::Map(MapData::default()));
+                for (i, it) in items.into_iter().enumerate() {
+                    let Some(k) = self.call_fn(&f, V::U, vec![it.clone(), V::F(i as f64)]) else { return V::U };
+                    let V::O(mo) = &m else { unreachable!() };
+                    let mut mb = mo.borrow_mut();
+                    let Kind::Map(d) = &mut mb.kind else { unreachable!() };
+                    match d.get(&k) { Some(V::A(g)) => g.borrow_mut().push(it), _ => d.set(k, arr(vec![it])) }
+                }
+                m
+            }
+            MapCtor(set) | WMapCtor(set) => {
                 if !nt { return self.throw_err(1, "Constructor Map requires 'new'"); }
+                let weak = matches!(n, WMapCtor(_));
                 let o = if let V::O(_) = this { this } else { new_o(&self.pr.map, Kind::Plain) };
-                if let V::O(m) = &o { m.borrow_mut().kind = if set { Kind::Set(MapData::default()) } else { Kind::Map(MapData::default()) }; }
+                if let V::O(m) = &o { let mut d = MapData::default(); d.weak = weak; m.borrow_mut().kind = if set { Kind::Set(d) } else { Kind::Map(d) }; }
                 if !matches!(a(0), V::U | V::N) {
                     let Some(items) = self.iterate(&a(0)) else { return V::U };
                     let V::O(m) = &o else { unreachable!() };
@@ -317,6 +333,9 @@ impl VM {
                 let V::O(m) = &this else { return self.throw_err(1, "Method Map.prototype called on incompatible receiver") };
                 let mut mb = m.borrow_mut();
                 let (d, set) = match &mut mb.kind { Kind::Map(d) => (d, false), Kind::Set(d) => (d, true), _ => { drop(mb); return self.throw_err(1, "Method Map.prototype called on incompatible receiver"); } };
+                if matches!(n, MSet | SAdd) && d.weak && !matches!(a(0), V::O(_) | V::A(_) | V::C(_) | V::Re(_)) {
+                    drop(mb); return self.throw_err(1, if set { "Invalid value used in weak set" } else { "Invalid value used as weak map key" });
+                }
                 match n {
                     MGet => d.get(&a(0)).cloned().unwrap_or(V::U),
                     MSet | SAdd => { if set { d.set(a(0), V::U) } else { d.set(a(0), a(1)) } drop(mb); this }
@@ -330,9 +349,20 @@ impl VM {
                         self.mk_iter_t(xs, if set { 3 } else { 2 })
                     }
                     MForEach => {
-                        let items = d.items(); drop(mb); let f = a(0);
-                        if !callable(&f) { return self.throw_err(1, "forEach callback is not a function"); }
-                        for (k, v) in items { let args = if set { vec![k.clone(), k, this.clone()] } else { vec![v, k, this.clone()] }; if self.call_fn(&f, a(1), args).is_none() { return V::U; } }
+                        // живой обход: элементы, добавленные в ходе обхода, тоже посещаются, удалённые — нет
+                        d.lock += 1; drop(mb); let f = a(0);
+                        let unlock = |m: &Rc<RefCell<Obj>>| { if let Kind::Map(d) | Kind::Set(d) = &mut m.borrow_mut().kind { d.lock -= 1; } };
+                        if !callable(&f) { unlock(m); return self.throw_err(1, "forEach callback is not a function"); }
+                        let mut i = 0;
+                        loop {
+                            let ent = { let mb = m.borrow(); match &mb.kind { Kind::Map(d) | Kind::Set(d) => d.ents.get(i).cloned(), _ => None } };
+                            let Some(ent) = ent else { break };
+                            i += 1;
+                            let Some((k, v)) = ent else { continue };
+                            let args = if set { vec![k.clone(), k, this.clone()] } else { vec![v, k, this.clone()] };
+                            if self.call_fn(&f, a(1), args).is_none() { unlock(m); return V::U; }
+                        }
+                        unlock(m);
                         V::U
                     }
                     _ => unreachable!(),
