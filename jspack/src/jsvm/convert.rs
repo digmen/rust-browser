@@ -203,6 +203,7 @@ impl VM {
                 out.into()
             }
             V::Sym(k) => format!("Symbol({})", self.sym_desc(*k)).into(),
+            V::C(_) => self.fn_to_string(v),
             v => to_s(v),
         }
     }
