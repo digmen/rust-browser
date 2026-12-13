@@ -6,12 +6,14 @@ mod render;
 use pointer::HoverTarget;
 use render::debug_frames;
 
+use crate::addressbar::AddressBar;
 use crate::fonts::Typefaces;
 use crate::images::ImageLoader;
 use crate::input;
 use crate::loadbar::Load;
 use crate::scenebuild::{Built, SceneBuilder};
 use crate::source::{self, Command, Event, PageSource};
+use crate::toolbar::{self, TOOLBAR_H};
 use crate::VIEWPORT;
 use layout::paint::{Images, Img, Scene};
 use layout::Page;
@@ -23,6 +25,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
+use winit::keyboard::ModifiersState;
 use winit::window::{Window, WindowId};
 
 /// События, которые приходят в цикл окна из других потоков.
@@ -43,7 +46,16 @@ pub struct App {
     /// номер текущего открытия страницы
     gen: u32,
     url: String,
+    /// куда можно вернуться кнопкой «назад» (последний — самый недавний)
     history: Vec<String>,
+    /// куда можно вернуться кнопкой «вперёд»; новый переход по адресу очищает её
+    forward: Vec<String>,
+    /// адресная строка (правка текста)
+    addr: AddressBar,
+    /// нажатые Shift, Cmd и т. д.
+    mods: ModifiersState,
+    /// кнопка или поле полосы под мышью
+    tb_hover: Option<toolbar::Hit>,
     /// сообщение поверх страницы («Загрузка…», ошибка)
     status: String,
     /// последний кадр страницы
@@ -86,6 +98,10 @@ impl App {
             gen: 0,
             url,
             history: vec![],
+            forward: vec![],
+            addr: AddressBar::new(),
+            mods: ModifiersState::default(),
+            tb_hover: None,
             status: String::new(),
             page: None,
             scene: None,
@@ -123,6 +139,7 @@ impl App {
         self.source = None;
         if push_history && !self.url.is_empty() {
             self.history.push(self.url.clone());
+            self.forward.clear();
         }
         self.gen += 1;
         self.url = url.to_string();
@@ -157,10 +174,41 @@ impl App {
         }
     }
 
+    /// Переход по новому адресу (из адресной строки): текущая страница уходит в историю.
+    /// Тот же адрес, что открыт сейчас, — это «обновить».
+    fn navigate(&mut self, url: &str) {
+        self.open(url, url != self.url);
+    }
+
     fn go_back(&mut self) {
         if let Some(u) = self.history.pop() {
+            if !self.url.is_empty() {
+                self.forward.push(self.url.clone());
+            }
             self.open(&u, false);
         }
+    }
+
+    fn go_forward(&mut self) {
+        if let Some(u) = self.forward.pop() {
+            if !self.url.is_empty() {
+                self.history.push(self.url.clone());
+            }
+            self.open(&u, false);
+        }
+    }
+
+    fn reload(&mut self) {
+        let u = self.url.clone();
+        self.open(&u, false);
+    }
+
+    /// Ширина окна в css-пикселях.
+    fn view_width(&self) -> f32 {
+        self.window
+            .as_ref()
+            .map(|w| w.inner_size().width as f32 / w.scale_factor() as f32)
+            .unwrap_or(VIEWPORT.0 as f32)
     }
 
     fn on_source_event(&mut self, ev: Event) {
@@ -188,6 +236,7 @@ impl App {
 
     /// Пришёл новый кадр страницы (или просьба перейти по адресу).
     fn on_frame(&mut self, f: source::Frame) {
+        let first = self.page.is_none();
         if let Some(n) = f.nav.into_iter().next() {
             if n != "reload" {
                 self.open(&n, true);
@@ -206,8 +255,14 @@ impl App {
         self.page = Some(Arc::new(f.page));
         self.dirty = true;
         self.status.clear();
-        if f.url != self.url {
-            self.history.push(std::mem::replace(&mut self.url, f.url));
+        if !f.url.is_empty() && f.url != self.url {
+            if first {
+                // первый кадр открытия: адрес изменился из-за переадресации, в историю его не кладём
+                self.url = f.url;
+            } else {
+                self.history.push(std::mem::replace(&mut self.url, f.url));
+                self.forward.clear();
+            }
         }
         if let Some(w) = &self.window {
             w.set_title(&if f.title.is_empty() { self.url.clone() } else { format!("{} — rust-browser", f.title) });
@@ -242,7 +297,7 @@ impl ApplicationHandler<Ev> for App {
         }
         let attrs = Window::default_attributes()
             .with_title("rust-browser")
-            .with_inner_size(LogicalSize::new(VIEWPORT.0, VIEWPORT.1));
+            .with_inner_size(LogicalSize::new(VIEWPORT.0, VIEWPORT.1 + TOOLBAR_H as f64));
         let w = match el.create_window(attrs) {
             Ok(w) => Rc::new(w),
             Err(e) => return fatal(el, &format!("не удалось открыть окно: {e}")),
@@ -300,8 +355,12 @@ impl ApplicationHandler<Ev> for App {
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => self.on_click(),
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Back, .. } => self.go_back(),
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Forward, .. } => {
+                self.go_forward()
+            }
+            WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                let page_height = (w.inner_size().height as f32 / sc) * 0.9;
+                let page_height = ((w.inner_size().height as f32 / sc) - TOOLBAR_H).max(1.0) * 0.9;
                 self.on_key(&event, page_height);
             }
             WindowEvent::RedrawRequested => self.paint(&w),

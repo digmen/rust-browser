@@ -6,6 +6,9 @@
 //!
 //! Модули:
 //!   app      окно winit: события, состояние страницы, рисование кадра
+//!   toolbar  полоса сверху: кнопки назад/вперёд/обновить и адресная строка (рисование, что под мышью)
+//!   addressbar  правка текста адреса: курсор, выделение, вставка (без окна, с тестами)
+//!   clipboard   буфер обмена (pbpaste/pbcopy)
 //!   source   интерфейс «источник страницы» (подменяемый)
 //!   engine   источник через процесс jsvm и текстовую трубу
 //!   protocol текст протокола: разбор ответов движка, строки команд
@@ -13,8 +16,11 @@
 //!   loadbar  полоса загрузки
 //!   overlay  сообщение поверх страницы (загрузка, ошибка)
 //!   css_fetch / images / fonts  загрузка стилей, картинок, шрифтов
+//!   url      разбор введённого адреса (адрес или поиск), мелкие операции с адресами
 //!   testmode проверка без окна: `browser --test <адрес> [действия]`
+mod addressbar;
 mod app;
+mod clipboard;
 mod css_fetch;
 mod engine;
 mod fonts;
@@ -27,6 +33,7 @@ mod scenebuild;
 mod source;
 mod testmode;
 mod testreport;
+mod toolbar;
 mod url;
 
 use std::path::PathBuf;
@@ -53,11 +60,13 @@ fn main() {
     if args.get(1).map(|s| s.as_str()) == Some("--test") {
         match args.get(2) {
             Some(url) => testmode::run(url, args[3..].to_vec()),
-            None => eprintln!("использование: browser --test <адрес> [click:x,y text:… hover:x,y scroll:y wait:мс type:… key:… eval:…]"),
+            None => eprintln!("использование: browser --test <адрес> [click:x,y text:… hover:x,y scroll:y wait:мс type:… key:… eval:… nav:адрес back forward reload]"),
         }
         return;
     }
-    let url = args.get(1).cloned().unwrap_or_else(|| "https://www.youtube.com/".into());
+    // как в адресной строке: можно написать и «example.com», и слова для поиска
+    let url = args.get(1).map(|a| url::from_input(a)).filter(|u| !u.is_empty());
+    let url = url.unwrap_or_else(|| "https://www.youtube.com/".into());
     let faces = match fonts::Typefaces::load() {
         Ok(f) => f,
         Err(e) => return fail(&e),

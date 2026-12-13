@@ -4,6 +4,7 @@ use crate::images::ImageLoader;
 use crate::loadbar::draw_bar;
 use crate::overlay::draw_status;
 use crate::scenebuild::{Built, Job, SceneBuilder};
+use crate::toolbar::{self, TOOLBAR_H};
 use layout::paint::Canvas;
 use std::num::NonZeroU32;
 use winit::window::Window;
@@ -53,7 +54,9 @@ impl App {
         let sc = window.scale_factor() as f32;
         let size = window.inner_size();
         let (pw, ph) = (size.width.max(1), size.height.max(1));
-        let (vw, vh) = ((pw as f32 / sc).round(), (ph as f32 / sc).round());
+        // сверху полоса с адресом, страница занимает остальное
+        let bar_px = ((TOOLBAR_H * sc).round() as u32).min(ph);
+        let (vw, vh) = ((pw as f32 / sc).round(), ((ph as f32 / sc).round() - TOOLBAR_H).max(1.0));
         self.ensure_scene(vw, vh, sc);
         let Some(surface) = self.surface.as_mut() else {
             return;
@@ -72,7 +75,8 @@ impl App {
                 return;
             }
         };
-        let mut cv = Canvas { buf: &mut buf, w: pw as i32, h: ph as i32, sc };
+        let (bar_buf, page_buf) = buf.split_at_mut(bar_px as usize * pw as usize);
+        let mut cv = Canvas { buf: page_buf, w: pw as i32, h: (ph - bar_px) as i32, sc };
         let tf = &mut self.type_faces;
         if let Some(scene) = &self.scene {
             self.scroll = self.scroll.clamp(0.0, (scene.h - vh).max(0.0));
@@ -96,6 +100,15 @@ impl App {
         if self.scene.is_none() && self.source.is_some() || self.load.recently_done() {
             draw_bar(&mut cv, &mut self.load, self.opened_at.elapsed(), sc, vw, &tf.regular, &mut tf.glyphs);
         }
+        // полоса с кнопками и адресом поверх верхних строк окна
+        let state = toolbar::State {
+            can_back: !self.history.is_empty(),
+            can_forward: !self.forward.is_empty(),
+            loading: self.page.is_none() && self.source.is_some(),
+            hover: self.tb_hover,
+        };
+        let mut bar = Canvas { buf: bar_buf, w: pw as i32, h: bar_px as i32, sc };
+        toolbar::draw(&mut bar, &state, &mut self.addr, &self.url, vw, &mut self.type_faces);
         if let Err(e) = buf.present() {
             eprintln!("не удалось показать кадр: {e}");
         }
