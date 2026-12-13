@@ -23,6 +23,10 @@ impl Comp {
         }
         let has_init = !fields.is_empty();
         if has_init { self.declare(&inm); }
+        // приватные имена класса: у каждого класса свои, даже если написаны одинаково (#x во вложенном классе — другое имя)
+        self.npriv += 1;
+        let pnames: FxHashSet<String> = c["body"]["body"].as_array().unwrap().iter().filter(|m| ty(&m["key"]) == "PrivateIdentifier").filter_map(|m| m["key"]["name"].as_str().map(String::from)).collect();
+        self.privs.push((self.npriv, pnames));
         self.cls.push((if derived { Some(sn.clone()) } else { None }, if has_init { Some(inm.clone()) } else { None }, false));
         let mut f = ctor.unwrap_or_else(|| if derived {
             json!({"type":"FunctionExpression","params":[{"type":"RestElement","argument":{"type":"Identifier","name":" args"}}],
@@ -55,7 +59,7 @@ impl Comp {
             self.load(&cn); if !st { let k = self.name("prototype"); self.e(Op::GetProp, k); }
             let kind = match m["kind"].as_str() { Some("get") => 1, Some("set") => 2, _ => 0 };
             let key = self.class_key(&m["key"], tru(&m["computed"]));
-            if let Some(k) = key { let kn = self.strs[k as usize].trim_start_matches('\u{1}').to_string(); self.fn_name = Some(match kind { 1 => format!("get {kn}"), 2 => format!("set {kn}"), _ => kn }); }
+            if let Some(k) = key { let kn = pdisp(&self.strs[k as usize]); self.fn_name = Some(match kind { 1 => format!("get {kn}"), 2 => format!("set {kn}"), _ => kn }); }
             self.meth_next = true; let fid = self.func(&m["value"], false); self.e(Op::Closure, fid);
             match key { Some(k) => self.f().code.push(Ins { op: Op::InitMeth, a: k, b: kind }), None => self.f().code.push(Ins { op: Op::InitMethE, a: 0, b: kind }) }
             self.e(Op::Pop, 0);
@@ -75,8 +79,13 @@ impl Comp {
                 "property":{"type":"Identifier","name":"call"},"computed":false},"arguments":[{"type":"Identifier","name":cn}]});
             self.expr_drop(&call);
         }
-        self.cls.pop(); self.in_class -= 1;
+        self.cls.pop(); self.privs.pop(); self.in_class -= 1;
         self.load(&cn);
+    }
+    // ключ приватного имени: с номером ближайшего класса, где оно объявлено
+    pub(super) fn pk(&self, name: &str) -> String {
+        for (id, set) in self.privs.iter().rev() { if set.contains(name) { return format!("\u{1}#{}\u{2}{}", name, id); } }
+        format!("\u{1}#{}", name)
     }
     // глубина конструктора производного класса, чей this сейчас виден (через стрелки), если он есть
     pub(super) fn sc_depth(&mut self) -> Option<u32> {
@@ -94,7 +103,7 @@ impl Comp {
         if computed { self.expr(k); return None; }
         let s = match ty(k) {
             "Identifier" => k["name"].as_str().unwrap_or("?").to_string(),
-            "PrivateIdentifier" => format!("\u{1}#{}", k["name"].as_str().unwrap_or("?")),
+            "PrivateIdentifier" => self.pk(k["name"].as_str().unwrap_or("?")),
             "Literal" => match &k["value"] { Value::String(s) => s.to_string(), Value::Number(n) => n.to_string(), _ => "?".into() },
             _ => "?".into(),
         };

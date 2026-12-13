@@ -38,3 +38,6 @@ pub(super) fn pat_names<'v>(p: &'v Value, out: &mut Vec<&'v str>) {
         _ => {}
     }
 }
+
+// имя для показа: без служебных символов приватного ключа ("\u{1}#x\u{2}3" -> "#x")
+pub(super) fn pdisp(s: &str) -> String { s.trim_start_matches('\u{1}').split('\u{2}').next().unwrap_or("").to_string() }

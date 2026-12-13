@@ -1,0 +1,5 @@
+not42 TypeError 42 42 5 9 true false
+1 2
+Cannot read private member #x from an object whose class did not declare it
+constructor,innerclass,m,callpm
+#m

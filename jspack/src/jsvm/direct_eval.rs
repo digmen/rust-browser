@@ -52,13 +52,14 @@ fn eval_uses(v: &Value, what: u8) -> bool {
     }
 }
 
-// разбор текста eval как тела метода: так принимаются new.target и super.x, которых нет в обычной программе
-fn parse_as_method(src: &str) -> Option<Value> {
-    let wrapped = format!("({{m(){{{}\n}}}})", src);
+// разбор текста eval как тела метода класса: так принимаются new.target, super.x и приватные имена объемлющих классов
+fn parse_as_method(src: &str, privs: &[String]) -> Option<Value> {
+    let decl: String = privs.iter().map(|n| format!("#{n};")).collect();
+    let wrapped = format!("(class{{{}m(){{{}\n}}}})", decl, src);
     let mut t = parse_tree_opt(&wrapped, 0, false)?;
-    let props = t["body"][0]["expression"]["expression"]["properties"].as_array()?;
-    if props.len() != 1 || t["body"].as_array()?.len() != 1 { return None; }
-    let body = props[0]["value"]["body"]["body"].clone();
+    let members = t["body"][0]["expression"]["expression"]["body"]["body"].as_array()?;
+    if t["body"].as_array()?.len() != 1 || members.len() != privs.len() + 1 { return None; }
+    let body = members[privs.len()]["value"]["body"]["body"].clone();
     if let Some(b) = t.get_mut("body") { *b = body; }
     Some(t)
 }
@@ -68,20 +69,23 @@ impl VM {
         let first = args.into_iter().next().unwrap_or(V::U);
         let V::S(src) = &first else { return first };
         let Some(mut cp) = self.host.comp.take() else { return self.throw_err(3, "eval is not available") };
-        let (scope, cls) = cp.eval_sites[site as usize].clone();
+        let (scope, cls, privs) = cp.eval_sites[site as usize].clone();
         // ближайшая не стрелочная функция места вызова: что в ней разрешено
         let (mut fk, mut in_fn) = (0u8, false);
         { let mut x = Some(scope.clone()); while let Some(sc) = x { if !sc.arrow { fk = sc.fk; in_fn = sc.parent.is_some(); break; } x = sc.parent.clone(); } }
         let ee = EVAL_EARLY.swap(true, std::sync::atomic::Ordering::Relaxed);
         let mut pt = parse_tree_opt(src, 0, false);
-        if pt.is_none() && in_fn && (src.contains("new.target") || src.contains("super")) { pt = parse_as_method(src); }
+        if pt.is_none() && in_fn && (src.contains("new.target") || src.contains("super") || src.contains('#')) {
+            let names: Vec<String> = privs.iter().flat_map(|(_, s)| s.iter().cloned()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+            pt = parse_as_method(src, &names);
+        }
         EVAL_EARLY.store(ee, std::sync::atomic::Ordering::Relaxed);
         let Some(mut tree) = pt else { self.host.comp = Some(cp); return self.throw_err(3, "Invalid or unexpected token") };
         { let body = &tree["body"];
           // в инициализаторе поля нельзя ни arguments, ни super(); super() можно только в конструкторе производного класса
           let bad = (fk & 1 != 0 && eval_uses(body, 0)) || (fk & 2 == 0 && eval_uses(body, 1)) || (!in_fn && eval_uses(body, 2)) || (fk & 7 == 0 && eval_uses(body, 3));
           if bad { self.host.comp = Some(cp); return self.throw_err(3, "Invalid or unexpected token"); } }
-        cp.cls = cls;
+        cp.cls = cls; cp.privs = privs;
         let mut stmts: Vec<Value> = tree.get_mut("body").and_then(|b| b.as_array_mut()).map(|b| std::mem::take(b).into_vec()).unwrap_or_default();
         let body_probe = json!({"body": stmts.clone()});
         let strict = scope.strict || has_use_strict(&body_probe);
@@ -117,7 +121,7 @@ impl VM {
         let f0 = cp.fns.len();
         let nfid = cp.func(&node, false);
         cp.eval_lvl = 0;
-        cp.fs = saved; cp.cls = Vec::new();
+        cp.fs = saved; cp.cls = Vec::new(); cp.privs = Vec::new();
         let mut stat = std::mem::take(&mut self.host.stat);
         install(self, &mut cp, f0, false, false, &mut stat);
         self.host.stat = stat;

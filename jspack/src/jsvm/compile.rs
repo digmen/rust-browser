@@ -72,8 +72,8 @@ pub(super) enum KC { F(f64), S(Rc<str>), Big(i128) }
 pub(super) struct Comp { pub(super) strs: Vec<Rc<str>>, pub(super) str_id: FxHashMap<Rc<str>, u32>, pub(super) consts: Vec<KC>, pub(super) const_s: FxHashMap<Rc<str>, u32>, pub(super) const_n: FxHashMap<(bool, u64, i128), u32>,
     pub(super) fns: Vec<FnOut>, pub(super) fs: Vec<FnC>, pub(super) lazies: Vec<(u32, LazyInfo)>, pub(super) cur_src: Option<Rc<str>>, pub(super) cur_shift: i64, pub(super) slice: bool, pub(super) fn_base: usize, pub(super) bad: FxHashMap<String, usize>, pub(super) bad_nodes: usize, pub(super) last_top: Vec<(u32, u32)>,
     pub(super) unsup: FxHashMap<String, usize>, pub(super) unsup_nodes: usize, pub(super) chain: Vec<u32>, pub(super) tmp: u32, pub(super) regexes: Vec<String>,
-    pub(super) cls: Vec<(Option<String>, Option<String>, bool)>, pub(super) ncls: u32, pub(super) fn_name: Option<String>, pub(super) meth_next: bool,
-    pub(super) decls: Vec<Decls>, pub(super) active: Vec<(usize, u32)>, pub(super) tdz: FxHashSet<(usize, u32)>, pub(super) tdz_hits: Vec<(usize, u32)>, pub(super) nochk: u32, pub(super) ovl: u32, pub(super) declaring: bool, pub(super) in_class: u32, pub(super) eval_sites: Vec<(Rc<Scope>, Vec<(Option<String>, Option<String>, bool)>)>, pub(super) eval_lvl: usize }
+    pub(super) cls: Vec<(Option<String>, Option<String>, bool)>, pub(super) privs: Vec<(u32, FxHashSet<String>)>, pub(super) npriv: u32, pub(super) ncls: u32, pub(super) fn_name: Option<String>, pub(super) meth_next: bool,
+    pub(super) decls: Vec<Decls>, pub(super) active: Vec<(usize, u32)>, pub(super) tdz: FxHashSet<(usize, u32)>, pub(super) tdz_hits: Vec<(usize, u32)>, pub(super) nochk: u32, pub(super) ovl: u32, pub(super) declaring: bool, pub(super) in_class: u32, pub(super) eval_sites: Vec<(Rc<Scope>, Vec<(Option<String>, Option<String>, bool)>, Vec<(u32, FxHashSet<String>)>)>, pub(super) eval_lvl: usize }
 impl Comp {
     pub(super) fn name(&mut self, s: &str) -> u32 {
         if let Some(&i) = self.str_id.get(s) { return i; }
@@ -230,7 +230,7 @@ impl Comp {
                 self.ncls += 1; let t = format!(" mt{}", self.ncls); self.declare(&t); self.store(&t, false);
                 self.expr(&p["object"]);
                 if tru(&p["computed"]) { self.expr(&p["property"]); self.load(&t); self.e(Op::SetElemP, 0); }
-                else { let k = p["property"]["name"].as_str().unwrap_or("").to_string(); let k = if ty(&p["property"]) == "PrivateIdentifier" { format!("\u{1}#{}", k) } else { k }; let k = self.name(&k); self.load(&t); self.e(Op::SetPropP, k); }
+                else { let k = p["property"]["name"].as_str().unwrap_or("").to_string(); let k = if ty(&p["property"]) == "PrivateIdentifier" { self.pk(&k) } else { k }; let k = self.name(&k); self.load(&t); self.e(Op::SetPropP, k); }
             }
             _ => { self.bad(p, false); self.e(Op::Pop, 0); }
         }

@@ -6,7 +6,7 @@ impl Comp {
         if ty(&m["object"]) == "Super" { if !self.super_home() { self.e(Op::Undef, 0); self.unsup("super"); } } else { self.expr(&m["object"]); }
         if tru(&m["optional"]) { let l = *self.chain.last().unwrap(); self.e(Op::OptJ, l); }
         if tru(&m["computed"]) { self.expr(&m["property"]); None }
-        else if ty(&m["property"]) == "PrivateIdentifier" { Some(self.name(&format!("\u{1}#{}", m["property"]["name"].as_str().unwrap_or("?")))) }
+        else if ty(&m["property"]) == "PrivateIdentifier" { { let nm = self.pk(m["property"]["name"].as_str().unwrap_or("?")); Some(self.name(&nm)) } }
         else { Some(self.name(m["property"]["name"].as_str().unwrap_or("?"))) }
     }
     // ToPropertyKey один раз для составного присваивания и ++/--: ключ-объект превращается в строку до чтения
@@ -76,7 +76,7 @@ impl Comp {
             }
             "BinaryExpression" => match opi(e["operator"].as_str().unwrap()) {
                 Some(op) => {
-                    if ty(&e["left"]) == "PrivateIdentifier" { let k = self.konst(K::S(format!("\u{1}#{}", e["left"]["name"].as_str().unwrap_or("?")))); self.e(Op::Const, k); } else { self.expr(&e["left"]); }
+                    if ty(&e["left"]) == "PrivateIdentifier" { let pn = self.pk(e["left"]["name"].as_str().unwrap_or("?")); let k = self.konst(K::S(pn)); self.e(Op::Const, k); } else { self.expr(&e["left"]); }
                     self.expr(&e["right"]); self.e(Op::Bin, op)
                 }
                 None => self.bad(e, true),
@@ -213,7 +213,7 @@ impl Comp {
                 // прямой eval: имя eval, без распыления; места вызова запоминают области имён (см. direct_eval.rs)
                 if ty(e) == "CallExpression" && ty(c) == "Identifier" && c["name"] == "eval" && !tru(&e["optional"]) && !Self::has_spread(args) {
                     self.expr(c); self.args(args);
-                    let sc = self.snap_scope(); self.eval_sites.push((sc, self.cls.clone())); let site = (self.eval_sites.len() - 1) as u32;
+                    let sc = self.snap_scope(); self.eval_sites.push((sc, self.cls.clone(), self.privs.clone())); let site = (self.eval_sites.len() - 1) as u32;
                     self.f().code.push(Ins { op: Op::EvalCall, a: args.len() as u32, b: site });
                     return;
                 }
@@ -290,12 +290,12 @@ impl Comp {
             " Def" => {
                 self.expr(&e["obj"]);
                 match self.class_key(&e["key"], tru(&e["computed"])) {
-                    Some(k) => { let kn = self.strs[k as usize].trim_start_matches('\u{1}').to_string(); self.name_next(&e["value"], &kn); self.expr(&e["value"]); self.e(Op::InitProp, k) }
+                    Some(k) => { let kn = pdisp(&self.strs[k as usize]); self.name_next(&e["value"], &kn); self.expr(&e["value"]); self.e(Op::InitProp, k) }
                     None => { let nm = anon_fn(&e["value"]); self.expr(&e["value"]); self.e(Op::InitElem, nm as u32) }
                 }
             }
             "PrivateInExpression" => {
-                let k = self.konst(K::S(format!("\u{1}#{}", e["left"]["name"].as_str().unwrap_or("?")))); self.e(Op::Const, k);
+                let pn = self.pk(e["left"]["name"].as_str().unwrap_or("?")); let k = self.konst(K::S(pn)); self.e(Op::Const, k);
                 self.expr(&e["right"]); self.e(Op::Bin, opi("in").unwrap());
             }
             "MetaProperty" if e["meta"]["name"] == "new" => { let id = self.name(" nt"); if self.fs.iter().any(|f| f.sc.names.borrow().contains_key(&id)) { self.load(" nt") } else { self.e(Op::Undef, 0) } }
