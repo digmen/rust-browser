@@ -581,16 +581,6 @@ impl VM {
                 o
             }
             DateM(c) => self.date_native(c, this, args),
-            DGetTime => match &this { V::O(o) => match o.borrow().kind { Kind::Date(t) => V::F(t), _ => V::F(f64::NAN) }, _ => self.throw_err(1, "this is not a Date object.") },
-            DToISO => {
-                let t = match &this { V::O(o) => match o.borrow().kind { Kind::Date(t) => t, _ => f64::NAN }, _ => f64::NAN };
-                if !t.is_finite() { return self.throw_err(2, "Invalid time value"); }
-                let ms = t as i64; let days = ms.div_euclid(86_400_000); let rem = ms.rem_euclid(86_400_000);
-                let (y, m, d) = days_to_civil(days);
-                // Годы вне 0..9999 в ISO пишутся расширенно: знак и шесть цифр.
-                let ys = if (0..=9999).contains(&y) { format!("{:04}", y) } else { format!("{}{:06}", if y < 0 { '-' } else { '+' }, y.abs()) };
-                V::S(format!("{}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z", ys, m, d, rem / 3_600_000, rem / 60_000 % 60, rem / 1000 % 60, rem % 1000).into())
-            }
             EncURI(comp) => {
                 let s = self.to_str(&a(0)); let mut out = String::new();
                 for ch in s.chars() {

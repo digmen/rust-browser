@@ -141,19 +141,19 @@ impl VM {
         let dflt = DEFAULT_HINT.with(|h| h.replace(false));
         match v {
             V::O(o) => {
-                match &o.borrow().kind { Kind::Date(t) if !string => return V::F(*t), Kind::Prim(p) => return p.clone(), _ => {} }
+                if let Kind::Prim(p) = &o.borrow().kind { return p.clone(); }
                 let tpk = self.ks("\u{1}Symbol.toPrimitive");
                 let tp = self.get_prop(v, tpk); if self.exc.is_some() { return V::U; }
                 if callable(&tp) {
                     let hint = if string { "string" } else if dflt { "default" } else { "number" };
-                    return match self.call_fn(&tp, v.clone(), vec![V::S(hint.into())]) { None => V::U, Some(r) if !matches!(r, V::O(_) | V::C(_)) => r, _ => self.throw_err(1, "Cannot convert object to primitive value") };
+                    return match self.call_fn(&tp, v.clone(), vec![V::S(hint.into())]) { None => V::U, Some(r) if !matches!(r, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) => r, _ => self.throw_err(1, "Cannot convert object to primitive value") };
                 }
                 let order = if string { [self.kk.tostring, self.kk.valueof] } else { [self.kk.valueof, self.kk.tostring] };
                 for k in order {
                     let f = self.get_prop(v, k);
                     if self.exc.is_some() { return V::U; }
                     if callable(&f) {
-                        match self.call_fn(&f, v.clone(), vec![]) { None => return V::U, Some(r) if !matches!(r, V::O(_) | V::C(_)) => return r, _ => {} }
+                        match self.call_fn(&f, v.clone(), vec![]) { None => return V::U, Some(r) if !matches!(r, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) => return r, _ => {} }
                     }
                 }
                 self.throw_err(1, "Cannot convert object to primitive value")

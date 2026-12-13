@@ -2714,14 +2714,14 @@ G.Intl = G.Intl || {};
   G.Intl.DisplayNames.prototype.of = function (c) { return String(c); };
   for (const C of [NumberFormat, DateTimeFormat, PluralRules, ListFormat, RelativeTimeFormat, Collator, Segmenter, G.Intl.DisplayNames]) { if (!C.supportedLocalesOf) C.supportedLocalesOf = canon; Object.defineProperty(C.prototype, Symbol.toStringTag, { value: 'Intl.' + C.name, configurable: true }); }
   Object.defineProperty(G.Intl, Symbol.toStringTag, { value: 'Intl', configurable: true });
-  const def = (o, n, f) => Object.defineProperty(o, n, { value: f, writable: true, configurable: true, enumerable: false });
+  const def = (o, n, f, len) => { const m = ({ [n](a, b, c) { return f.call(this, a, b, c); } })[n]; Object.defineProperty(m, 'length', { value: len || 0, configurable: true }); return Object.defineProperty(o, n, { value: m, writable: true, configurable: true, enumerable: false }); };
   def(Number.prototype, 'toLocaleString', function (l, o) { return fmt(this, loc(l), o); });
   def(BigInt.prototype, 'toLocaleString', function (l, o) { return fmt(this.valueOf(), loc(l), o); });
   def(Date.prototype, 'toLocaleDateString', function (l, o) { return dfmt(this, loc(l), o, 'date'); });
   def(Date.prototype, 'toLocaleTimeString', function (l, o) { return dfmt(this, loc(l), o, 'time'); });
   def(Date.prototype, 'toLocaleString', function (l, o) { return dfmt(this, loc(l), o, 'both'); });
   def(Array.prototype, 'toLocaleString', function (l, o) { return this.map((x) => x == null ? '' : x.toLocaleString(l, o)).join(','); });
-  def(String.prototype, 'localeCompare', function (b, l, o) { return Collator.prototype.compare.call({ _o: o || {} }, this, b); });
+  def(String.prototype, 'localeCompare', function (b, l, o) { return Collator.prototype.compare.call({ _o: o || {} }, this, b); }, 1);
   Object.defineProperty(G.Intl, Symbol.toStringTag, { value: 'Intl', configurable: true });
 })();
 

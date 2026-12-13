@@ -1,0 +1,40 @@
+false false false
+Thu Jan 01 1970 00:00:00 GMT+0000 (Coordinated Universal Time)1
+[object Object]
+ERR TypeError
+true
+function
+true
+Fri Jan 01 -0001 00:00:00 GMT+0000 (Coordinated Universal Time)
+Fri, 01 Jan -0001 00:00:00 GMT
+-8640000000000000
+8640000000000000
+NaN
+1796983200000
+null
+1970-01-01T00:00:00.000Z
+x
+ERR TypeError
+0
+1
+getUTCDatesetUTCHoursvalueOf
+3723004
+951782400000
+946684800000
+NaN
+915148800000
+ERR TypeError
+5
+5
+1
+ERR TypeError
+946684800000
+NaN
+ERR RangeError
+3
+-5
+7
+ERR TypeError
+Thu Jan 01 1970
+true
+{"a":"1970-01-01T00:00:00.000Z"}

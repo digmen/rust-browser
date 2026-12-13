@@ -12,7 +12,9 @@ impl VM {
         let getter = |vm: &mut VM, o: &V, k: &str, n: Nat| { let k = vm.ks(k); vm.define_own(o, k, V::Acc(Rc::new((V::Nat(n), V::U))), true); };
         let ctor = |vm: &mut VM, n: Nat, proto: &V| -> V {
             let c = new_o(&fp, Kind::Fn(n)); let (kp, kc) = (vm.kk.prototype, vm.kk.constructor);
-            vm.define_own(&c, kp, proto.clone(), true); vm.define_own(proto, kc, c.clone(), true); c
+            vm.define_own(&c, kp, proto.clone(), true); vm.define_own(proto, kc, c.clone(), true);
+            if let V::O(m) = &c { let mut mb = m.borrow_mut(); mb.set_flag(kp, RO_BIT, true); mb.set_flag(kp, NC_BIT, true); }
+            c
         };
         let it = self.kk.iter;
         { let k = self.ks("__proto__"); let po = pr.object.clone(); self.define_own(&po, k, V::Acc(Rc::new((V::Nat(ProtoGet), V::Nat(ProtoSet)))), true); }
@@ -54,14 +56,15 @@ impl VM {
         meths(self, &pr.iter, &[("next", ItNext)]); self.define_own(&pr.iter, it, V::Nat(RetThis), true);
         meths(self, &pr.genp, &[("next", GenNext(0)), ("return", GenNext(1)), ("throw", GenNext(2))]); self.define_own(&pr.genp, it, V::Nat(RetThis), true);
         { let tt = self.ks("\u{1}Symbol.toStringTag"); let pg = pr.genp.clone(); self.define_own(&pg, tt, V::S("Generator".into()), true); }
-        meths(self, &pr.date, &[("getTime", DGetTime), ("valueOf", DGetTime), ("toISOString", DToISO), ("toJSON", DToISO)]);
-        { let dm: [(&str, u8); 42] = [("getFullYear", 0), ("getMonth", 1), ("getDate", 2), ("getDay", 3), ("getHours", 4), ("getMinutes", 5), ("getSeconds", 6), ("getMilliseconds", 7),
-            ("getUTCFullYear", 0), ("getUTCMonth", 1), ("getUTCDate", 2), ("getUTCDay", 3), ("getUTCHours", 4), ("getUTCMinutes", 5), ("getUTCSeconds", 6), ("getUTCMilliseconds", 7),
+        { let dm: Vec<(&str, u8)> = vec![("getFullYear", 0), ("getMonth", 1), ("getDate", 2), ("getDay", 3), ("getHours", 4), ("getMinutes", 5), ("getSeconds", 6), ("getMilliseconds", 7),
+            ("getUTCFullYear", 0x40), ("getUTCMonth", 0x41), ("getUTCDate", 0x42), ("getUTCDay", 0x43), ("getUTCHours", 0x44), ("getUTCMinutes", 0x45), ("getUTCSeconds", 0x46), ("getUTCMilliseconds", 0x47),
             ("getTimezoneOffset", 8), ("getYear", 9), ("setTime", 10), ("setFullYear", 11), ("setMonth", 12), ("setDate", 13), ("setHours", 14), ("setMinutes", 15), ("setSeconds", 16), ("setMilliseconds", 17),
-            ("setUTCFullYear", 11), ("setUTCMonth", 12), ("setUTCDate", 13), ("setUTCHours", 14), ("setUTCMinutes", 15), ("setUTCSeconds", 16), ("setUTCMilliseconds", 17),
+            ("setUTCFullYear", 0x4b), ("setUTCMonth", 0x4c), ("setUTCDate", 0x4d), ("setUTCHours", 0x4e), ("setUTCMinutes", 0x4f), ("setUTCSeconds", 0x50), ("setUTCMilliseconds", 0x51),
             ("toString", 20), ("toDateString", 21), ("toTimeString", 22), ("toUTCString", 23), ("toGMTString", 23), ("toLocaleString", 24), ("toLocaleDateString", 25), ("toLocaleTimeString", 26),
-            ("setYear", 11)];
-          let list: Vec<(&str, Nat)> = dm.iter().map(|&(n, c)| (n, DateM(c))).collect(); meths(self, &pr.date, &list); }
+            ("setYear", 18), ("toJSON", 27), ("valueOf", 28), ("getTime", 29), ("toISOString", 32)];
+          let list: Vec<(&str, Nat)> = dm.iter().map(|&(n, c)| (n, DateM(c))).collect(); meths(self, &pr.date, &list);
+          let k = self.ks("\u{1}Symbol.toPrimitive"); let fnm = self.ks("[Symbol.toPrimitive]"); self.nat_names.entry(DateM(33)).or_insert(fnm); self.nat_len.insert(DateM(33), 1);
+          let d = pr.date.clone(); self.define_own(&d, k, V::Nat(DateM(33)), true); if let V::O(m) = &d { let mut mb = m.borrow_mut(); mb.set_flag(k, RO_BIT, true); } }
         let ename = ["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "URIError", "EvalError", "AggregateError"];
         meths(self, &pr.errs[0], &[("toString", ErrToString)]);
         let mut errs = Vec::new();
