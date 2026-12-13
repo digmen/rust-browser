@@ -42,7 +42,25 @@ impl serde::Serialize for Number {
 pub type Str = std::sync::Arc<str>;
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub enum Value { #[default] Null, Bool(bool), Number(Number), String(Str), Array(Box<[Value]>), Object(Map) }
+pub enum Value { #[default] Null, Bool(bool), Number(Number), String(Str), Array(Box<[Value]>), Object(Map), Deferred(Box<dyn Lazy>) }
+
+// Отложенный оператор: большое тело функции не строится в дерево целиком. Оператор остаётся в арене разбора
+// и превращается в обычное дерево по запросу (force), а после использования дерево сразу освобождается.
+// Сводка (summary) нужна переводчику до самого перевода: имена, флаги this/arguments, порядок объявлений.
+#[derive(Default, Debug)]
+pub struct Summ {
+    pub fnl: Vec<String>, pub blk: Vec<(String, u32)>, pub lex: Vec<(String, bool)>,
+    pub flags: u8, pub flags_arrow: u8, pub hoist: Vec<String>,
+}
+pub trait Lazy: Send + Sync {
+    fn force(&self) -> Value;
+    fn dup(&self) -> Box<dyn Lazy>;
+    fn id(&self) -> usize;
+    fn summary(&self) -> &Summ;
+}
+impl Clone for Box<dyn Lazy> { fn clone(&self) -> Self { self.dup() } }
+impl PartialEq for Box<dyn Lazy> { fn eq(&self, o: &Self) -> bool { self.id() == o.id() } }
+impl fmt::Debug for dyn Lazy { fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { f.write_str("Deferred") } }
 
 // ключ поля: ссылка на единственный на программу экземпляр имени (8 байт вместо 16)
 pub type Key = &'static &'static str;
@@ -123,6 +141,10 @@ impl Value {
     pub fn is_array(&self) -> bool { matches!(self, Value::Array(_)) }
     pub fn is_object(&self) -> bool { matches!(self, Value::Object(_)) }
     pub fn take(&mut self) -> Value { std::mem::take(self) }
+    // сам узел; отложенный оператор строится заново (и освобождается, когда владелец отпустит)
+    pub fn force(&self) -> std::borrow::Cow<'_, Value> {
+        match self { Value::Deferred(d) => std::borrow::Cow::Owned(d.force()), _ => std::borrow::Cow::Borrowed(self) }
+    }
 }
 
 pub trait Idx { fn get<'a>(&self, v: &'a Value) -> Option<&'a Value>; fn get_mut<'a>(&self, v: &'a mut Value) -> Option<&'a mut Value>; }
@@ -195,6 +217,7 @@ impl serde::Serialize for Value {
             Value::String(x) => s.serialize_str(x),
             Value::Array(a) => { let mut q = s.serialize_seq(Some(a.len()))?; for x in a { q.serialize_element(x)?; } q.end() }
             Value::Object(m) => { let mut q = s.serialize_map(Some(m.len()))?; for (k, x) in m.iter() { q.serialize_entry(*k, x)?; } q.end() }
+            Value::Deferred(d) => serde::Serialize::serialize(&d.force(), s),
         }
     }
 }

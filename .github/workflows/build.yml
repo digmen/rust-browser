@@ -50,6 +50,23 @@ jobs:
           lines=$(echo "$summary" | sed -E 's/.*совпало: ([0-9]+) из.*/\1/')
           echo "полностью: $full, строк: $lines"
           [ "$full" -ge 101 ] && [ "$lines" -ge 1738 ]
+      # Проверка отложенных операторов: те же тесты, но все операторы тел функций строятся из арены по требованию.
+      # Сравнивается с прогоном с теми же настройками, но без откладывания; результаты обязаны совпасть.
+      - name: Тесты движка с отложенными операторами (сверка)
+        continue-on-error: true
+        env:
+          TMO: 600
+          JSVM_DEFER_STRESS: "1"
+          JSVM_DEFER_SRC: "0"
+          JSVM_LAZY: "1000000000"
+        run: |
+          JSVM_DEFER=1 bash jspack/tests/run.sh -v > /tmp/def_on.txt 2>&1 || true
+          JSVM_DEFER=0 bash jspack/tests/run.sh -v > /tmp/def_off.txt 2>&1 || true
+          # сколько операторов реально отложено на этих тестах
+          for f in jspack/tests/js/[0-9]*.js; do cat jspack/tests/js/_prelude.js "$f" > /tmp/one.js; JSVM_DEFER=1 JSVM_DEFER_LOG=1 timeout 60 jspack/target/release/jsvm /tmp/one.js --dom 2>&1 >/dev/null | grep "^DEFER" || true; done | awk '{n+=$3; k++} END {print "ОТЛОЖЕНО операторов: " n " в " k " разборах"}'
+          grep "тестов пройдено" /tmp/def_on.txt /tmp/def_off.txt || true
+          if diff /tmp/def_off.txt /tmp/def_on.txt > /tmp/def_diff.txt; then echo "СВЕРКА: РАВНО"; else echo "СВЕРКА: РАЗНО"; head -60 /tmp/def_diff.txt; exit 1; fi
+        shell: bash
       # Модули ES: отдельный счёт, пока только печать (планка движка выше считается без них)
       - name: Тесты модулей ES (только печать)
         continue-on-error: true
@@ -74,6 +91,24 @@ jobs:
           TMO: 10
           JOBS: 4
         run: bash jspack/tests/t262/run.sh || true
+      # то же с отложенными операторами: список упавших тестов обязан совпасть с обычным прогоном
+      - name: test262 с отложенными операторами (сверка)
+        if: github.event_name == 'schedule' || inputs.full == true || github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          JSVM: ${{ github.workspace }}/jspack/target/release/jsvm
+          TMO: 10
+          JOBS: 4
+          JSVM_DEFER_STRESS: "1"
+          JSVM_DEFER: "1"
+          JSVM_DEFER_SRC: "0"
+          JSVM_LAZY: "1000000000"
+        run: |
+          cp jspack/tests/t262/last.txt /tmp/t262_base_last.txt; cp jspack/tests/t262/fails.txt /tmp/t262_base_fails.txt
+          bash jspack/tests/t262/run.sh || true
+          grep "ИТОГО" /tmp/t262_base_last.txt jspack/tests/t262/last.txt
+          if diff /tmp/t262_base_fails.txt jspack/tests/t262/fails.txt > /tmp/t262_diff.txt; then echo "T262 СВЕРКА: РАВНО"; else echo "T262 СВЕРКА: РАЗНО"; head -40 /tmp/t262_diff.txt; fi
+          cp /tmp/t262_base_last.txt jspack/tests/t262/last.txt; cp /tmp/t262_base_fails.txt jspack/tests/t262/fails.txt
       - name: test262 результат (артефакт)
         if: always() && (github.event_name == 'schedule' || inputs.full == true || github.ref == 'refs/heads/main')
         uses: actions/upload-artifact@v4

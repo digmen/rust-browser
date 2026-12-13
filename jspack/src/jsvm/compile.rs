@@ -59,6 +59,7 @@ pub(super) fn scan_fn(v: &Value, in_arrow: bool, need: u8) -> u8 {
             got
         }
         Value::Array(xs) => { let mut got = 0; for x in xs { got |= scan_fn(x, in_arrow, need & !got); if got == need { break; } } got }
+        Value::Deferred(d) => { let s = d.summary(); (if in_arrow { s.flags_arrow } else { s.flags }) & need }
         _ => 0,
     }
 }
@@ -250,6 +251,10 @@ impl Comp {
                 for x in m.values() { self.hoist(x, fd); }
             }
             Value::Array(xs) => for x in xs { self.hoist(x, fd); },
+            Value::Deferred(d) => {
+                if self.eval_lvl != self.fs.len() { let names = d.summary().hoist.clone(); for n in &names { self.declare(n); } }
+                else { let t = v.force(); let mut tmp = Vec::new(); self.hoist(&t, &mut tmp); }
+            }
             _ => {}
         }
     }
@@ -456,6 +461,7 @@ fn split_param_scope(node: &Value) -> Option<Value> {
         match v {
             Value::Object(m) => (ty(v) == "Identifier" && m.get("name").and_then(|x| x.as_str()).map_or(false, |x| ns.contains(x))) || m.values().any(|x| mentions(x, ns)),
             Value::Array(xs) => xs.iter().any(|x| mentions(x, ns)),
+            Value::Deferred(_) => mentions(&v.force(), ns),
             _ => false,
         }
     }
@@ -495,6 +501,7 @@ fn effectful(n: &Value) -> bool {
             m.values().any(effectful)
         }
         Value::Array(xs) => xs.iter().any(effectful),
+        Value::Deferred(_) => effectful(&n.force()),
         _ => false,
     }
 }

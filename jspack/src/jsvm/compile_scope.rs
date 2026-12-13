@@ -12,6 +12,7 @@ pub(super) const TDZ_MARK: &str = "\u{0}\u{0}tdz\u{0}";
 pub(super) fn lex_decls(stmts: &[Value]) -> Vec<(String, bool)> {
     let mut out = Vec::new();
     for s in stmts {
+        if let Value::Deferred(d) = s { out.extend(d.summary().lex.iter().cloned()); continue; }
         match ty(s) {
             "VariableDeclaration" if s["kind"] != "var" => {
                 let c = s["kind"] == "const";
@@ -52,8 +53,37 @@ fn scan_walk(v: &Value, d: &mut Decls) {
             for x in m.values() { if matches!(x, Value::Object(_) | Value::Array(_)) { scan_walk(x, d); } }
         }
         Value::Array(xs) => for x in xs { scan_walk(x, d); },
+        Value::Deferred(_) => scan_walk(&v.force(), d),
         _ => {}
     }
+}
+// порядок объявлений, который сделает hoist (вне eval): имена функций, классов, переменных и параметров catch
+fn hoist_log(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::Object(m) => {
+            let t = ty(v);
+            if is_fn(t) { if t == "FunctionDeclaration" { if let Some(n) = m.get("id").and_then(|i| i.get("name")).and_then(|n| n.as_str()) { out.push(n.to_string()); } } return; }
+            if t == "ClassDeclaration" { if let Some(n) = m.get("id").and_then(|i| i.get("name")).and_then(|n| n.as_str()) { out.push(n.to_string()); } }
+            if t == "VariableDeclarator" { let mut ns = Vec::new(); pat_names(&m["id"], &mut ns); out.extend(ns.into_iter().map(String::from)); }
+            if t == "CatchClause" && !m["param"].is_null() { let mut ns = Vec::new(); pat_names(&m["param"], &mut ns); out.extend(ns.into_iter().map(String::from)); }
+            for x in m.values() { hoist_log(x, out); }
+        }
+        Value::Array(xs) => for x in xs { hoist_log(x, out); },
+        Value::Deferred(_) => hoist_log(&v.force(), out),
+        _ => {}
+    }
+}
+// всё, что переводчику нужно знать об операторе тела функции ещё до его перевода (оператор можно построить один раз и тут же освободить)
+pub(super) fn summarize(v: &Value) -> jtree::Summ {
+    let mut sm = jtree::Summ::default();
+    sm.lex = lex_decls(std::slice::from_ref(v));
+    if !((ty(v) == "VariableDeclaration" && v["kind"] != "var") || ty(v) == "ClassDeclaration") {
+        let mut d = Decls::default(); scan_walk(v, &mut d);
+        sm.fnl = d.fnl.into_iter().collect(); sm.blk = d.blk.into_iter().collect();
+    }
+    sm.flags = scan_fn(v, false, 7); sm.flags_arrow = scan_fn(v, true, 7);
+    hoist_log(v, &mut sm.hoist);
+    sm
 }
 // var-имена и функции в операторе eval-кода (без вложенных функций)
 pub(super) fn eval_names(s: &Value) -> Vec<String> { let mut d = Decls::default(); scan_walk(s, &mut d); d.fnl.into_iter().collect() }
@@ -63,6 +93,12 @@ pub(super) fn scan_decls(params: &[Value], body: &[Value]) -> Decls {
     for p in params { let mut ns = Vec::new(); pat_names(p, &mut ns); for n in ns { d.fnl.insert(n.to_string()); } }
     for (n, _) in lex_decls(body) { d.fnl.insert(n); }
     for s in body {
+        if let Value::Deferred(x) = s {
+            let sm = x.summary();
+            for n in &sm.fnl { d.fnl.insert(n.clone()); }
+            for (n, c) in &sm.blk { *d.blk.entry(n.clone()).or_insert(0) += c; }
+            continue;
+        }
         // верхний уровень let/const/class уже учтён, в инициализаторах нет операторов
         if (ty(s) == "VariableDeclaration" && s["kind"] != "var") || ty(s) == "ClassDeclaration" { continue; }
         scan_walk(s, &mut d);

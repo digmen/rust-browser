@@ -14,6 +14,7 @@ pub(super) fn self_ref(f: &Value) -> bool {
                 m.iter().any(|(k, x)| *k != "id" && walk(x, n))
             }
             Value::Array(xs) => xs.iter().any(|x| walk(x, n)),
+            Value::Deferred(_) => walk(&v.force(), n),
             _ => false,
         }
     }
@@ -21,7 +22,7 @@ pub(super) fn self_ref(f: &Value) -> bool {
 }
 pub(super) fn count_nodes(v: &Value) -> usize {
     match v { Value::Object(m) => (m.contains_key("type") as usize) + m.values().map(count_nodes).sum::<usize>(),
-        Value::Array(xs) => xs.iter().map(count_nodes).sum(), _ => 0 }
+        Value::Array(xs) => xs.iter().map(count_nodes).sum(), Value::Deferred(_) => count_nodes(&v.force()), _ => 0 }
 }
 pub(super) fn lit_n(n: u32) -> Value { json!({"type":"Literal","value":n,"raw":n.to_string()}) }
 pub(super) fn ident(n: &str) -> Value { json!({"type":"Identifier","name":n}) }

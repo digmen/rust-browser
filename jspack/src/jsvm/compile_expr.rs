@@ -416,6 +416,7 @@ pub(super) fn has_super(v: &Value) -> bool {
     match v {
         Value::Object(m) => ty(v) == "Super" || m.values().any(|x| matches!(x, Value::Object(_) | Value::Array(_)) && has_super(x)),
         Value::Array(xs) => xs.iter().any(has_super),
+        Value::Deferred(_) => has_super(&v.force()),
         _ => false,
     }
 }
