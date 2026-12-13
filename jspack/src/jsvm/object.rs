@@ -111,7 +111,7 @@ impl VM {
                 if px { self.px_set(m, k, v, o); return; }
                 if self.keys[k as usize].starts_with("\u{1}#") { let mut found = false; let mut cur = m.borrow().proto.clone(); let mut n = 0; while let V::O(pm) = cur { let (hit, ro, nx) = { let pb = pm.borrow(); (pb.props.pos(k).is_some(), pb.is_ro(k), pb.proto.clone()) }; if hit { found = true; if ro { self.set_fail(o, k, 0); return; } break; } cur = nx; n += 1; if n > 64 { break; } }
                     if !found { let nm = self.keys[k as usize].clone(); self.throw_err(1, &format!("Cannot write private member {} to an object whose class did not declare it", pdisp(&nm))); return; } }
-                if self.n_setters > 0 || k == self.kk.proto { if let Some(st) = self.find_setter(o, k) { if matches!(st, V::U) { self.set_fail(o, k, 1); } else { self.call_setter(st, o, v); } return; } }
+                if self.n_setters > 0 || k == self.kk.proto { if let Some(st) = self.find_setter(o, k) { if matches!(st, V::U) { self.set_fail(o, k, 1); } else if matches!(st, V::H) { self.set_fail(o, k, 0); } else { self.call_setter(st, o, v); } return; } }
                 let mut mb = m.borrow_mut(); if mb.no_ext() { drop(mb); self.set_fail(o, k, 2); return; } mb.props.push((k, v));
             }
             V::A(a) => {
@@ -137,7 +137,7 @@ impl VM {
             }
             // примитив: сеттер из прототипа вызывается с примитивом как this, иначе запись отвергнута (строгий код бросит TypeError)
             V::S(_) | V::F(_) | V::B(_) | V::Sym(_) | V::Big(_) => {
-                if let Some(st) = self.find_setter(o, k) { if matches!(st, V::U) { self.set_fail(o, k, 1); } else { self.call_setter(st, o, v); } return; }
+                if let Some(st) = self.find_setter(o, k) { if matches!(st, V::U) { self.set_fail(o, k, 1); } else if matches!(st, V::H) { self.set_fail(o, k, 0); } else { self.call_setter(st, o, v); } return; }
                 self.set_fail(o, k, 3);
             }
             _ => {}
@@ -165,7 +165,7 @@ impl VM {
         let mut mb = m.borrow_mut();
         let old = mb.props.pos(k);
         let (g, st) = match old.map(|i| &mb.props[i].1) { Some(V::Acc(a)) => (a.0.clone(), a.1.clone()), _ => (V::U, V::U) };
-        let acc = if set == 1 { self.n_setters += 1; (g, f) } else { (f, st) };
+        self.n_setters += 1; let acc = if set == 1 { (g, f) } else { (f, st) };
         let nv = V::Acc(Rc::new(acc));
         match old { Some(i) => *mb.props.val_mut(i) = nv, None => mb.props.push((k, nv)) }
     }
@@ -388,7 +388,7 @@ impl VM {
         let mut p = self.proto_of(o);
         for _ in 0..1000 {
             let nx = match &p {
-                V::O(m) => { let mb = m.borrow(); if let Some((_, v)) = mb.props.at(k) { return if let V::Acc(a) = v { Some(a.1.clone()) } else { None }; } mb.proto.clone() }
+                V::O(m) => { let mb = m.borrow(); if let Some((_, v)) = mb.props.at(k) { return if let V::Acc(a) = v { Some(a.1.clone()) } else if mb.is_ro(k) { Some(V::H) } else { None }; } mb.proto.clone() }
                 V::C(c) => match c.obj.get() { Some(m) => V::O(m.clone()), None => self.pr.function.clone() },
                 _ => return None,
             };
@@ -605,13 +605,14 @@ impl VM {
             let old = match &cur_v { Some(V::Acc(a)) => Some((a.0.clone(), a.1.clone())), _ => None };
             let g = if hg { gv } else { old.as_ref().map_or(V::U, |x| x.0.clone()) };
             let s = if hs { sv } else { old.as_ref().map_or(V::U, |x| x.1.clone()) };
-            if !matches!(s, V::U) { self.n_setters += 1; }
+            self.n_setters += 1;
             self.define_own(o, k, V::Acc(Rc::new((g, s))), !en);
             if let Some(m) = &cell { let mut mb = m.borrow_mut(); mb.set_flag(k, RO_BIT, false); mb.set_flag(k, NC_BIT, !cf); }
             if let Some((a, i)) = &ai { self.arr_set_flags(a, *i, 8 | if en { 0 } else { 2 } | if cf { 0 } else { 4 }); }
         } else {
             let wr = if hw { wv } else if matches!(cur_v, Some(V::Acc(_))) { false } else { cwr };
             let v = if hv { vv } else if let Some(V::Acc(_)) = cur_v { V::U } else if let Some(c) = cur_v { c } else { V::U };
+            if !wr { self.n_setters += 1; }
             self.define_own(o, k, v, !en);
             if let Some(m) = &cell { let mut mb = m.borrow_mut(); mb.set_flag(k, RO_BIT, !wr); mb.set_flag(k, NC_BIT, !cf); }
             if let Some((a, i)) = &ai { let f = (if wr { 0 } else { 1 }) | if en { 0 } else { 2 } | if cf { 0 } else { 4 }; self.arr_set_flags(a, *i, if f == 0 { 0 } else { f | 8 }); }

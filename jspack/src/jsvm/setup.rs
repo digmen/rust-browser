@@ -167,6 +167,8 @@ impl VM {
         let glob = self.global.clone();
         for (k, v) in &g { val(self, &glob, k, v.clone()); }
         for k in ["globalThis", "window", "self", "global"] { val(self, &glob, k, glob.clone()); g.push((k.into(), glob.clone())); }
+        for k in ["NaN", "Infinity", "undefined"] { let kid = self.ks(k); if let V::O(m) = &glob { let mut mb = m.borrow_mut(); if mb.props.pos(kid).is_none() { mb.props.push((kid, V::U)); mb.hidden.push(kid); } mb.set_flag(kid, RO_BIT, true); mb.set_flag(kid, NC_BIT, true); } }
+        self.n_setters += 1;
         g
     }
 }

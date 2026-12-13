@@ -31,7 +31,7 @@ impl Comp {
     }
     pub(super) fn expr(&mut self, e: &Value) {
         match ty(e) {
-            "Identifier" => { let n = e["name"].as_str().unwrap(); if n == "undefined" { self.e(Op::Undef, 0) } else { self.load(n) } }
+            "Identifier" => { let n = e["name"].as_str().unwrap(); if n == "undefined" && self.resolve(n).is_none() { self.e(Op::Undef, 0) } else { self.load(n) } }
             "Literal" => {
                 if e.get("regex").map_or(false, |r| !r.is_null()) { self.regexes.push(e["raw"].as_str().unwrap_or("").to_string()); let k = self.konst(K::S(e["raw"].as_str().unwrap_or("").to_string())); self.e(Op::Regex, k); return; }
                 if let Some(b) = e.get("bigint").and_then(|r| r.as_str()) { let v = big_parse(b).unwrap_or(0); let k = self.konst(K::Big(v)); self.e(Op::Const, k); return; }
@@ -197,7 +197,7 @@ impl Comp {
                     let (l1, l2) = (self.label(), self.label());
                     self.load(&r); self.e(Op::JF, l1); self.with_get(n, &r); self.e(Op::Jmp, l2);
                     self.place(l1);
-                    if self.resolve(n).is_none() && n != "undefined" { self.f().code.push(Ins { op: Op::GGet, a: k, b: 1 }); } else if n == "undefined" { self.e(Op::Undef, 0); } else { self.load_plain(n); }
+                    if self.resolve(n).is_none() && n != "undefined" { self.f().code.push(Ins { op: Op::GGet, a: k, b: 1 }); } else if n == "undefined" && self.resolve(n).is_none() { self.e(Op::Undef, 0); } else { self.load_plain(n); }
                     self.place(l2); self.e(Op::Un, 36)
                 }
                 "typeof" if ty(&e["argument"]) == "Identifier" && self.resolve(e["argument"]["name"].as_str().unwrap()).is_none() && e["argument"]["name"] != "undefined" => {

@@ -1,0 +1,14 @@
+ro-proto TypeError
+false u
+frozen-proto TypeError
+false
+frozen-proto-new no throw
+2
+getter-only TypeError
+true 3
+prim TypeError
+false
+undefined TypeError
+Infinity TypeError
+NaN TypeError
+3 number

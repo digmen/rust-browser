@@ -331,7 +331,7 @@ impl VM {
                 Some(V::Acc(a)) => { if matches!(a.1, V::U) { return false; } self.call_setter(a.1.clone(), &rv, v); return self.exc.is_none(); }
                 Some(_) => { if ro { return false; } }
                 None => {
-                    if let Some(st) = self.find_setter(o, k) { if matches!(st, V::U) { return false; } self.call_setter(st, &rv, v); return self.exc.is_none(); }
+                    if let Some(st) = self.find_setter(o, k) { if matches!(st, V::U | V::H) { return false; } self.call_setter(st, &rv, v); return self.exc.is_none(); }
                     if ne { return false; }
                 }
             }

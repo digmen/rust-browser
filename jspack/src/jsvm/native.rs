@@ -265,7 +265,7 @@ impl VM {
                 let x = a(0);
                 if l == 1 && is_proxy(&x) { if !self.prevent_ext(&x) && self.exc.is_none() { return self.throw_err(1, "'preventExtensions' on proxy: trap returned falsish"); } return x; }
                 let cell = match &x { V::O(o) => Some(o.clone()), V::C(c) => Some(self.fobj(c)), V::Re(r) => Some(self.reobj(r)), V::Nat(n) => Some(self.nat_obj(*n)), _ => None };
-                if let Some(o) = cell { let mut ob = o.borrow_mut(); if !ob.hidden.contains(&NOEXT) { ob.hidden.push(NOEXT) } let f = if l == 3 { FROZEN } else if l == 2 { SEALED } else { 0 }; if f != 0 && !ob.hidden.contains(&f) { ob.hidden.push(f) } }
+                if let Some(o) = cell { let mut ob = o.borrow_mut(); if !ob.hidden.contains(&NOEXT) { ob.hidden.push(NOEXT) } let f = if l == 3 { self.n_setters += 1; FROZEN } else if l == 2 { SEALED } else { 0 }; if f != 0 && !ob.hidden.contains(&f) { ob.hidden.push(f) } }
                 if let V::A(arr) = &x { self.arr_set_st(arr, l, true); }
                 x
             }

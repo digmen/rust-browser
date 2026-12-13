@@ -318,7 +318,7 @@ impl VM {
                 Op::InitAccE => { let fv = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); self.set_fn_name(&fv, kid, ["get ", "set "][a as usize & 1]); self.init_acc(&o, kid, a, fv) }
                 Op::This => push!(match &this_r { Some(t) => t.clone(), None => this.clone() }),
                 Op::GGet => { sync!(); let v = self.gget(a, b != 0); check!(); push!(v) }
-                Op::GSet => { let v = if b & 1 != 0 { last!().clone() } else { pop!() }; sync!(); if b & 2 != 0 && !self.gs_exists(a) { let m = format!("{} is not defined", self.keys[a as usize]); self.throw_err(4, &m); } else { self.gset(a, v); } check!() }
+                Op::GSet => { let v = if b & 1 != 0 { last!().clone() } else { pop!() }; sync!(); if b & 2 != 0 && !self.gs_exists(a) { let m = format!("{} is not defined", self.keys[a as usize]); self.throw_err(4, &m); } else { self.gset(a, v); if let Some(m) = self.ro_fail.take() { if b & 2 != 0 { self.throw_err(1, &m); } } } check!() }
                 Op::Unsup => { let m = format!("не поддержано: {}", self.keys[a as usize]); sync!(); self.throw_err(3, &m); check!() }
                 Op::OptJ => { if matches!(last!(), V::U | V::N) { if b != 0 { drop_v(pop!()); } *last!() = V::U; jump!(a) } }
                 Op::DefJ => { if !matches!(last!(), V::U) { jump!(a) } else { drop_v(pop!()) } }
