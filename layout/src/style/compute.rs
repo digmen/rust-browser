@@ -110,7 +110,8 @@ fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env:
     s.nowrap = parent.nowrap;
     s.pre = parent.pre;
     s.visible = parent.visible;
-    s.text_align = parent.text_align;
+    // таблица внутри <center> не наследует центрирование текста (как в режиме совместимости у Chrome)
+    s.text_align = if nd.tag == "table" && parent.text_align == 3 { 0 } else { parent.text_align };
     s.deco = parent.deco;
     s.list = parent.list;
     let pc = Ctx { fs: parent.font_size, rem: ROOT_FS.with(|r| *r.borrow()), vw: env.vw, vh: env.vh };
@@ -193,7 +194,9 @@ fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env:
     }
     if let Some(v) = kw(map, "text-align") {
         s.text_align = match v.as_str() {
-            "center" | "-webkit-center" => 1,
+            "center" => 1,
+            // -webkit-center (тег <center>) ещё и центрирует узкие блоки-дети
+            "-webkit-center" => 3,
             "right" | "end" | "-webkit-right" => 2,
             _ => 0,
         };

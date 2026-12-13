@@ -198,7 +198,7 @@ impl<'a> L<'a> {
             }
             let mut x = cx
                 + match align {
-                    1 => ((cw - lw) / 2.0).max(0.0),
+                    1 | 3 => ((cw - lw) / 2.0).max(0.0),
                     2 => (cw - lw).max(0.0),
                     _ => 0.0,
                 };

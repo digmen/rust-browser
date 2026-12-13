@@ -45,6 +45,7 @@ tr { display: flex }
 td, th { display: block; flex: 1 1 0; padding: 1px; min-width: 0 }
 th { font-weight: bold; text-align: center }
 caption { text-align: center }
+center { text-align: -webkit-center }
 hr { border: 1px inset; margin: .5em auto }
 "#;
 

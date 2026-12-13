@@ -25,6 +25,12 @@ impl<'a> L<'a> {
             ((cw - w) / 2.0).max(0.0)
         } else if ma[3] && !ma[1] {
             cw - w - m[1]
+        } else if s.float == 0 && !ma[1] && w + m[1] + m[3] < cw && {
+            let p = self.dom[k].parent;
+            p != k && st[p].text_align == 3
+        } {
+            // родитель с text-align: -webkit-center (тег <center>) ставит узкий блок посередине
+            (m[3] + (cw - w - m[1] - m[3]) / 2.0).max(m[3])
         } else {
             m[3]
         };
