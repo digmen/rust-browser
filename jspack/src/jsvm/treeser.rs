@@ -62,7 +62,14 @@ impl StructSerializer for TStruct<'_> {
         self.e.push((jtree::intern("start"), Value::Number(r[0].into())));
         self.e.push((jtree::intern("end"), Value::Number(r[1].into())));
     }
-    fn end(self) { let ts = self.ts; ts.res = Some(jtree::Value::object_from(self.e)); }
+    fn end(mut self) {
+        // позиции у классов нужны для Function.prototype.toString; общие start/end у них отбрасываются, поэтому копия под другими ключами
+        if self.e.iter().any(|e| *e.0 == "type" && matches!(&e.1, Value::String(t) if &**t == "ClassDeclaration" || &**t == "ClassExpression")) {
+            let g = |k: &str| self.e.iter().find(|e| *e.0 == k).map(|e| e.1.clone());
+            if let (Some(s), Some(e)) = (g("start"), g("end")) { self.e.push((jtree::intern("cstart"), s)); self.e.push((jtree::intern("cend"), e)); }
+        }
+        let ts = self.ts; ts.res = Some(jtree::Value::object_from(self.e));
+    }
     fn include_ts_fields(&self) -> bool { false }
     fn ranges(&self) -> bool { false }
 }

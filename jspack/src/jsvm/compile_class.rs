@@ -62,7 +62,7 @@ impl Comp {
         }
         let fid = self.func(&f, false); self.e(Op::Closure, fid); self.store(&cn, false);
         // исходный текст класса для Function.prototype.toString
-        if let (Some(src), Some(s), Some(e)) = (&self.cur_src, c["start"].as_i64(), c["end"].as_i64()) {
+        if let (Some(src), Some(s), Some(e)) = (&self.cur_src, c["cstart"].as_i64(), c["cend"].as_i64()) {
             let (s, e) = ((s + self.cur_shift) as usize, (e + self.cur_shift) as usize);
             if s < e && e <= src.len() && src.is_char_boundary(s) && src.is_char_boundary(e) { let t: Rc<str> = Rc::from(&src[s..e]); self.class_src.push((fid, t)); }
         }
