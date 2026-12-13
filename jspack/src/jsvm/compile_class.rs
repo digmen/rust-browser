@@ -9,6 +9,9 @@ impl Comp {
         self.ncls += 1; let n = self.ncls; self.in_class += 1;
         let (cn, sn, inm) = (format!(" c{n}"), format!(" s{n}"), format!(" i{n}"));
         let derived = !c["superClass"].is_null();
+        // внутри класса его имя — отдельная неизменяемая привязка (до создания класса она недоступна: TDZ)
+        let inner: Option<String> = c["id"]["name"].as_str().map(String::from);
+        let ig = inner.as_ref().map(|nm| self.enter_block(&[(nm.clone(), true)], true, true, false));
         self.declare(&cn);
         if derived { self.declare(&sn); self.expr(&c["superClass"]); self.store(&sn, false); }
         let mut ctor = None; let mut fields = Vec::new(); let mut statics = Vec::new(); let mut meths = Vec::new();
@@ -58,8 +61,9 @@ impl Comp {
             { let bd = f["body"]["body"].as_array_mut().unwrap(); let mut nv = bd.to_vec(); nv.insert(0, call); *bd = nv.into_boxed_slice(); }
         }
         let fid = self.func(&f, false); self.e(Op::Closure, fid); self.store(&cn, false);
-        if ty(c) == "ClassDeclaration" { if let Some(nm) = c["id"]["name"].as_str() { self.load(&cn); self.declaring = true; self.store(nm, false); self.declaring = false; self.tdz_done(&[nm]); } }
+        if let Some(nm) = &inner { let was = self.declaring; self.load(&cn); self.declaring = true; self.store(nm, false); self.declaring = was; self.tdz_done(&[nm.as_str()]); }
         if derived { self.load(&cn); self.load(&sn); self.e(Op::ClsExt, 0); }
+        else { self.load(&cn); self.e(Op::ClsExt, 1); }
         // вычисляемые ключи полей считаются один раз при определении класса, в порядке записи вместе с методами
         let mut ck: FxHashMap<usize, String> = FxHashMap::default();
         let order: Vec<&Value> = c["body"]["body"].as_array().unwrap().iter().filter(|m| (ty(m) == "MethodDefinition" && m["kind"] != "constructor") || ((ty(m) == "PropertyDefinition" || ty(m) == "AccessorProperty") && tru(&m["computed"]))).collect();
@@ -96,6 +100,7 @@ impl Comp {
             self.expr_drop(&call);
         }
         self.cls.pop(); self.privs.pop(); self.in_class -= 1;
+        if let Some(g) = ig { self.leave_block(g, false); }
         self.load(&cn);
     }
     // ключ метки класса, если приватное имя — метод/аксессор экземпляра: чтение до инициализации экземпляра — TypeError
@@ -125,7 +130,7 @@ impl Comp {
         let s = match ty(k) {
             "Identifier" => k["name"].as_str().unwrap_or("?").to_string(),
             "PrivateIdentifier" => self.pk(k["name"].as_str().unwrap_or("?")),
-            "Literal" => match &k["value"] { Value::String(s) => s.to_string(), Value::Number(n) => n.to_string(), _ => "?".into() },
+            "Literal" => match &k["value"] { Value::String(s) => s.to_string(), Value::Number(n) => n.to_string(), _ => k.get("bigint").and_then(|r| r.as_str()).map_or("?".into(), |b| big_parse(b).map_or(b.to_string(), |v| v.to_string())) },
             _ => "?".into(),
         };
         Some(self.name(&s))

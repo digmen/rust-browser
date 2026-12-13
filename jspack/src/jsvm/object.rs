@@ -564,6 +564,18 @@ impl VM {
         let e = self.arr_state.entry(Rc::as_ptr(a) as usize).or_insert_with(|| (Rc::downgrade(a), 0));
         e.0 = Rc::downgrade(a); if st > e.1 { e.1 = st; }
     }
+    // ObjectDefineProperties: сначала читаются и проверяются все описания, потом свойства определяются
+    pub(super) fn define_props(&mut self, o: &V, props: &V) {
+        if matches!(props, V::U | V::N) { self.throw_err(1, "Cannot convert undefined or null to object"); return; }
+        let mut ks = self.own_keys(props, true); ks.extend(self.own_sym_keys(props, true));
+        let mut descs: Vec<(u32, V)> = Vec::new();
+        for k in ks {
+            let x = self.get_prop(props, k); if self.exc.is_some() { return; }
+            if !matches!(x, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { self.throw_err(1, "Property description must be an object"); return; }
+            descs.push((k, x));
+        }
+        for (k, x) in descs { self.define_by_desc(o, k, &x); if self.exc.is_some() { return; } }
+    }
     pub(super) fn define_by_desc(&mut self, o: &V, k: u32, d: &V) {
         if let Some(t) = self.fn_obj(o, k) { return self.define_by_desc(&t, k, d); }
         if !matches!(d, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { self.throw_err(1, "Property description must be an object"); return; }
@@ -647,7 +659,13 @@ impl VM {
         if matches!(v, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { return true; }
         self.throw_err(1, "Reflect method called on non-object"); false
     }
-    pub(super) fn prop_key(&mut self, v: &V) -> u32 { match v { V::Sym(k) => *k, v => { let s = self.to_str(v); self.ks(&s) } } }
+    pub(super) fn prop_key(&mut self, v: &V) -> u32 {
+        match v {
+            V::Sym(k) => *k,
+            V::O(_) | V::A(_) | V::C(_) | V::Re(_) => { let p = self.to_prim(v, true); match &p { V::Sym(k) => *k, p => { let s = self.to_str(p); self.ks(&s) } } }
+            v => { let s = self.to_str(v); self.ks(&s) }
+        }
+    }
 
 }
 

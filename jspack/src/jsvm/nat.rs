@@ -9,7 +9,7 @@ pub(super) enum Nat {
     ReTest, ReExec, ReToString, ReSym(u8), ReStrNext, ReFlagGet(u8), ReFlagsGet, ReSourceGet, ReEscape,
     Push, Pop, Shift, Unshift, Splice, Join, Reverse, Sort, ForEach, Map, Filter, Reduce, ReduceRight, ASome, Every, Find, FindIndex, FindLast, FindLastIndex,
     Fill, ToSorted, ToReversed, ToSpliced, ArrWith, Keys, Values, Entries, Flat, FlatMap, ArrToString, IsArray, ArrFrom, ArrOf, ACat, SIndexOf, SLastIndexOf, SIncludes, SSlice, SAt,
-    OKeys, OValues, OEntries, OAssign, OCreate, ODefProp, ODefProps, OGetDesc, OGetDescs, OGetNames, OGetSyms, OGetProto, OSetProto, ProtoGet, ProtoSet, RApply, RConstruct, RGet, RSet, RHas, RDelete, ROwnKeys, RDefProp, RGetDesc, RGetProto, RSetProto, RIsExt, RPrevExt, OIs, OFreeze(u8), OIsFrozen(u8), OFromEntries, OGroupBy,
+    OKeys, OValues, OEntries, OAssign, OCreate, ODefProp, ODefProps, OGetDesc, OGetDescs, OGetNames, OGetSyms, OGetProto, OSetProto, ProtoGet, ProtoSet, FRestrictGet, FRestrictSet, RApply, RConstruct, RGet, RSet, RHas, RDelete, ROwnKeys, RDefProp, RGetDesc, RGetProto, RSetProto, RIsExt, RPrevExt, OIs, OFreeze(u8), OIsFrozen(u8), OFromEntries, OGroupBy,
     HasOwn, ObjHasOwn, TplStr, WithObj, WithFind, WithGet, WithSet, StructClone, OToString, ValueOf, IsProtoOf, PropIsEnum, NumValueOf, BoolValueOf, ODefAcc(bool), OLookupAcc(bool), OToLocale,
     FCall, FApply, FBind, FToString, RetGlobal, Noop,
     SymKeyFor, IsWF, ToWF, StrHtml(u8), NToString, ToFixed, NToPrec, NToExp, NIsSafe, NIsFinite, NIsNaN, NIsInt, ParseInt, ParseFloat, GIsNaN, GIsFinite, BoolToString,

@@ -1,0 +1,31 @@
+b|3
+key,val|1
+5
+1,16
+7
+true
+true
+5
+function|true
+false
+TypeError
+TypeError
+ReferenceError
+number|function
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+object
+false,false,false
+false,false,false
+true,false,false
+TypeError
+TypeError
+12
+RangeError|a,b|false
+3
+1.4 3 1 1.00
+cls|X
+1 2

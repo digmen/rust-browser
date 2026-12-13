@@ -5,7 +5,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Decls { pub(super) fnl: FxHashSet<String>, pub(super) blk: FxHashMap<String, u32> }
 // что надо вернуть при выходе из блока
-pub(super) struct Guard { saved: Vec<(u32, Option<u32>, bool)>, ids: Vec<u32>, tdz: Vec<u32>, nactive: usize, ovl: u32 }
+pub(super) struct Guard { saved: Vec<(u32, Option<u32>, bool, bool)>, ids: Vec<u32>, tdz: Vec<u32>, nactive: usize, ovl: u32 }
 pub(super) const TDZ_MARK: &str = "\u{0}\u{0}tdz\u{0}";
 
 // лексические объявления прямо в списке операторов: (имя, const)
@@ -74,7 +74,9 @@ impl Comp {
     fn lvl(&self) -> usize { self.fs.len() - 1 }
     pub(super) fn is_const(&mut self, lvl: usize, id: u32) -> bool { self.fs[lvl].sc.consts.borrow().contains(&id) }
     // войти в блок с объявлениями; top — верхний уровень функции (имена не восстанавливаются)
-    pub(super) fn enter_block(&mut self, decls: &[(String, bool)], closure: bool, tdz: bool, top: bool) -> Guard {
+    pub(super) fn enter_block(&mut self, decls: &[(String, bool)], closure: bool, tdz: bool, top: bool) -> Guard { self.enter_block_x(decls, closure, tdz, top, true) }
+    // lex: имена лексические (let/const/class) — их запоминают, чтобы eval не мог объявить var с тем же именем
+    pub(super) fn enter_block_x(&mut self, decls: &[(String, bool)], closure: bool, tdz: bool, top: bool, lex: bool) -> Guard {
         let mut g = Guard { saved: Vec::new(), ids: Vec::new(), tdz: Vec::new(), nactive: self.active.len(), ovl: 0 };
         if decls.is_empty() { return g; }
         let lvl = self.lvl();
@@ -90,7 +92,7 @@ impl Comp {
                 let f = self.f(); let x = f.nslots; f.nslots += 1; f.sc.names.borrow_mut().insert(id, x); g.ovl += 1;
             } else if old.is_none() { self.declare(n); }
             if *c { self.fs[lvl].sc.consts.borrow_mut().insert(id); } else { self.fs[lvl].sc.consts.borrow_mut().remove(&id); }
-            g.saved.push((id, old, oldc)); g.ids.push(id);
+            let oldl = self.fs[lvl].sc.lexs.borrow().contains(&id); if lex { self.fs[lvl].sc.lexs.borrow_mut().insert(id); } g.saved.push((id, old, oldc, oldl)); g.ids.push(id);
             if tdz { self.tdz.insert((lvl, id)); g.tdz.push(id); }
             self.active.push((lvl, id));
         }
@@ -103,10 +105,11 @@ impl Comp {
         self.active.truncate(g.nactive);
         self.ovl -= g.ovl;
         if top { return; }
-        for (id, old, oldc) in g.saved.into_iter().rev() {
+        for (id, old, oldc, oldl) in g.saved.into_iter().rev() {
             let sc = self.fs[lvl].sc.clone();
             match old { Some(x) => { sc.names.borrow_mut().insert(id, x); } None => { sc.names.borrow_mut().remove(&id); } }
             if oldc { sc.consts.borrow_mut().insert(id); } else { sc.consts.borrow_mut().remove(&id); }
+            if oldl { sc.lexs.borrow_mut().insert(id); } else { sc.lexs.borrow_mut().remove(&id); }
         }
     }
     // объявление завершено: имя доступно
@@ -123,7 +126,7 @@ impl Comp {
     pub(super) fn snap_scope(&self) -> Rc<Scope> {
         let mut prev: Option<Rc<Scope>> = None;
         for f in &self.fs {
-            prev = Some(Rc::new(Scope { names: RefCell::new(f.sc.names.borrow().clone()), consts: RefCell::new(f.sc.consts.borrow().clone()), strict: f.sc.strict, arrow: f.sc.arrow, params: std::cell::Cell::new(f.sc.params.get()), fk: f.sc.fk, parent: prev }));
+            prev = Some(Rc::new(Scope { names: RefCell::new(f.sc.names.borrow().clone()), consts: RefCell::new(f.sc.consts.borrow().clone()), lexs: RefCell::new(f.sc.lexs.borrow().clone()), strict: f.sc.strict, arrow: f.sc.arrow, params: std::cell::Cell::new(f.sc.params.get()), fk: f.sc.fk, parent: prev }));
         }
         prev.unwrap()
     }
