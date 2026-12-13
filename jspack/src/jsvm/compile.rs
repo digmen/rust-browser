@@ -19,6 +19,9 @@ pub(super) struct LazyInfo {
 }
 pub(super) struct FnC { pub(super) sc: Rc<Scope>, pub(super) nslots: u32, pub(super) nparams: u32, pub(super) code: Vec<Ins>, pub(super) labels: Vec<Option<u32>>,
     pub(super) loops: Vec<(Option<String>, u32, u32)>, pub(super) tries: Vec<(bool, Value, usize)>, pub(super) pending: Vec<String>, pub(super) args_slot: u32, pub(super) strict: bool, pub(super) arrow: bool, pub(super) rest: bool, pub(super) kind: u8 }
+// JSVM_TRACE=1 JSVM_LAZY=1: начало текста каждой функции по её номеру, для подписей в error.stack
+pub(super) static FN_SRC: std::sync::Mutex<std::collections::BTreeMap<u32, String>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+pub(super) fn fn_src_on() -> bool { static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *ON.get_or_init(|| std::env::var("JSVM_TRACE").is_ok()) }
 pub(super) struct FnOut {
     pub(super) arrow: bool,
     pub(super) nslots: u32,
@@ -346,6 +349,7 @@ impl Comp {
         let (src, st, en): (Rc<str>, u32, u32) = if self.slice { let t: Rc<str> = Rc::from(&src[st as usize..en as usize]); (t, 0, en - st) } else { (src, st, en) };
         self.fns.push(FnOut { arrow, nslots: 0, nparams: if rest { np - 1 } else { np }, code: vec![Ins { op: Op::RetU, a: 0, b: 0 }], labels: Vec::new(), args_slot: u32::MAX, sloppy: !strict && !arrow, strict, flen: fn_len(node), rest, name: fname, kind: (gen_ as u8) | ((async_ as u8) << 1) | ((meth as u8) << 2), early: false });
         let fid = (self.fn_base + self.fns.len() - 1) as u32;
+        if fn_src_on() { FN_SRC.lock().unwrap().insert(fid, src.chars().take(160).collect::<String>().replace('\n', " ")); }
         let scope = if self.ovl > 0 { self.snap_scope() } else { self.fs.last().unwrap().sc.clone() };
         self.lazies.push((fid, LazyInfo { src, start: st, end: en, async_, gen_, arrow, scope, strict }));
         fid

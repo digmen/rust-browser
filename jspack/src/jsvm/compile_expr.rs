@@ -287,7 +287,9 @@ impl Comp {
                 }
                 if ty(c) == "Super" {
                     let Some((Some(sn), init, _)) = self.cls.last().cloned() else { for a in args { self.expr(a) } self.unsup("super-call"); return; };
-                    self.e(Op::This, 0); self.load(&sn);
+                    // в стрелке внутри конструктора this берётся из ячейки внешней функции
+                    if self.f().arrow && self.fs.iter().rev().skip_while(|f| f.arrow).next().is_some() { self.load(" this") } else { self.e(Op::This, 0) }
+                    self.load(&sn);
                     let spread = Self::has_spread(args);
                     if spread { self.spread_list(args); } else { self.args(args); }
                     // new.target переходит к родителю: new B() с родителем A даёт в A new.target === B
