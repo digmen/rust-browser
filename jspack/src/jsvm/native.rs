@@ -47,7 +47,7 @@ impl VM {
     pub(super) fn str_method(&mut self, n: Nat, this: &V, args: &[V]) -> V {
         use Nat::*;
             if matches!(this, V::U | V::N) { return self.throw_err(1, "String.prototype method called on null or undefined"); }
-            if n == StrValue { return match this { V::S(_) => this.clone(), V::O(m) if matches!(&m.borrow().kind, Kind::Prim(V::S(_))) => { let Kind::Prim(p) = &m.borrow().kind else { unreachable!() }; p.clone() } _ => self.throw_err(1, "String.prototype.toString requires that 'this' be a String") }; }
+            if n == StrValue { return match this { V::S(_) => this.clone(), V::O(m) if matches!(m.borrow().kind.prim(), Some(V::S(_))) => { let Some(p) = m.borrow().kind.prim().cloned() else { unreachable!() }; p } _ => self.throw_err(1, "String.prototype.toString requires that 'this' be a String") }; }
             let (st, pargs) = match self.str_prep(n, this, args) { Some(x) => x, None => return V::U }; let args = &pargs[..]; let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
             if n == CharCodeAt && st.is_ascii() { let i = args.first().map_or(0.0, to_n); let i = if i.is_nan() { 0.0 } else { i.trunc() }; return if i >= 0.0 && (i as usize) < st.len() { V::F(st.as_bytes()[i as usize] as f64) } else if i.is_nan() && !st.is_empty() { V::F(st.as_bytes()[0] as f64) } else { V::F(f64::NAN) }; }
             // предел длины строки, как в V8: RangeError вместо гигабайтной аллокации
@@ -131,11 +131,11 @@ impl VM {
         if let Some(t) = ta_of(&this) { if let Some(v) = self.ta_arr_method(n, &this, t, args) { return v; } }
         if (matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight) && matches!(this, V::S(_) | V::B(_) | V::F(_)))
             || (matches!(n, Find | FindIndex | FindLast | FindLastIndex | Join | Slice | IndexOf | LastIndexOf | Includes | At | Keys | Values | Entries | Flat | FlatMap | Fill | Reverse | Pop | Push | Shift | Unshift | Splice | CopyWithin | Sort | ToSorted | ToReversed | ToSpliced | ArrWith | ArrToString) && matches!(this, V::B(_) | V::F(_) | V::Sym(_) | V::Big(_))) {
-            let p = self.proto_of(&this); let bx = new_o(&p, Kind::Prim(this.clone())); return self.native_inner(n, bx, args, nt);
+            let p = self.proto_of(&this); let bx = new_o(&p, Kind::Prim(Box::new(this.clone()))); return self.native_inner(n, bx, args, nt);
         }
-        if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | IndexOf | LastIndexOf) && !matches!(this, V::A(_) | V::S(_)) && ta_of(&this).is_none() && !matches!(&this, V::O(o) if match o.borrow().kind { Kind::Map(_) | Kind::Set(_) => n == ForEach, Kind::Prim(V::S(_)) => matches!(n, IndexOf | LastIndexOf), _ => false }) { return self.arr_generic(n, &this, args); }
+        if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | IndexOf | LastIndexOf) && !matches!(this, V::A(_) | V::S(_)) && ta_of(&this).is_none() && !matches!(&this, V::O(o) if match o.borrow().kind { Kind::Map(_) | Kind::Set(_) => n == ForEach, Kind::Prim(ref p) if matches!(**p, V::S(_)) => matches!(n, IndexOf | LastIndexOf), _ => false }) { return self.arr_generic(n, &this, args); }
         if let V::O(o) = &this {
-            let plain = match o.borrow().kind { Kind::Map(_) | Kind::Set(_) => false, Kind::Prim(V::S(_)) => !matches!(n, Slice | IndexOf | LastIndexOf | Includes | At), _ => true };
+            let plain = match o.borrow().kind { Kind::Map(_) | Kind::Set(_) => false, Kind::Prim(ref p) if matches!(**p, V::S(_)) => !matches!(n, Slice | IndexOf | LastIndexOf | Includes | At), _ => true };
             if plain && matches!(n, Slice | Join | IndexOf | LastIndexOf | Includes | ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | Find | FindIndex | At | Keys | Values | Entries) {
                 let Some(xs) = self.arr_like(&this) else { return V::U };
                 let mut a2 = args.to_vec();
@@ -197,7 +197,7 @@ impl VM {
                 for x in args { let f = self.num(x); if f < 0.0 || f > 1114111.0 || f != f.trunc() { return self.throw_err(2, &format!("Invalid code point {}", num_str(f))); } let c = f as u32; if c >= 0x10000 { let c = c - 0x10000; u.push(0xd800 + (c >> 10) as u16); u.push(0xdc00 + (c & 0x3ff) as u16); } else { u.push(c as u16) } }
                 mkstr(&u)
             }
-            ObjectCtor => match a(0) { V::U | V::N => new_o(&self.pr.object, Kind::Plain), v @ (V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) => v, v => { let p = self.proto_of(&v); new_o(&p, Kind::Prim(v)) } },
+            ObjectCtor => match a(0) { V::U | V::N => new_o(&self.pr.object, Kind::Plain), v @ (V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) => v, v => { let p = self.proto_of(&v); new_o(&p, Kind::Prim(Box::new(v))) } },
             OKeys | OValues | OEntries => {
                 let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); }
                 let ks = self.own_keys(&o, true); let mut out = Vec::with_capacity(ks.len());
@@ -337,7 +337,7 @@ impl VM {
             ROwnKeys => { let o = a(0); if !self.r_obj(&o) { return V::U; } if let V::O(m) = &o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); let ks = self.px_own_keys_all(&m); return arr(ks.into_iter().map(|k| self.key_v(k)).collect()); } } let ks = self.own_keys(&o, false); let mut v: Vec<V> = ks.into_iter().map(|k| V::S(self.keys[k as usize].clone())).collect(); if let V::O(m) = &o { let syms: Vec<u32> = m.borrow().props.iter().map(|x| x.0).filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).collect(); for k in syms { v.push(V::Sym(k)); } } arr(v) }
             RDefProp => { let o = a(0); if !matches!(o, V::O(_) | V::C(_) | V::A(_) | V::Nat(_) | V::Re(_)) { return self.throw_err(1, "Reflect.defineProperty called on non-object"); } let k = self.prop_key(&a(1)); if self.exc.is_some() { return V::U; } if !matches!(a(2), V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { return self.throw_err(1, "Property description must be an object"); } if let V::O(m) = &o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return V::B(self.px_define(&m, k, &a(2))); } if m.borrow().hidden.iter().any(|&h| h == FROZEN || h == NOEXT) && (m.borrow().hidden.contains(&FROZEN) || m.borrow().props.pos(k).is_none()) { return V::B(false); } } self.define_by_desc(&o, k, &a(2)); if let Some(e) = self.exc.clone() { let msg = self.get_prop(&e, self.kk.message); let ms = if let V::S(m) = msg { m.to_string() } else { String::new() }; if ms.starts_with("Cannot redefine property") || ms.starts_with("Cannot define property") || ms.contains("is not extensible") { self.exc = None; return V::B(false); } return V::U; } V::B(true) }
             StructClone => { let mut seen = FxHashMap::default(); match self.sclone(&a(0), &mut seen) { Some(v) => v, None => V::U } }
-            WithObj => match a(0) { V::U | V::N => self.throw_err(1, "Cannot convert undefined or null to object"), v @ (V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) => v, v => { let p = self.proto_of(&v); new_o(&p, Kind::Prim(v)) } },
+            WithObj => match a(0) { V::U | V::N => self.throw_err(1, "Cannot convert undefined or null to object"), v @ (V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) => v, v => { let p = self.proto_of(&v); new_o(&p, Kind::Prim(Box::new(v))) } },
             // чтение и запись найденной привязки with: сначала повторная проверка наличия (в строгом режиме пропажа — ReferenceError)
             WithGet | WithSet => {
                 let name = self.to_str(&a(1)); let k = self.ks(&name); let strict = truthy(&a(if n == WithGet { 2 } else { 3 }));
@@ -392,7 +392,7 @@ impl VM {
                 V::U
             }
             ValueOf => if matches!(this, V::U | V::N) { self.throw_err(1, "Cannot convert undefined or null to object") } else { this },
-            NumValueOf | BoolValueOf => { let num = n == NumValueOf; match &this { V::F(_) if num => this, V::B(_) if !num => this, V::O(o) => match &o.borrow().kind { Kind::Prim(v @ V::F(_)) if num => v.clone(), Kind::Prim(v @ V::B(_)) if !num => v.clone(), _ => { return self.throw_err(1, if num { "Number.prototype.valueOf requires that 'this' be a Number" } else { "Boolean.prototype.valueOf requires that 'this' be a Boolean" }) } }, _ => self.throw_err(1, if num { "Number.prototype.valueOf requires that 'this' be a Number" } else { "Boolean.prototype.valueOf requires that 'this' be a Boolean" }) } }
+            NumValueOf | BoolValueOf => { let num = n == NumValueOf; match &this { V::F(_) if num => this, V::B(_) if !num => this, V::O(o) => match o.borrow().kind.prim() { Some(v @ V::F(_)) if num => v.clone(), Some(v @ V::B(_)) if !num => v.clone(), _ => { return self.throw_err(1, if num { "Number.prototype.valueOf requires that 'this' be a Number" } else { "Boolean.prototype.valueOf requires that 'this' be a Boolean" }) } }, _ => self.throw_err(1, if num { "Number.prototype.valueOf requires that 'this' be a Number" } else { "Boolean.prototype.valueOf requires that 'this' be a Boolean" }) } }
             BigCtor => {
                 if nt { return self.throw_err(1, "BigInt is not a constructor"); }
                 let x = a(0); let x = if matches!(x, V::O(_) | V::A(_)) { self.to_prim(&x, false) } else { x };
@@ -402,9 +402,9 @@ impl VM {
                     _ => match big_of(&x) { Some(v) => V::Big(Rc::new(v)), None => self.throw_err(3, &format!("Cannot convert {} to a BigInt", to_s(&x))) },
                 }
             }
-            BigValueOf => match &this { V::Big(_) => this.clone(), V::O(o) => match &o.borrow().kind { Kind::Prim(v @ V::Big(_)) => v.clone(), _ => return self.throw_err(1, "BigInt.prototype.valueOf requires that 'this' be a BigInt") }, _ => return self.throw_err(1, "BigInt.prototype.valueOf requires that 'this' be a BigInt") },
+            BigValueOf => match &this { V::Big(_) => this.clone(), V::O(o) => match o.borrow().kind.prim() { Some(v @ V::Big(_)) => v.clone(), _ => return self.throw_err(1, "BigInt.prototype.valueOf requires that 'this' be a BigInt") }, _ => return self.throw_err(1, "BigInt.prototype.valueOf requires that 'this' be a BigInt") },
             BigToString => {
-                let x: Bi = match &this { V::Big(b) => (**b).clone(), V::O(o) => match &o.borrow().kind { Kind::Prim(V::Big(b)) => (**b).clone(), _ => return self.throw_err(1, "BigInt.prototype.toString requires that 'this' be a BigInt") }, _ => return self.throw_err(1, "BigInt.prototype.toString requires that 'this' be a BigInt") };
+                let x: Bi = match &this { V::Big(b) => (**b).clone(), V::O(o) => match o.borrow().kind.prim() { Some(V::Big(b)) => (**b).clone(), _ => return self.throw_err(1, "BigInt.prototype.toString requires that 'this' be a BigInt") }, _ => return self.throw_err(1, "BigInt.prototype.toString requires that 'this' be a BigInt") };
                 let r = match a(0) { V::U => 10, v => to_n(&v) as u32 };
                 if !(2..=36).contains(&r) { return self.throw_err(2, "toString() radix must be between 2 and 36"); }
                 V::S(big_radix(&x, r).into())
@@ -429,8 +429,8 @@ impl VM {
             FToString => V::S("function () { [native code] }".into()),
             RetGlobal => self.global.clone(), Noop => V::U, RetThis | SpeciesGet => this,
             NToString | ToFixed | NToPrec | NToExp => {
-                let x = match &this { V::F(f) => *f, V::O(o) => match &o.borrow().kind { Kind::Prim(V::F(f)) => *f, _ => f64::NAN }, _ => return self.throw_err(1, "Number.prototype.toString requires that 'this' be a Number") };
-                if matches!(&this, V::O(o) if !matches!(o.borrow().kind, Kind::Prim(V::F(_)))) { return self.throw_err(1, "Number.prototype.toString requires that 'this' be a Number"); }
+                let x = match &this { V::F(f) => *f, V::O(o) => match o.borrow().kind.prim() { Some(V::F(f)) => *f, _ => f64::NAN }, _ => return self.throw_err(1, "Number.prototype.toString requires that 'this' be a Number") };
+                if matches!(&this, V::O(o) if !matches!(o.borrow().kind.prim(), Some(V::F(_)))) { return self.throw_err(1, "Number.prototype.toString requires that 'this' be a Number"); }
                 if n == NToString {
                     let r = match a(0) { V::U => 10, v => { let t = self.num(&v); if self.exc.is_some() { return V::U; } t as u32 } };
                     if !(2..=36).contains(&r) { return self.throw_err(2, "toString() radix must be between 2 and 36"); }
@@ -450,7 +450,7 @@ impl VM {
                     V::S(to_fixed(x, d as usize).into())
                 }
             }
-            BoolToString => V::S(match &this { V::B(b) => if *b { "true" } else { "false" }, V::O(o) => match &o.borrow().kind { Kind::Prim(V::B(true)) => "true", _ => "false" }, _ => "false" }.into()),
+            BoolToString => V::S(match &this { V::B(b) => if *b { "true" } else { "false" }, V::O(o) => match o.borrow().kind.prim() { Some(V::B(true)) => "true", _ => "false" }, _ => "false" }.into()),
             NIsFinite => V::B(matches!(a(0), V::F(f) if f.is_finite())), NIsNaN => V::B(matches!(a(0), V::F(f) if f.is_nan())),
             NIsSafe => V::B(matches!(a(0), V::F(f) if f.is_finite() && f == f.trunc() && f.abs() <= 9007199254740991.0)),
             NIsInt => V::B(matches!(a(0), V::F(f) if f.is_finite() && f == f.trunc())),
@@ -509,9 +509,9 @@ impl VM {
                 if callable(&f) { let mut out = Vec::with_capacity(xs.len()); for (i, x) in xs.into_iter().enumerate() { let Some(r) = self.call_fn(&f, a(2), vec![x, V::F(i as f64)]) else { return V::U }; out.push(r); } arr(out) } else { arr(xs) }
             }
             ArrOf => arr(args.to_vec()),
-            StringCtor => { let s = match a(0) { V::U if args.is_empty() => "".into(), V::Sym(k) => format!("Symbol({})", self.sym_desc(k)).into(), v => self.to_str(&v) }; if nt { let p = self.pr.string.clone(); new_o(&p, Kind::Prim(V::S(s))) } else { V::S(s) } }
-            NumberCtor => { let f = if args.is_empty() { 0.0 } else { self.num(&a(0)) }; if nt { let p = self.pr.number.clone(); new_o(&p, Kind::Prim(V::F(f))) } else { V::F(f) } }
-            BooleanCtor => { let b = truthy(&a(0)); if nt { let p = self.pr.boolean.clone(); new_o(&p, Kind::Prim(V::B(b))) } else { V::B(b) } }
+            StringCtor => { let s = match a(0) { V::U if args.is_empty() => "".into(), V::Sym(k) => format!("Symbol({})", self.sym_desc(k)).into(), v => self.to_str(&v) }; if nt { let p = self.pr.string.clone(); new_o(&p, Kind::Prim(Box::new(V::S(s)))) } else { V::S(s) } }
+            NumberCtor => { let f = if args.is_empty() { 0.0 } else { self.num(&a(0)) }; if nt { let p = self.pr.number.clone(); new_o(&p, Kind::Prim(Box::new(V::F(f)))) } else { V::F(f) } }
+            BooleanCtor => { let b = truthy(&a(0)); if nt { let p = self.pr.boolean.clone(); new_o(&p, Kind::Prim(Box::new(V::B(b)))) } else { V::B(b) } }
             FunctionCtor => {
                 let body = args.last().map(to_s).unwrap_or_else(|| "".into());
                 if body.trim().trim_end_matches(';') == "return this" { V::Nat(RetGlobal) }
@@ -545,7 +545,7 @@ impl VM {
                 V::Sym(self.ks(&format!("\u{1}{}{}", self.sym_n, d)))
             }
             SymToString | SymDesc | SymValueOf | SymToPrim => {
-                let sv = match this { V::Sym(k) => Some(k), V::O(o) => if let Kind::Prim(V::Sym(k)) = &o.borrow().kind { Some(*k) } else { None }, _ => None };
+                let sv = match this { V::Sym(k) => Some(k), V::O(o) => if let Some(V::Sym(k)) = o.borrow().kind.prim() { Some(*k) } else { None }, _ => None };
                 let Some(k) = sv else { return self.throw_err(1, "Symbol method called on incompatible receiver") };
                 match n {
                     SymToString => V::S(format!("Symbol({})", self.sym_desc(k)).into()),
@@ -638,7 +638,7 @@ impl VM {
                     MKeys | MValues | MEntries => {
                         let pos = Rc::new(std::cell::Cell::new(0usize)); d.track(&pos); drop(mb);
                         let mode = match n { MKeys => 0u8, MValues => 1, _ => 2 };
-                        new_o(&self.itp[if set { 3 } else { 2 }], Kind::MapIter(this.clone(), pos, mode))
+                        new_o(&self.itp[if set { 3 } else { 2 }], Kind::MapIter(Box::new(MapIt { src: this.clone(), pos, mode })))
                     }
                     MForEach => {
                         // живой обход: элементы, добавленные в ходе обхода, тоже посещаются, удалённые — нет
@@ -664,7 +664,7 @@ impl VM {
                 let V::O(m) = &this else { return self.throw_err(1, "next called on incompatible receiver") };
                 if matches!(m.borrow().kind, Kind::MapIter(..)) { return match self.map_iter_step(m) { Some(v) => self.iter_result(v, false), None => self.iter_result(V::U, true) }; }
                 if !matches!(m.borrow().kind, Kind::Iter(..)) { return self.throw_err(1, "next method called on incompatible receiver"); }
-                let r = match &mut m.borrow_mut().kind { Kind::Iter(xs, i) => if *i < xs.len() { *i += 1; Some(xs[*i - 1].clone()) } else { None }, _ => None };
+                let r = match &mut m.borrow_mut().kind { Kind::Iter(b) => if b.i < b.xs.len() { b.i += 1; Some(b.xs[b.i - 1].clone()) } else { None }, _ => None };
                 match r { Some(v) => self.iter_result(v, false), None => self.iter_result(V::U, true) }
             }
             JParse => { let s = self.to_str(&a(0)); let v = self.json_parse(&s); if self.exc.is_some() { return V::U; }

@@ -143,11 +143,11 @@ impl VM {
                 enum K { Plain, Date(f64), Map(Vec<(V, V)>), Set(Vec<(V, V)>), Err, Prim(V), Bad }
                 let k = match &o.borrow().kind {
                     Kind::Plain => K::Plain, Kind::Date(t) => K::Date(*t), Kind::Map(m) => K::Map(m.items()), Kind::Set(m) => K::Set(m.items()),
-                    Kind::Err => K::Err, Kind::Prim(p) => K::Prim(p.clone()), _ => K::Bad,
+                    Kind::Err => K::Err, Kind::Prim(p) => K::Prim((**p).clone()), _ => K::Bad,
                 };
                 let out = match k {
                     K::Date(t) => { let d = new_o(&self.pr.date, Kind::Date(t)); seen.insert(id, d.clone()); return Some(d); }
-                    K::Prim(p) => return Some(new_o(&o.borrow().proto.clone(), Kind::Prim(p))),
+                    K::Prim(p) => return Some(new_o(&o.borrow().proto.clone(), Kind::Prim(Box::new(p)))),
                     K::Map(items) => {
                         let m = new_o(&self.pr.map, Kind::Map(Box::new(MapData::default()))); seen.insert(id, m.clone());
                         for (k, v) in items { let (k, v) = (self.sclone(&k, seen)?, self.sclone(&v, seen)?); if let V::O(mo) = &m { if let Kind::Map(d) = &mut mo.borrow_mut().kind { d.set(k, v) } } }

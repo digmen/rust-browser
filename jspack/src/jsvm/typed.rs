@@ -37,9 +37,9 @@ impl TA {
     pub(super) fn vals_v(&self) -> Vec<V> { let b = self.buf.borrow(); let s = TA_SIZE[self.t as usize]; (0..self.len).map(|i| { let x = ta_read(&b, self.t, self.off + i * s); if self.t >= 9 { big_from_bits(x.to_bits(), self.t) } else { V::F(x) } }).collect() }
     pub(super) fn values(&self) -> Vec<f64> { let b = self.buf.borrow(); let s = TA_SIZE[self.t as usize]; (0..self.len).map(|i| ta_read(&b, self.t, self.off + i * s)).collect() }
 }
-pub(super) fn ta_of(v: &V) -> Option<TA> { if let V::O(o) = v { if let Kind::Typed(t) = &o.borrow().kind { return Some(t.clone()); } } None }
+pub(super) fn ta_of(v: &V) -> Option<TA> { if let V::O(o) = v { if let Kind::Typed(t) = &o.borrow().kind { return Some((**t).clone()); } } None }
 pub(super) fn buf_of(v: &V) -> Option<Bytes> { if let V::O(o) = v { if let Kind::Buf(b) = &o.borrow().kind { return Some(b.clone()); } } None }
-pub(super) fn dv_of(v: &V) -> Option<TA> { if let V::O(o) = v { if let Kind::DView(t) = &o.borrow().kind { return Some(t.clone()); } } None }
+pub(super) fn dv_of(v: &V) -> Option<TA> { if let V::O(o) = v { if let Kind::DView(t) = &o.borrow().kind { return Some((**t).clone()); } } None }
 
 pub(super) const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -51,7 +51,7 @@ impl VM {
         V::U
     }
     pub(super) fn new_buf(&self, bytes: Vec<u8>) -> V { new_o(&self.pr.typed[P_ABUF], Kind::Buf(Rc::new(RefCell::new(bytes)))) }
-    pub(super) fn new_ta(&self, t: u8, buf: Bytes, off: usize, len: usize) -> V { new_o(&self.pr.typed[t as usize], Kind::Typed(TA { buf, off, len, t })) }
+    pub(super) fn new_ta(&self, t: u8, buf: Bytes, off: usize, len: usize) -> V { new_o(&self.pr.typed[t as usize], Kind::Typed(Box::new(TA { buf, off, len, t }))) }
     pub(super) fn ta_from_vals(&self, t: u8, xs: &[f64]) -> V {
         let s = TA_SIZE[t as usize]; let mut b = vec![0u8; xs.len() * s];
         for (i, x) in xs.iter().enumerate() { ta_write(&mut b, t, i * s, *x); }
@@ -135,7 +135,7 @@ impl VM {
                 let bl = b.borrow().len(); let off = idx(self, &a(1)) as usize;
                 let len = if matches!(a(2), V::U) { bl.saturating_sub(off) } else { idx(self, &a(2)) as usize };
                 if off + len > bl { return self.throw_err(2, "Invalid DataView length"); }
-                new_o(&self.pr.typed[P_DVIEW], Kind::DView(TA { buf: b, off, len, t: 255 }))
+                new_o(&self.pr.typed[P_DVIEW], Kind::DView(Box::new(TA { buf: b, off, len, t: 255 })))
             }
             DVGet(t) | DVSet(t) => {
                 let Some(dv) = dv_of(&this) else { return self.throw_err(1, "DataView method called on incompatible receiver") };

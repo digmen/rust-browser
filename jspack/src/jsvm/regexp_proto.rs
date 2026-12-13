@@ -239,12 +239,12 @@ impl VM {
         let li = self.gps(rx, "lastIndex")?; let li = self.tlen(&li)?;
         self.sp(&m, "lastIndex", V::F(li))?;
         let st = vec![m, sv.clone(), V::B(f.contains('g')), V::B(f.contains('u') || f.contains('v')), V::B(false)];
-        Some(new_o(&self.itp[4], Kind::Iter(st, usize::MAX)))
+        Some(new_o(&self.itp[4], Kind::Iter(Box::new(IterSt { xs: st, i: usize::MAX }))))
     }
     fn re_str_next(&mut self, this: &V) -> R<V> {
-        let st = match this { V::O(o) => match &o.borrow().kind { Kind::Iter(xs, usize::MAX) => Some(xs.clone()), _ => None }, _ => None };
+        let st = match this { V::O(o) => match &o.borrow().kind { Kind::Iter(b) if b.i == usize::MAX => Some(b.xs.clone()), _ => None }, _ => None };
         let Some(st) = st else { return self.re_fail("next method called on incompatible receiver") };
-        let set_done = |this: &V| if let V::O(o) = this { if let Kind::Iter(xs, _) = &mut o.borrow_mut().kind { xs[4] = V::B(true); } };
+        let set_done = |this: &V| if let V::O(o) = this { if let Kind::Iter(b) = &mut o.borrow_mut().kind { b.xs[4] = V::B(true); } };
         if truthy(&st[4]) { return Some(self.iter_result(V::U, true)); }
         let (global, uni) = (truthy(&st[2]), truthy(&st[3]));
         let r = self.re_exec_gen(&st[0], &st[1])?;

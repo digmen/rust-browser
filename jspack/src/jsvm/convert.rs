@@ -161,7 +161,7 @@ impl VM {
         let dflt = DEFAULT_HINT.with(|h| h.replace(false));
         match v {
             V::O(o) => {
-                if let Kind::Prim(p) = &o.borrow().kind { if !matches!(p, V::Sym(_)) { return p.clone(); } }
+                if let Some(p) = o.borrow().kind.prim() { if !matches!(p, V::Sym(_)) { return p.clone(); } }
                 let tpk = self.ks("\u{1}Symbol.toPrimitive");
                 let tp = self.get_prop(v, tpk); if self.exc.is_some() { return V::U; }
                 if !matches!(tp, V::U | V::N) && !callable(&tp) { return self.throw_err(1, "Symbol.toPrimitive is not a function"); }

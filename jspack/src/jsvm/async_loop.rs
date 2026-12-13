@@ -77,7 +77,7 @@ impl VM {
 
     // ---------- Promise ----------
     pub(super) fn new_promise(&self) -> V { new_o(&self.pr.promise, Kind::Promise(Rc::new(RefCell::new(Prom { state: 0, val: V::U, reacts: Vec::new(), handled: false })))) }
-    pub(super) fn natd(&self, n: Nat, d: Vec<V>) -> V { new_o(&self.pr.function, Kind::NatD(n, Rc::new(d))) }
+    pub(super) fn natd(&self, n: Nat, d: Vec<V>) -> V { new_o(&self.pr.function, Kind::NatD(Box::new((n, Rc::new(d))))) }
     pub(super) fn resolvers(&self, p: &V) -> (V, V) {
         if let V::A(c) = p { let c = c.borrow(); return (c[0].clone(), c[1].clone()); }
         let flag = arr(vec![V::B(false)]);

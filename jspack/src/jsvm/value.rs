@@ -41,7 +41,14 @@ impl Hidden {
 impl std::ops::Deref for Hidden { type Target = [u32]; fn deref(&self) -> &[u32] { match &self.0 { Some(v) => &v[..], None => &[] } } }
 impl IntoIterator for Hidden { type Item = u32; type IntoIter = std::vec::IntoIter<u32>; fn into_iter(self) -> Self::IntoIter { self.0.map_or_else(Vec::new, |b| *b).into_iter() } }
 pub(super) struct Obj { pub(super) props: Props, pub(super) proto: V, pub(super) kind: Kind, pub(super) hidden: Hidden }
-pub(super) enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), NatD(Nat, Rc<Vec<V>>), Promise(Rc<RefCell<Prom>>), Map(Box<MapData>), Set(Box<MapData>), Iter(Vec<V>, usize), MapIter(V, Rc<std::cell::Cell<usize>>, u8), Date(f64), Err, Prim(V), Buf(Bytes), Typed(TA), DView(TA), Gen(Rc<RefCell<GenSt>>), Proxy(Box<(V, V)>) }
+// Kind занимает 16 Б: всё, что крупнее 8 Б (кроме Nat на 12 Б), лежит в Box (по мотивам Nova/Boa: редкие большие варианты в куче)
+pub(super) enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), NatD(Box<(Nat, Rc<Vec<V>>)>), Promise(Rc<RefCell<Prom>>), Map(Box<MapData>), Set(Box<MapData>), Iter(Box<IterSt>), MapIter(Box<MapIt>), Date(f64), Err, Prim(Box<V>), Buf(Bytes), Typed(Box<TA>), DView(Box<TA>), Gen(Rc<RefCell<GenSt>>), Proxy(Box<(V, V)>) }
+// итератор по готовому списку (i == usize::MAX — служебный режим RegExp String Iterator)
+pub(super) struct IterSt { pub(super) xs: Vec<V>, pub(super) i: usize }
+// живой итератор Map/Set/Array: источник, общая позиция, режим (0 ключи, 1 значения, 2 пары)
+pub(super) struct MapIt { pub(super) src: V, pub(super) pos: Rc<std::cell::Cell<usize>>, pub(super) mode: u8 }
+impl Kind { #[inline] pub(super) fn prim(&self) -> Option<&V> { if let Kind::Prim(p) = self { Some(&**p) } else { None } } }
+const _: () = assert!(std::mem::size_of::<Kind>() == 16);
 #[derive(Clone)]
 pub(super) struct Protos {
     pub(super) object: V,

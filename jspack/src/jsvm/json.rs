@@ -125,7 +125,7 @@ impl VM {
             if callable(&f) { match self.call_fn(&f, v.clone(), vec![key.clone()]) { Some(r) => v = r, None => return false } }
         }
         if callable(rep) { match self.call_fn(rep, holder.clone(), vec![key.clone(), v.clone()]) { Some(r) => v = r, None => return false } }
-        let prim = if let V::O(o) = &v { if let Kind::Prim(p) = &o.borrow().kind { Some(p.clone()) } else { None } } else { None }; if let Some(p) = prim { v = p; }
+        let prim = if let V::O(o) = &v { if let Some(p) = o.borrow().kind.prim() { Some(p.clone()) } else { None } } else { None }; if let Some(p) = prim { v = p; }
         match &v {
             V::N => out.push_str("null"), V::B(b) => out.push_str(if *b { "true" } else { "false" }),
             V::F(f) => if f.is_finite() { out.push_str(&num_str(*f)) } else { out.push_str("null") },

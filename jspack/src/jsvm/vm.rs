@@ -127,8 +127,8 @@ pub(super) fn new_vm() -> VM {
     let objp = new_o(&V::N, Kind::Plain);
     let mk = |k: Kind| new_o(&objp, k);
     let errs0 = mk(Kind::Plain);
-    let pr = Protos { object: objp.clone(), function: mk(Kind::Fn(Nat::Noop)), array: mk(Kind::Plain), string: mk(Kind::Prim(V::S("".into()))), number: mk(Kind::Prim(V::F(0.0))),
-        boolean: mk(Kind::Prim(V::B(false))), bigint: mk(Kind::Plain), regexp: mk(Kind::Plain), symbol: mk(Kind::Plain), map: mk(Kind::Plain), set: mk(Kind::Plain), iter: mk(Kind::Plain), date: mk(Kind::Plain), promise: mk(Kind::Plain), genp: mk(Kind::Plain), fkind: Vec::new(),
+    let pr = Protos { object: objp.clone(), function: mk(Kind::Fn(Nat::Noop)), array: mk(Kind::Plain), string: mk(Kind::Prim(Box::new(V::S("".into())))), number: mk(Kind::Prim(Box::new(V::F(0.0)))),
+        boolean: mk(Kind::Prim(Box::new(V::B(false)))), bigint: mk(Kind::Plain), regexp: mk(Kind::Plain), symbol: mk(Kind::Plain), map: mk(Kind::Plain), set: mk(Kind::Plain), iter: mk(Kind::Plain), date: mk(Kind::Plain), promise: mk(Kind::Plain), genp: mk(Kind::Plain), fkind: Vec::new(),
         errs: { let mut v = vec![errs0.clone()]; for _ in 1..8 { v.push(new_o(&errs0, Kind::Plain)); } v }, typed: Vec::new() };
     let global = mk(Kind::Plain);
     let mut vm = VM { segs: Vec::new(), fns: Vec::new(), consts: Vec::new(), gcache: Vec::new(), scripts: Vec::new(), keys: Vec::new(), key_id: FxHashMap::default(), k_length: 0,

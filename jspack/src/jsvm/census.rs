@@ -87,14 +87,15 @@ impl VM {
                         if crate::jsvm::value::heap(&ob.proto) { work.push(Item::V(ob.proto.clone())); }
                         match &ob.kind {
                             Kind::Bound(b) => { c.cat("Obj: Bound/NatD").addp(&[16 + size_of::<(V, V, Vec<V>)>(), b.2.capacity() * 24]); work.push(Item::V(b.0.clone())); work.push(Item::V(b.1.clone())); for x in b.2.iter() { work.push(Item::V(x.clone())); } }
-                            Kind::NatD(_, d) => { c.cat("Obj: Bound/NatD").addp(&[16 + 24, d.capacity() * 24]); for x in d.iter() { work.push(Item::V(x.clone())); } }
+                            Kind::NatD(b) => { let d = &b.1; c.cat("Obj: Bound/NatD").addp(&[16 + 24 + 24, d.capacity() * 24]); for x in d.iter() { work.push(Item::V(x.clone())); } }
                             Kind::Promise(p) => { if c.new_ptr(Rc::as_ptr(p) as *const u8 as usize) { let p = p.borrow(); c.cat("Obj: Promise").addp(&[16 + size_of::<RefCell<Prom>>(), p.reacts.capacity() * size_of::<(V, V, V)>()]); work.push(Item::V(p.val.clone())); for r in p.reacts.iter() { work.push(Item::V(r.0.clone())); work.push(Item::V(r.1.clone())); work.push(Item::V(r.2.clone())); } } }
                             Kind::Map(m) | Kind::Set(m) => {
                                 c.map_slack += (m.ents.capacity() - m.ents.len()) * 48; c.map_h[match m.ents.len() { 0 => 0, 1..=2 => 1, 3..=8 => 2, 9..=32 => 3, 33..=200 => 4, _ => 5 }] += 1; if m.weak.is_some() { c.map_weak += 1; } c.map_ents += m.ents.len(); c.mk_size = size_of::<MK>(); c.cat("Obj: Map/Set").addp(&[size_of::<MapData>(), m.ents.capacity() * size_of::<Option<(V, V)>>(), hm::<MK, usize>(m.idx.capacity())]);
                                 for e in m.ents.iter().flatten() { work.push(Item::V(e.0.clone())); work.push(Item::V(e.1.clone())); }
                             }
-                            Kind::Iter(vs, _) => { c.cat("Obj: Iter").add(vs.capacity() * 24); for x in vs.iter() { work.push(Item::V(x.clone())); } }
-                            Kind::Prim(x) | Kind::MapIter(x, _, _) => { work.push(Item::V(x.clone())); }
+                            Kind::Iter(b) => { c.cat("Obj: Iter").add(b.xs.capacity() * 24 + 32); for x in b.xs.iter() { work.push(Item::V(x.clone())); } }
+                            Kind::Prim(x) => { work.push(Item::V((**x).clone())); }
+                            Kind::MapIter(x) => { work.push(Item::V(x.src.clone())); }
                             Kind::Buf(b) => { if c.new_ptr(Rc::as_ptr(b) as *const u8 as usize) { c.cat("Буферы байтов").addp(&[16 + 32, b.borrow().capacity()]); } }
                             Kind::Typed(t) | Kind::DView(t) => { if c.new_ptr(Rc::as_ptr(&t.buf) as *const u8 as usize) { c.cat("Буферы байтов").addp(&[16 + 32, t.buf.borrow().capacity()]); } }
                             Kind::Gen(g) => {

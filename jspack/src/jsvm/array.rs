@@ -116,7 +116,7 @@ impl VM {
             Includes => { let from = rel(args.get(1), len, 0); let t = a(0); V::B(arc.borrow().iter().skip(from).map(unh).any(|x| seq_eq(&x, &t) || matches!((x, &t), (V::F(p), V::F(q)) if p.is_nan() && q.is_nan()))) }
             At => { let i = to_n(&a(0)); let i = if i.is_nan() { 0.0 } else { i.trunc() }; let i = if i < 0.0 { i + len as f64 } else { i }; if i >= 0.0 && (i as usize) < len { let v = arc.borrow()[i as usize].clone(); if matches!(v, V::H) { self.arr_hole(this, i as usize).unwrap_or(V::U) } else { v } } else { V::U } }
             Fill => { let (b, e) = (rel(args.get(1), len, 0), rel(args.get(2), len, len)); let v = a(0); for x in arc.borrow_mut()[b.min(e)..e].iter_mut() { *x = v.clone(); } this.clone() }
-            Keys | Values | Entries => { let mode = match n { Keys => 0u8, Values => 1, _ => 2 }; new_o(&self.pr.iter, Kind::MapIter(this.clone(), Rc::new(std::cell::Cell::new(0usize)), mode)) }
+            Keys | Values | Entries => { let mode = match n { Keys => 0u8, Values => 1, _ => 2 }; new_o(&self.pr.iter, Kind::MapIter(Box::new(MapIt { src: this.clone(), pos: Rc::new(std::cell::Cell::new(0usize)), mode }))) }
             Flat => { let d = match a(0) { V::U => 1.0, v => to_n(&v) }; let items = arc.borrow().clone(); let mut out = Vec::new(); self.flat_into(&items, d, &mut out); arr(out) }
             ForEach | Map | Filter | ASome | Every | Find | FindIndex | FindLast | FindLastIndex | FlatMap => {
                 let f = a(0); if !callable(&f) { return Some(self.throw_err(1, &format!("{} is not a function", to_s(&f)))); }
@@ -280,7 +280,7 @@ impl VM {
         if matches!(this, V::U | V::N) { return self.throw_err(1, "Array.prototype method called on null or undefined"); }
         if n == Sort { let f = args.first().cloned().unwrap_or(V::U); if !matches!(f, V::U) && !callable(&f) { return self.throw_err(1, "The comparison function must be either a function or undefined"); } }
         let boxed;
-        let this = if matches!(this, V::B(_) | V::F(_) | V::Sym(_) | V::Big(_) | V::S(_)) && n == Sort || matches!(this, V::B(_) | V::F(_) | V::Sym(_) | V::Big(_)) { let p = self.proto_of(this); boxed = new_o(&p, Kind::Prim(this.clone())); &boxed } else { this };
+        let this = if matches!(this, V::B(_) | V::F(_) | V::Sym(_) | V::Big(_) | V::S(_)) && n == Sort || matches!(this, V::B(_) | V::F(_) | V::Sym(_) | V::Big(_)) { let p = self.proto_of(this); boxed = new_o(&p, Kind::Prim(Box::new(this.clone()))); &boxed } else { this };
         let kl = self.k_length; let l = self.get_prop(this, kl); if self.exc.is_some() { return V::U; }
         let l = self.toi(&l); if self.exc.is_some() { return V::U; }
         let len = l.clamp(0.0, MAXL);
@@ -454,7 +454,7 @@ impl VM {
     pub(super) fn concat_generic(&mut self, this: &V, args: &[V]) -> V {
         const MAXL: f64 = 9007199254740991.0;
         if matches!(this, V::U | V::N) { return self.throw_err(1, "Array.prototype.concat called on null or undefined"); }
-        let o = if matches!(this, V::O(_) | V::A(_) | V::C(_) | V::Nat(_) | V::Re(_)) { this.clone() } else { let p = self.proto_of(this); new_o(&p, Kind::Prim(this.clone())) };
+        let o = if matches!(this, V::O(_) | V::A(_) | V::C(_) | V::Nat(_) | V::Re(_)) { this.clone() } else { let p = self.proto_of(this); new_o(&p, Kind::Prim(Box::new(this.clone()))) };
         let sp = match self.species_create(&o, 0.0) { Ok(x) => x, Err(()) => return V::U };
         let cs = self.ks("\u{1}Symbol.isConcatSpreadable"); let kl = self.k_length;
         let mut res: Vec<V> = Vec::new(); let mut n = 0.0f64;

@@ -25,7 +25,7 @@ impl VM {
                     Some(v) => v,
                     None => {
                         if (k == self.k_length || k == self.kk.name) && matches!(m.borrow().kind, Kind::NatD(..)) && !m.borrow().hidden.contains(&FMAT) { self.natd_mat(m); self.dbg_key = prev; return self.get_prop(o, k); }
-                        let p = { let mb = m.borrow(); if let Kind::Proxy(_) = &mb.kind { drop(mb); return self.px_get(m, k, o); } if let Kind::Prim(V::S(s)) = &mb.kind { if k == self.k_length { return V::F(s.encode_utf16().count() as f64); } let t = &self.keys[k as usize]; if t.as_bytes().first().map_or(false, |b| b.is_ascii_digit()) && is_index(t) { let i: usize = t.parse().unwrap(); if let Some(u) = s.encode_utf16().nth(i) { return mkstr(&[u]); } } }
+                        let p = { let mb = m.borrow(); if let Kind::Proxy(_) = &mb.kind { drop(mb); return self.px_get(m, k, o); } if let Some(V::S(s)) = mb.kind.prim() { if k == self.k_length { return V::F(s.encode_utf16().count() as f64); } let t = &self.keys[k as usize]; if t.as_bytes().first().map_or(false, |b| b.is_ascii_digit()) && is_index(t) { let i: usize = t.parse().unwrap(); if let Some(u) = s.encode_utf16().nth(i) { return mkstr(&[u]); } } }
                             if let Kind::Typed(t) = &mb.kind { let ks = &self.keys[k as usize]; if is_index(ks) { return t.get(ks.parse().unwrap_or(usize::MAX)); } } mb.proto.clone() };
                         self.lookup(p, k, o)
                     }
@@ -277,7 +277,7 @@ impl VM {
     // внутренние функции с данными (разрешатели промиса и т.п.): собственные length и name создаются при первом обращении
     pub(super) fn natd_mat(&mut self, m: &Rc<RefCell<Obj>>) {
         let (kl, kn) = (self.k_length, self.kk.name);
-        let len = match &m.borrow().kind { Kind::NatD(Nat::PFn(k), _) => match k { 0..=7 => 1.0, 10 => 2.0, _ => 0.0 }, _ => 0.0 };
+        let len = match &m.borrow().kind { Kind::NatD(b) => match b.0 { Nat::PFn(k) => match k { 0..=7 => 1.0, 10 => 2.0, _ => 0.0 }, _ => 0.0 }, _ => 0.0 };
         let mut mb = m.borrow_mut();
         if mb.hidden.contains(&FMAT) { return; }
         mb.hidden.push(FMAT);
@@ -312,7 +312,7 @@ impl VM {
     pub(super) fn own_has(&mut self, o: &V, k: u32) -> bool {
         if let Some(t) = self.fn_obj(o, k) { return self.own_has(&t, k); }
         match o {
-            V::O(m) => { let mb = m.borrow(); if mb.props.pos(k).is_some() { return true; } if let Kind::Prim(V::S(s)) = &mb.kind { if k == self.k_length { return true; } let t = &self.keys[k as usize]; if is_index(t) && t.parse::<usize>().unwrap() < s.encode_utf16().count() { return true; } } if let Kind::Typed(t) = &mb.kind { let ks = &self.keys[k as usize]; if is_index(ks) { return ks.parse::<usize>().map_or(false, |i| !matches!(t.get(i), V::U)); } } if let Kind::Proxy(p) = &mb.kind { let t = p.0.clone(); drop(mb); return self.own_has(&t, k); } false }
+            V::O(m) => { let mb = m.borrow(); if mb.props.pos(k).is_some() { return true; } if let Some(V::S(s)) = mb.kind.prim() { if k == self.k_length { return true; } let t = &self.keys[k as usize]; if is_index(t) && t.parse::<usize>().unwrap() < s.encode_utf16().count() { return true; } } if let Kind::Typed(t) = &mb.kind { let ks = &self.keys[k as usize]; if is_index(ks) { return ks.parse::<usize>().map_or(false, |i| !matches!(t.get(i), V::U)); } } if let Kind::Proxy(p) = &mb.kind { let t = p.0.clone(); drop(mb); return self.own_has(&t, k); } false }
             V::C(c) => (k == self.kk.prototype && self.fn_has_proto(c)) || c.obj.get().map_or(false, |m| m.borrow().props.pos(k).is_some()),
             V::Re(r) => &*self.keys[k as usize] == "lastIndex" || r.obj.get().map_or(false, |m| m.borrow().props.pos(k).is_some()),
             V::A(a) => k == self.k_length || { let s = &self.keys[k as usize]; is_index(s) && s.parse::<usize>().ok().and_then(|i| a.borrow().get(i).map(|x| !matches!(x, V::H))).unwrap_or(false) } || self.arr_extra(a).map_or(false, |ps| ps.iter().any(|(x, _)| *x == k)),
@@ -409,7 +409,7 @@ impl VM {
         let raw: Vec<u32> = match o {
             V::O(m) if matches!(m.borrow().kind, Kind::Proxy(_)) => { let m = m.clone(); self.px_own_keys(&m, enum_only) }
             V::O(m) => { let mb = m.borrow(); let mut v: Vec<u32> = Vec::new();
-                if let Kind::Prim(V::S(s)) = &mb.kind { let n = s.encode_utf16().count(); drop(mb); for i in 0..n { v.push(self.ks(&i.to_string())); } if !enum_only { v.push(self.k_length); } }
+                if let Some(V::S(s)) = mb.kind.prim() { let n = s.encode_utf16().count(); drop(mb); for i in 0..n { v.push(self.ks(&i.to_string())); } if !enum_only { v.push(self.k_length); } }
                 let mb = m.borrow(); v.extend(mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k))); v }
             V::C(c) => match c.obj.get() { Some(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() } None => vec![] },
             V::Re(r) => match r.obj.get() { Some(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() } None => vec![] },
@@ -448,7 +448,7 @@ impl VM {
         match v {
             V::U => "Undefined", V::N => "Null", V::A(_) => "Array", V::S(_) => "String", V::F(_) => "Number", V::B(_) => "Boolean",
             V::C(_) | V::Nat(_) => "Function", V::Re(_) => "RegExp", V::Sym(_) => "Symbol",
-            V::O(o) => match &o.borrow().kind { Kind::Proxy(p) => self.obj_tag(&p.0), Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..) => "Function", Kind::Promise(_) => "Promise", Kind::Err => "Error", Kind::Date(_) => "Date", Kind::Map(_) => "Map", Kind::Set(_) => "Set", Kind::Iter(..) => "Array Iterator", Kind::MapIter(m, _, _) => if matches!(m, V::O(o) if matches!(o.borrow().kind, Kind::Set(_))) { "Set Iterator" } else { "Map Iterator" }, Kind::Prim(V::S(_)) => "String", Kind::Prim(V::F(_)) => "Number", Kind::Prim(V::B(_)) => "Boolean", _ => "Object" },
+            V::O(o) => match &o.borrow().kind { Kind::Proxy(p) => self.obj_tag(&p.0), Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..) => "Function", Kind::Promise(_) => "Promise", Kind::Err => "Error", Kind::Date(_) => "Date", Kind::Map(_) => "Map", Kind::Set(_) => "Set", Kind::Iter(..) => "Array Iterator", Kind::MapIter(mi) => if matches!(&mi.src, V::O(o) if matches!(o.borrow().kind, Kind::Set(_))) { "Set Iterator" } else { "Map Iterator" }, Kind::Prim(p) => match &**p { V::S(_) => "String", V::F(_) => "Number", V::B(_) => "Boolean", _ => "Object" }, _ => "Object" },
             _ => "Object",
         }
     }
@@ -460,7 +460,7 @@ impl VM {
         let from_obj = |m: &Rc<RefCell<Obj>>| { let mb = m.borrow(); mb.props.at(k).map(|(_, v)| (v.clone(), !mb.hidden.contains(&k), !mb.is_ro(k), !mb.is_nc(k))) };
         match o {
             V::O(m) => { found = from_obj(m);
-                if found.is_none() { let sl = if let Kind::Prim(V::S(s)) = &m.borrow().kind { Some(s.encode_utf16().count()) } else { None };
+                if found.is_none() { let sl = if let Some(V::S(s)) = m.borrow().kind.prim() { Some(s.encode_utf16().count()) } else { None };
                     if let Some(n) = sl { let t = &self.keys[k as usize]; if k == self.k_length { found = Some((V::F(n as f64), false, false, false)); } else if is_index(t) && t.parse::<usize>().unwrap() < n { let v = self.get_prop(o, k); found = Some((v, true, false, false)); } } } }
             V::C(c) => {
                 if k == self.kk.prototype && self.fn_has_proto(c) { let pv = self.fn_prototype(c); let m = self.fobj(c); let (w, cf) = { let mb = m.borrow(); (!mb.is_ro(k), !mb.is_nc(k)) }; found = Some((pv, false, w, cf && false)); }
