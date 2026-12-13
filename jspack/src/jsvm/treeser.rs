@@ -10,6 +10,8 @@ use oxc_estree::{CompactFormatter, ConfigNoFixes, ESTree, ESTreeSpan, SequenceSe
 // Арена разбора, пока жив хоть один отложенный оператор: тело функции берёт операторы прямо из неё (см. jtree::Lazy).
 // Allocator лежит в Box, чтобы его адрес не менялся: ссылки арены (Vec<'a>) указывают на него.
 pub(super) struct Holder { _alloc: Box<Allocator>, _text: String }
+static HEADS: std::sync::Mutex<Vec<(u32, u32, String)>> = std::sync::Mutex::new(Vec::new());
+pub(super) fn big_heads() -> Vec<(u32, u32, String)> { let mut b = HEADS.lock().unwrap(); b.sort(); b.reverse(); b.truncate(8); std::mem::take(&mut *b) }
 // Арену читает только один поток за раз (тот, что переводит скрипт); освобождается она там, где умер последний оператор.
 impl Holder { pub(super) fn new(a: Box<Allocator>, t: String) -> Holder { Holder { _alloc: a, _text: t } } }
 unsafe impl Send for Holder {}
@@ -32,7 +34,6 @@ impl jtree::Lazy for Def {
     fn id(&self) -> usize { self.p as usize }
     fn summary(&self) -> &jtree::Summ { self.sum.get_or_init(|| Box::new(summarize(&jtree::Lazy::force(self)))) }
 }
-pub(super) static BIGGEST: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
 pub(super) static DEFERRED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 pub(super) struct TS { buf: CodeBuffer, fmt: CompactFormatter, res: Option<Value>, holder: Option<Arc<Holder>>, thr: u32, no_defer: u32, defer_next: bool, fn_depth: u32 }
@@ -122,7 +123,7 @@ impl SequenceSerializer for TSeq<'_> {
             if sp.end - sp.start >= self.ts.thr && !matches!(st, oxc::ast::ast::Statement::FunctionDeclaration(_)) {
                 let h = self.ts.holder.clone().unwrap();
                 DEFERRED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                if sp.end - sp.start > 100_000 { BIGGEST.lock().unwrap().push((sp.end - sp.start, sp.start)); }
+                if sp.end - sp.start > 100_000 { let t = &self.ts.holder.as_ref().unwrap()._text; let a = sp.start as usize; let hd: String = t.get(a..(a + 90).min(t.len())).unwrap_or("").chars().map(|c| if c.is_control() { ' ' } else { c }).collect(); HEADS.lock().unwrap().push((sp.end - sp.start, sp.start, format!("{} | {}", hd, std::any::type_name_of_val(st)))); }
                 self.v.push(Value::Deferred(Box::new(Def { h, p: st as *const _, thr: self.ts.thr, sum: std::sync::OnceLock::new() })));
                 return;
             }
