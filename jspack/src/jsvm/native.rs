@@ -501,12 +501,19 @@ impl VM {
             }
             SymbolCtor => {
                 if nt { return self.throw_err(1, "Symbol is not a constructor"); }
-                self.sym_n += 1; let d = match a(0) { V::U => "!:".into(), v => format!(":{}", self.to_str(&v)) };
+                let d = match a(0) { V::U => "!:".into(), v => { let Some(t) = self.to_str_t(&v) else { return V::U }; format!(":{}", t) } }; self.sym_n += 1;
                 V::Sym(self.ks(&format!("\u{1}{}{}", self.sym_n, d)))
             }
-            SymFor => { let d = self.to_str(&a(0)); V::Sym(self.ks(&format!("\u{1}for:{}", d))) }
-            SymToString => match this { V::Sym(k) => V::S(format!("Symbol({})", self.sym_desc(k)).into()), _ => V::U },
-            SymDesc => match this { V::Sym(k) => { let ks = &self.keys[k as usize]; if ks.ends_with("!:") && ks[1..ks.len() - 2].bytes().all(|b| b.is_ascii_digit()) { V::U } else { V::S(self.sym_desc(k).into()) } } _ => V::U },
+            SymToString | SymDesc | SymValueOf | SymToPrim => {
+                let sv = match this { V::Sym(k) => Some(k), V::O(o) => if let Kind::Prim(V::Sym(k)) = &o.borrow().kind { Some(*k) } else { None }, _ => None };
+                let Some(k) = sv else { return self.throw_err(1, "Symbol method called on incompatible receiver") };
+                match n {
+                    SymToString => V::S(format!("Symbol({})", self.sym_desc(k)).into()),
+                    SymDesc => { let ks = &self.keys[k as usize]; if ks.ends_with("!:") && ks[1..ks.len() - 2].bytes().all(|b| b.is_ascii_digit()) { V::U } else { V::S(self.sym_desc(k).into()) } }
+                    _ => V::Sym(k),
+                }
+            }
+            SymFor => { let Some(d) = self.to_str_t(&a(0)) else { return V::U }; V::Sym(self.ks(&format!("\u{1}for:{}", d))) }
             SymKeyFor => match a(0) { V::Sym(k) => { let ks = self.keys[k as usize].clone(); match ks.strip_prefix("\u{1}for:") { Some(d) => V::S(d.into()), None => V::U } } _ => self.throw_err(1, "is not a symbol") },
             MGroupBy => {
                 let Some(items) = self.iterate(&a(0)) else { return V::U };

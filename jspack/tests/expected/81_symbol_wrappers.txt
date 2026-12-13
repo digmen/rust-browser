@@ -1,0 +1,33 @@
+undefined
+undefined
+undefined
+undefined
+undefined
+undefined
+objectz
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+Symbol(66)
+sym:Symbol(66)
+66
+TypeError
+TypeError
+TypeError
+test
+[Symbol.toPrimitive]
+1
+true
+Symbol
+[object Symbol]
+false true false
+false false false
+undefined
+TypeError
+TypeError
+Symbol(q)

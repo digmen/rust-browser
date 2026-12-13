@@ -48,7 +48,10 @@ impl VM {
             self.nat_names.entry(ReSym(i as u8)).or_insert(fnm); self.nat_len.insert(ReSym(i as u8), *len);
             self.define_own(&pr.regexp, k, V::Nat(ReSym(i as u8)), true);
         }
-        meths(self, &pr.symbol, &[("toString", SymToString)]); getter(self, &pr.symbol, "description", SymDesc);
+        meths(self, &pr.symbol, &[("toString", SymToString), ("valueOf", SymValueOf)]); getter(self, &pr.symbol, "description", SymDesc);
+        { let k = self.ks("\u{1}Symbol.toPrimitive"); let nm = self.ks("[Symbol.toPrimitive]"); self.nat_names.entry(SymToPrim).or_insert(nm); self.nat_len.insert(SymToPrim, 1);
+          let ps = pr.symbol.clone(); self.define_own(&ps, k, V::Nat(SymToPrim), true); if let V::O(m) = &ps { m.borrow_mut().set_flag(k, RO_BIT, true); }
+          let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&ps, tt, V::S("Symbol".into()), true); if let V::O(m) = &ps { m.borrow_mut().set_flag(tt, RO_BIT, true); } }
         meths(self, &pr.map, &[("get", MGet), ("set", MSet), ("has", MHas), ("delete", MDelete), ("clear", MClear), ("forEach", MForEach), ("keys", MKeys), ("values", MValues), ("entries", MEntries)]);
         getter(self, &pr.map, "size", MSize); self.define_own(&pr.map, it, V::Nat(MEntries), true);
         meths(self, &pr.set, &[("add", SAdd), ("union", SUnion), ("intersection", SInter), ("difference", SDiff), ("symmetricDifference", SSymDiff), ("isSubsetOf", SSubset), ("isSupersetOf", SSuperset), ("isDisjointFrom", SDisjoint), ("has", MHas), ("delete", MDelete), ("clear", MClear), ("forEach", MForEach), ("keys", MValues), ("values", MValues), ("entries", MEntries)]);
@@ -98,6 +101,7 @@ impl VM {
         let symbol = ctor(self, SymbolCtor, &pr.symbol); meths(self, &symbol, &[("for", SymFor), ("keyFor", SymKeyFor)]);
         for s in ["iterator", "asyncIterator", "toStringTag", "hasInstance", "toPrimitive", "species", "dispose", "asyncDispose", "isConcatSpreadable", "unscopables", "match", "matchAll", "replace", "search", "split"] {
             let k = self.ks(&format!("\u{1}Symbol.{}", s)); val(self, &symbol, s, V::Sym(k));
+            let pk = self.ks(s); if let V::O(m) = &symbol { let mut mb = m.borrow_mut(); mb.set_flag(pk, RO_BIT, true); mb.set_flag(pk, NC_BIT, true); }
         }
         let map = ctor(self, MapCtor(false), &pr.map); let set = ctor(self, MapCtor(true), &pr.set); meths(self, &map, &[("groupBy", MGroupBy)]);
         let wmap = { let p = new_o(&pr.map, Kind::Plain); ctor(self, WMapCtor(false), &p) };

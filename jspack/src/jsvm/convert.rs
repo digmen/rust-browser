@@ -141,7 +141,7 @@ impl VM {
         let dflt = DEFAULT_HINT.with(|h| h.replace(false));
         match v {
             V::O(o) => {
-                if let Kind::Prim(p) = &o.borrow().kind { return p.clone(); }
+                if let Kind::Prim(p) = &o.borrow().kind { if !matches!(p, V::Sym(_)) { return p.clone(); } }
                 let tpk = self.ks("\u{1}Symbol.toPrimitive");
                 let tp = self.get_prop(v, tpk); if self.exc.is_some() { return V::U; }
                 if callable(&tp) {
@@ -185,5 +185,5 @@ impl VM {
             v => to_s(v),
         }
     }
-    pub(super) fn num(&mut self, v: &V) -> f64 { match v { V::O(_) => { let p = self.to_prim(v, false); to_n(&p) } V::A(_) => { let s = self.to_str(v); str_to_num(&s) } v => to_n(v) } }
+    pub(super) fn num(&mut self, v: &V) -> f64 { match v { V::Sym(_) => { self.throw_err(1, "Cannot convert a Symbol value to a number"); f64::NAN } V::O(_) => { let p = self.to_prim(v, false); if matches!(p, V::Sym(_)) { return self.num(&p); } to_n(&p) } V::A(_) => { let s = self.to_str(v); str_to_num(&s) } v => to_n(v) } }
 }

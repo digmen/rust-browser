@@ -72,6 +72,7 @@ impl VM {
             let pb = self.to_prim(&b, hb); if self.exc.is_some() { return V::U; }
             if op == 0 && cat_over(&pa, &pb) { return self.throw_err(2, "Invalid string length"); }
             if matches!(pa, V::Big(_)) || matches!(pb, V::Big(_)) { if let Some(r) = self.big_arith(op, &pa, &pb) { return r; } }
+            if matches!(pa, V::Sym(_)) || matches!(pb, V::Sym(_)) { return self.bin_slow(op, &pa, &pb); }
             return binop_slow(op, &pa, &pb);
         }
         if op == 0 && (matches!(a, V::A(_)) || matches!(b, V::A(_))) {

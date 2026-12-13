@@ -182,7 +182,7 @@ impl VM {
                 Op::Un => {
                     let x = pop!();
                     if a == 0 && matches!(x, V::Big(_)) { sync!(); self.throw_err(1, "Cannot convert a BigInt value to a number"); check!(); }
-                    let xn = if (a == 0 || a == 1 || a == 37) && matches!(x, V::O(_) | V::A(_)) { sync!(); let r = self.num(&x); check!(); V::F(r) } else { x };
+                    let xn = if (a == 0 || a == 1 || a == 37) && matches!(x, V::O(_) | V::A(_) | V::Sym(_)) { sync!(); let r = self.num(&x); check!(); V::F(r) } else { x };
                     let x = xn;
                     push!(match a {
                         1 if matches!(x, V::Big(_)) => if let V::Big(b) = &x { V::Big(Rc::new(-&**b)) } else { V::U }, 37 if matches!(x, V::Big(_)) => if let V::Big(b) = &x { V::Big(Rc::new(-&**b - 1)) } else { V::U },
@@ -192,7 +192,7 @@ impl VM {
                         _ => panic!("унарный {} не поддержан", OPS[a as usize]),
                     })
                 }
-                Op::ToNum => { let x = last!(); if !matches!(x, V::F(_) | V::Big(_)) { *x = V::F(to_n(x)); } }
+                Op::ToNum => { let x = last!(); if matches!(x, V::Sym(_)) { sync!(); self.throw_err(1, "Cannot convert a Symbol value to a number"); check!() } if !matches!(x, V::F(_) | V::Big(_)) { *x = V::F(to_n(x)); } }
                 Op::Inc => { let x = last!(); let r = if let V::Big(b) = x { V::Big(Rc::new(&**b + 1)) } else { V::F(to_n(x) + 1.0) }; set_v(x, r) }
                 Op::Dec => { let x = last!(); let r = if let V::Big(b) = x { V::Big(Rc::new(&**b - 1)) } else { V::F(to_n(x) - 1.0) }; set_v(x, r) }
                 Op::Undef => push!(if a == 1 { V::H } else { V::U }), Op::Null => push!(V::N),

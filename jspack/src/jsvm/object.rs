@@ -134,6 +134,11 @@ impl VM {
                 let msg = format!("Cannot set properties of {} (setting '{}')", if matches!(o, V::U) { "undefined" } else { "null" }, self.key_disp(k));
                 self.throw_err(1, &msg);
             }
+            // примитив: сеттер из прототипа вызывается с примитивом как this, иначе запись отвергнута (строгий код бросит TypeError)
+            V::S(_) | V::F(_) | V::B(_) | V::Sym(_) | V::Big(_) => {
+                if let Some(st) = self.find_setter(o, k) { if matches!(st, V::U) { self.set_fail(o, k, 1); } else { self.call_setter(st, o, v); } return; }
+                self.set_fail(o, k, 3);
+            }
             _ => {}
         }
     }
@@ -141,7 +146,7 @@ impl VM {
     pub(super) fn set_fail(&mut self, o: &V, k: u32, why: u8) {
         if self.ro_fail.is_some() { return; }
         let kd = self.key_disp(k); let od = if matches!(o, V::A(_)) { "[object Array]".to_string() } else { "#<Object>".to_string() };
-        let m = match why { 0 => format!("Cannot assign to read only property '{}' of object '{}'", kd, od), 1 => format!("Cannot set property {} of {} which has only a getter", kd, od), _ => format!("Cannot add property {}, object is not extensible", kd) };
+        let m = match why { 0 => format!("Cannot assign to read only property '{}' of object '{}'", kd, od), 1 => format!("Cannot set property {} of {} which has only a getter", kd, od), 3 => format!("Cannot create property '{}' on primitive value", kd), _ => format!("Cannot add property {}, object is not extensible", kd) };
         self.ro_fail = Some(Box::new(m));
     }
     // delete: false, если свойство нельзя настроить (заморожен/запечатан/defineProperty без configurable)
