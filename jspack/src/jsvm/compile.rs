@@ -69,7 +69,7 @@ pub(super) const NOC: u32 = u32::MAX;
 // константа в таблице переводчика: строки делят память с таблицей исполнителя (V::S), своей копии нет
 pub(super) enum KC { F(f64), S(Rc<str>), Big(i128) }
 #[derive(Default)]
-pub(super) struct Comp { pub(super) withs: Vec<(usize, String)>, pub(super) strs: Vec<Rc<str>>, pub(super) str_id: FxHashMap<Rc<str>, u32>, pub(super) consts: Vec<KC>, pub(super) const_s: FxHashMap<Rc<str>, u32>, pub(super) const_n: FxHashMap<(bool, u64, i128), u32>,
+pub(super) struct Comp { pub(super) iters: Vec<(usize, usize, String)>, pub(super) withs: Vec<(usize, String)>, pub(super) strs: Vec<Rc<str>>, pub(super) str_id: FxHashMap<Rc<str>, u32>, pub(super) consts: Vec<KC>, pub(super) const_s: FxHashMap<Rc<str>, u32>, pub(super) const_n: FxHashMap<(bool, u64, i128), u32>,
     pub(super) fns: Vec<FnOut>, pub(super) fs: Vec<FnC>, pub(super) lazies: Vec<(u32, LazyInfo)>, pub(super) cur_src: Option<Rc<str>>, pub(super) cur_shift: i64, pub(super) slice: bool, pub(super) fn_base: usize, pub(super) bad: FxHashMap<String, usize>, pub(super) bad_nodes: usize, pub(super) last_top: Vec<(u32, u32)>,
     pub(super) unsup: FxHashMap<String, usize>, pub(super) unsup_nodes: usize, pub(super) chain: Vec<u32>, pub(super) tmp: u32, pub(super) regexes: Vec<String>,
     pub(super) cls: Vec<(Option<String>, Option<String>, bool)>, pub(super) privs: Vec<(u32, FxHashSet<String>)>, pub(super) npriv: u32, pub(super) ncls: u32, pub(super) fn_name: Option<String>, pub(super) meth_next: bool,
@@ -207,6 +207,20 @@ impl Comp {
                 return;
             }
         }
+        // запись в let/const до объявления — ReferenceError (как и чтение)
+        if !self.declaring && !self.tdz.is_empty() {
+            let id = self.name(s); let lvl = self.fs.len() - 1 - d as usize;
+            if self.tdz.contains(&(lvl, id)) {
+                if d == 0 { self.throw_new("ReferenceError", &format!("Cannot access '{}' before initialization", s)); }
+                else if self.nochk == 0 {
+                    self.e(Op::LoadUp, d << 16 | x);
+                    let k = self.konst(K::S(TDZ_MARK.to_string())); self.e(Op::Const, k); self.e(Op::Bin, 11);
+                    let ok = self.label(); self.e(Op::JF, ok);
+                    self.throw_new("ReferenceError", &format!("Cannot access '{}' before initialization", s));
+                    self.place(ok); self.tdz_hits.push((lvl, x));
+                }
+            }
+        }
         if !self.declaring { let id = self.name(s); let lvl = self.fs.len() - 1 - d as usize; if self.is_const(lvl, id) { self.e(Op::Pop, 0); self.throw_new("TypeError", "Assignment to constant variable."); return; } }
         match (d, keep) { (0, false) => self.e(Op::Store, x), (0, true) => self.e(Op::Tee, x), (_, false) => self.e(Op::StoreUp, d << 16 | x), _ => self.e(Op::TeeUp, d << 16 | x) }
     }
@@ -231,6 +245,36 @@ impl Comp {
             Value::Array(xs) => for x in xs { self.hoist(x, fd); },
             _ => {}
         }
+    }
+    // [a.b, x = f(), ...c.d] = it: итератор шагает по одному элементу, цель вычисляется до шага, а при ошибке итератор закрывается
+    fn bind_lazy(&mut self, p: &Value) {
+        let it = self.temp(); self.declare(&it);
+        self.e(Op::IterVals, 0); self.store(&it, false);
+        for x in p["elements"].as_array().unwrap() {
+            if x.is_null() { let ld = self.label(); self.load(&it); self.e(Op::IterNext, ld); self.e(Op::Pop, 0); self.place(ld); continue; }
+            let rest = ty(x) == "RestElement";
+            let (target, def) = if rest { (&x["argument"], None) } else if ty(x) == "AssignmentPattern" { (&x["left"], Some(&x["right"])) } else { (x, None) };
+            // ссылка на цель вычисляется до шага итератора
+            let member = ty(target) == "MemberExpression" && ty(&target["object"]) != "Super";
+            let (mut to, mut tk) = (String::new(), String::new());
+            if member {
+                to = self.temp(); self.declare(&to); self.expr(&target["object"]); self.store(&to, false);
+                if tru(&target["computed"]) { tk = self.temp(); self.declare(&tk); self.expr(&target["property"]); self.store(&tk, false); }
+            }
+            if rest { self.load(&it); self.e(Op::IterRest, 0); }
+            else {
+                let (ld, lh) = (self.label(), self.label());
+                self.load(&it); self.e(Op::IterNext, ld); self.e(Op::Jmp, lh); self.place(ld); self.e(Op::Undef, 0); self.place(lh);
+                if let Some(d) = def { let l = self.label(); self.e(Op::DefJ, l); if let Some(n) = target["name"].as_str() { self.name_next(d, n) } self.expr(d); self.place(l); }
+            }
+            if member {
+                let t = self.temp(); self.declare(&t); self.store(&t, false);
+                self.load(&to);
+                if tru(&target["computed"]) { self.load(&tk); self.load(&t); self.e(Op::SetElemP, 0); }
+                else { let k = p_key(&target["property"], self); self.load(&t); self.e(Op::SetPropP, k); }
+            } else { self.bind(target); }
+        }
+        self.load(&it); self.e(Op::IterEnd, 0);
     }
     // значение на стеке раскладывается по образцу и снимается
     pub(super) fn bind(&mut self, p: &Value) {
@@ -257,6 +301,7 @@ impl Comp {
                 }
                 self.e(Op::Pop, 0);
             }
+            "ArrayPattern" if pat_lazy(p) => self.bind_lazy(p),
             "ArrayPattern" => {
                 // без остатка достаточно взять len значений (и закрыть итератор): кодируем число в a
                 let take = { let els = p["elements"].as_array().unwrap(); if els.iter().any(|x| ty(x) == "RestElement") || els.len() >= 0xffff { u32::MAX } else { 0xFFFF_0000 | els.len() as u32 } };
@@ -340,8 +385,10 @@ impl Comp {
         self.f().sc.params.set(true);
         for (i, p) in pats {
             if !self.tdz.is_empty() { for (j, q) in params.iter().enumerate() { if j < i && ty(q) == "Identifier" { let mut ns = Vec::new(); pat_names(q, &mut ns); self.tdz_done(&ns); } } }
+            let sd = std::mem::replace(&mut self.declaring, true);
             if ty(p) == "RestElement" { self.load(&format!(" p{}", i)); self.bind(&p["argument"]); }
             else { self.load(&format!(" p{}", i)); self.bind(p); }
+            self.declaring = sd;
             if !self.tdz.is_empty() { let mut ns = Vec::new(); pat_names(p, &mut ns); self.tdz_done(&ns); }
         }
         if !self.tdz.is_empty() { for q in params.iter() { let mut ns = Vec::new(); pat_names(q, &mut ns); self.tdz_done(&ns); } }
@@ -398,4 +445,33 @@ fn split_param_scope(node: &Value) -> Option<Value> {
     let mut out = node.clone();
     out["body"] = json!({"type":"BlockStatement","body":[{"type":"ReturnStatement","argument":call}]});
     Some(out)
+}
+
+// имя свойства цели-MemberExpression без вычисления
+fn p_key(prop: &Value, c: &mut Comp) -> u32 {
+    let k = prop["name"].as_str().unwrap_or("").to_string();
+    let k = if ty(prop) == "PrivateIdentifier" { c.pk(&k) } else { k };
+    c.name(&k)
+}
+// нужен ли ленивый разбор массива: у цели есть ссылка с побочными эффектами или значение по умолчанию, которое может их иметь
+fn pat_lazy(p: &Value) -> bool {
+    p["elements"].as_array().unwrap().iter().any(|x| {
+        if x.is_null() { return false; }
+        let t = if ty(x) == "RestElement" { &x["argument"] } else if ty(x) == "AssignmentPattern" { &x["left"] } else { x };
+        (ty(t) == "MemberExpression" && ty(&t["object"]) != "Super") || (ty(x) == "AssignmentPattern" && effectful(&x["right"]))
+    })
+}
+fn effectful(n: &Value) -> bool {
+    match n {
+        Value::Object(m) => {
+            match ty(n) {
+                "FunctionExpression" | "ArrowFunctionExpression" | "ClassExpression" | "Literal" | "Identifier" => return false,
+                "CallExpression" | "NewExpression" | "YieldExpression" | "AwaitExpression" | "MemberExpression" | "TaggedTemplateExpression" | "AssignmentExpression" | "UpdateExpression" | "ImportExpression" | "ChainExpression" | "SequenceExpression" => return true,
+                _ => {}
+            }
+            m.values().any(effectful)
+        }
+        Value::Array(xs) => xs.iter().any(effectful),
+        _ => false,
+    }
 }

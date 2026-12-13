@@ -1,0 +1,16 @@
+ok {"value":7,"done":true}
+null threw TypeError
+err threw E
+ok 5
+null threw TypeError
+err threw E
+ok 1
+null threw TypeError
+err threw E
+ok threw T
+null threw T
+err threw T
+n,r
+n,n,r,r
+n,n,r,r,n,n,r,r
+n,n,r,r

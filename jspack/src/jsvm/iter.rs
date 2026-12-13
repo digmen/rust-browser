@@ -152,7 +152,7 @@ impl VM {
     }
     // следующее значение ленивой записи: Ok(Some(v)), Ok(None) — конец, Err(e) — исключение
     pub(super) fn iter_step(&mut self, rec: &Rc<RefCell<Vec<V>>>) -> Result<Option<V>, V> {
-        let (it, nx) = { let r = rec.borrow(); (r[0].clone(), r[1].clone()) };
+        let (it, nx) = { let r = rec.borrow(); if r.len() > 2 && truthy(&r[2]) { return Ok(None); } (r[0].clone(), r[1].clone()) };
         let me = V::A(rec.clone());
         let fail = |vm: &mut VM, me: &V| { rec.borrow_mut()[2] = V::B(true); vm.open_remove(me); };
         // живой итератор Map/Set со стандартным next: без объекта-результата
@@ -167,7 +167,9 @@ impl VM {
         Ok(Some(v))
     }
     // закрыть один итератор: вызвать return(); Some(e) — return() бросил
-    pub(super) fn iter_close_one(&mut self, v: &V) -> Option<V> {
+    pub(super) fn iter_close_one(&mut self, v: &V) -> Option<V> { self.iter_close_n(v, false) }
+    // normal=true: штатное завершение — return() обязан вернуть объект
+    pub(super) fn iter_close_n(&mut self, v: &V, normal: bool) -> Option<V> {
         let saved = self.exc.take();
         let r = match v {
             V::A(rec) => {
@@ -176,7 +178,7 @@ impl VM {
                     rec.borrow_mut()[2] = V::B(true);
                     let kr = self.ks("return"); let f = self.get_prop(&it, kr);
                     if self.exc.is_some() { self.exc.take() }
-                    else if callable(&f) { match self.call_fn(&f, it, vec![]) { Some(_) => None, None => self.exc.take() } } else { None }
+                    else if callable(&f) { match self.call_fn(&f, it, vec![]) { Some(r) => if normal && !matches!(r, V::O(_) | V::A(_) | V::C(_) | V::Re(_) | V::Nat(_)) { self.throw_err(1, "Iterator result is not an object"); self.exc.take() } else { None }, None => self.exc.take() } } else { None }
                 }
             }
             g if gen_of(g).is_some() => match self.gen_resume(g, GIn::Ret(V::U)) { Err(e) => Some(e), Ok(_) => None },
@@ -185,24 +187,24 @@ impl VM {
         self.exc = saved; r
     }
     // закрыть записи, открытые в кадре tok: с индекса `from`, с глубиной обработчиков больше `min_h` (None — все)
-    fn close_entries(&mut self, tok: u64, from: usize, min_h: Option<usize>) -> Option<V> {
+    fn close_entries(&mut self, tok: u64, from: usize, min_h: Option<usize>, normal: bool) -> Option<V> {
         let mut todo = Vec::new();
         let mut i = self.open_iters.len();
         while i > from { i -= 1; let e = &self.open_iters[i]; if e.tok == tok && min_h.map_or(true, |m| e.h > m) { todo.push(i); } }
         let mut first = None;
-        for i in todo { let e = self.open_iters.remove(i); if let Some(x) = self.iter_close_one(&e.v) { if first.is_none() { first = Some(x); } } }
+        for i in todo { let e = self.open_iters.remove(i); if let Some(x) = self.iter_close_n(&e.v, normal) { if first.is_none() { first = Some(x); } } }
         first
     }
-    pub(super) fn close_frame(&mut self, tok: u64, min_h: Option<usize>) -> Option<V> { self.close_entries(tok, 0, min_h) }
+    pub(super) fn close_frame(&mut self, tok: u64, min_h: Option<usize>, normal: bool) -> Option<V> { self.close_entries(tok, 0, min_h, normal) }
     // конец цикла for-of: закрыть его итератор и всё, что открыто выше (break по метке)
     pub(super) fn iter_end(&mut self, rec: &V, tok: u64) -> Option<V> {
         let p = self.open_iters.iter().rposition(|e| same_it(&e.v, rec))?;
-        self.close_entries(tok, p, None)
+        self.close_entries(tok, p, None, true)
     }
     // следующая итерация внешнего цикла (continue по метке): закрыть вложенные, открытые выше
     pub(super) fn iter_close_above(&mut self, rec: &V, tok: u64) -> Option<V> {
         let p = self.open_iters.iter().rposition(|e| same_it(&e.v, rec))?;
-        self.close_entries(tok, p + 1, None)
+        self.close_entries(tok, p + 1, None, true)
     }
     // деструктуризация [a, b] = итерируемое: взять ровно n значений и закрыть итератор. None — обычный путь
     pub(super) fn destructure_take(&mut self, src: &V, n: usize) -> Option<Result<Vec<V>, V>> {
@@ -212,13 +214,32 @@ impl VM {
             V::It(c) => { let c = c.borrow(); out.extend(c.0.iter().take(n).cloned()); }
             V::A(rec) => {
                 for _ in 0..n { match self.iter_step(rec) { Ok(Some(v)) => out.push(v), Ok(None) => return Some(Ok(out)), Err(e) => return Some(Err(e)) } }
-                if let Some(e) = self.iter_close_one(&r) { return Some(Err(e)); }
+                if let Some(e) = self.iter_close_n(&r, true) { return Some(Err(e)); }
             }
             g => {
                 for _ in 0..n { match self.gen_resume(g, GIn::Next(V::U)) { Ok(GStep::Yielded(v)) => out.push(v), Ok(GStep::Done(_)) => return Some(Ok(out)), Err(e) => return Some(Err(e)) } }
-                if let Some(e) = self.iter_close_one(g) { return Some(Err(e)); }
+                if let Some(e) = self.iter_close_n(g, true) { return Some(Err(e)); }
             }
         }
         Some(Ok(out))
+    }
+    // остаток записи перебора (для ...rest в деструктуризации); Err — исключение
+    pub(super) fn iter_rest(&mut self, rec: &V) -> Result<Vec<V>, V> {
+        match rec {
+            V::It(c) => { let mut c = c.borrow_mut(); let i = c.1; c.1 = c.0.len(); Ok(c.0[i.min(c.0.len())..].to_vec()) }
+            V::A(r) => {
+                if r.borrow().len() == 2 {
+                    let mut rb = r.borrow_mut(); let i = match rb[1] { V::F(f) => f as usize, _ => 0 };
+                    let out: Vec<V> = if let V::A(src) = &rb[0] { src.borrow().iter().skip(i).map(unh).collect() } else { vec![] };
+                    rb[1] = V::F(1e15); return Ok(out);
+                }
+                let mut out = Vec::new();
+                loop { match self.iter_step(r) { Ok(Some(v)) => out.push(v), Ok(None) => return Ok(out), Err(e) => return Err(e) } }
+            }
+            g => {
+                let mut out = Vec::new();
+                loop { match self.gen_resume(g, GIn::Next(V::U)) { Ok(GStep::Yielded(v)) => out.push(v), Ok(GStep::Done(_)) => { self.open_remove(g); return Ok(out) } Err(e) => { self.open_remove(g); return Err(e) } } }
+            }
+        }
     }
 }

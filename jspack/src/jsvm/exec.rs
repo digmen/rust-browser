@@ -142,8 +142,8 @@ impl VM {
         macro_rules! push { ($v:expr) => {{ let v = $v; unsafe { top.write(v); top = top.add(1); } }} }
         macro_rules! pop { () => { unsafe { top = top.sub(1); top.read() } } }
         macro_rules! last { () => { unsafe { &mut *top.sub(1) } } }
-        macro_rules! throw { ($v:expr) => {{ let v = $v;
-            if !self.open_iters.is_empty() { let hl = handlers.len(); sync!(); self.close_frame(tok, if hl > 0 { Some(hl - 1) } else { None }); reload!(); }
+        macro_rules! throw { ($v:expr) => {{ let mut v = $v;
+            if !self.open_iters.is_empty() { let hl = handlers.len(); let gr = matches!(v, V::Sym(x) if x == GEN_RET_MARK); sync!(); let r = self.close_frame(tok, if hl > 0 { Some(hl - 1) } else { None }, gr); reload!(); if gr { if let Some(e) = r { v = e; self.gen_ret = None; } } }
             match handlers.pop() {
             Some((l, sl)) => { sync!(); self.st.truncate(sl); reload!(); push!(v); c.pos = f.labels[l as usize]; c.sp = 0; continue; }
             None => { sync!(); self.exc = Some(v); return V::U; } } }} }
@@ -262,8 +262,8 @@ impl VM {
                     let r = self.invoke(fv, this.clone(), n); top = fp; check!();
                     push!(if matches!(r, V::O(_) | V::A(_) | V::C(_) | V::Re(_)) { r } else { this })
                 }
-                Op::Ret => { let v = pop!(); sync!(); if !self.open_iters.is_empty() { self.close_frame(tok, None); reload!(); } if let Some(t) = this_r { if !matches!(v, V::O(_) | V::A(_) | V::C(_) | V::Re(_) | V::Nat(_)) { drop_v(v); return t } } return v }
-                Op::RetU => { sync!(); if !self.open_iters.is_empty() { self.close_frame(tok, None); reload!(); } return this_r.unwrap_or(V::U) }
+                Op::Ret => { let v = pop!(); sync!(); if !self.open_iters.is_empty() { let r = self.close_frame(tok, None, true); reload!(); if let Some(e) = r { drop_v(v); throw!(e) } } if let Some(t) = this_r { if !matches!(v, V::O(_) | V::A(_) | V::C(_) | V::Re(_) | V::Nat(_)) { drop_v(v); return t } } return v }
+                Op::RetU => { sync!(); if !self.open_iters.is_empty() { let r = self.close_frame(tok, None, true); reload!(); if let Some(e) = r { throw!(e) } } return this_r.unwrap_or(V::U) }
                 Op::Closure => { let c = Rc::new(Clo { fid: a, env: unsafe { me.unwrap_unchecked() }.clone(), obj: std::cell::OnceCell::new() }); self.reg_clo(&c); push!(V::C(c)) }
                 Op::InitMeth | Op::InitMethE => {
                     let fv = pop!(); let k = if op == Op::InitMethE { let kv = pop!(); sync!(); let k = self.prop_key(&kv); check!(); if op == Op::InitMethE { self.set_fn_name(&fv, k, ["", "get ", "set "][b as usize]) } k } else { a };
@@ -387,6 +387,11 @@ impl VM {
                     if take { match self.destructure_take(&src, (a & 0xffff) as usize) { Some(Ok(xs)) => { reload!(); push!(arr(xs)); continue; } Some(Err(e)) => { reload!(); throw!(e) } None => {} } }
                     let xs = self.iterate(&src); check!(); reload!();
                     let xs = xs.unwrap_or_default(); push!(arr(xs.into_iter().skip(if a == u32::MAX || take { 0 } else { a as usize }).collect()))
+                }
+                Op::IterRest => {
+                    let rec = pop!(); sync!();
+                    let r = self.iter_rest(&rec); reload!();
+                    match r { Ok(xs) => push!(arr(xs)), Err(e) => throw!(e) }
                 }
                 Op::TplObj => {
                     let raw = pop!(); let cooked = pop!();

@@ -1,0 +1,17 @@
+n,r
+TypeError
+n,r
+ok
+TypeError
+n,r
+fin n,r
+{"value":5,"done":true}
+fin n,r
+{"value":5,"done":true}
+TypeError
+n,r
+n,r
+r
+n,r
+1 0
+1 1 {"value":777,"done":true}

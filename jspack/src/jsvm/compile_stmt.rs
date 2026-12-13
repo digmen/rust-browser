@@ -168,9 +168,14 @@ impl Comp {
                 self.expr(&s["right"]);
                 self.e(if ty(s) == "ForInStatement" { Op::IterKeys } else { Op::IterVals }, 0); self.store(&tmp, false);
                 self.place(lt); self.load(&tmp); self.e(Op::IterNext, lx);
+                let of = ty(s) == "ForOfStatement";
                 let l = &s["left"];
                 if ty(l) == "VariableDeclaration" { self.declaring = true; self.bind(&l["declarations"][0]["id"]); self.declaring = false } else { self.bind(l) }
-                self.loop_push(lx, lt); self.stmt(&s["body"]); self.f().loops.pop();
+                self.loop_push(lx, lt);
+                if of { let (lvl, li) = (self.fs.len(), self.f().loops.len() - 1); self.iters.push((lvl, li, tmp.clone())); }
+                self.stmt(&s["body"]);
+                if of { self.iters.pop(); }
+                self.f().loops.pop();
                 self.e(Op::Jmp, lt); self.place(lx);
                 if ty(s) == "ForOfStatement" { self.load(&tmp); self.e(Op::IterEnd, 0); }
             }
@@ -260,6 +265,10 @@ impl Comp {
                 match t { Some(t) if t != NOC => {
                     let p = pos.unwrap(); let from = self.f().tries.iter().position(|x| x.2 > p);
                     if let Some(from) = from { self.exit_tries(from); }
+                    // выход из вложенных for-of закрывает их итераторы
+                    let lvl = self.fs.len();
+                    let inner: Vec<String> = self.iters.iter().rev().filter(|x| x.0 == lvl && x.1 > p).map(|x| x.2.clone()).collect();
+                    for n in inner { self.load(&n); self.e(Op::IterEnd, 0); }
                     self.e(Op::Jmp, t)
                 } _ => self.bad(s, false) }
             }
