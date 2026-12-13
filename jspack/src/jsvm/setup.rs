@@ -24,10 +24,10 @@ impl VM {
             ("fill", Fill), ("keys", Keys), ("values", Values), ("entries", Entries), ("flat", Flat), ("flatMap", FlatMap), ("at", At), ("toString", ArrToString),
             ("copyWithin", CopyWithin), ("toSorted", ToSorted), ("toReversed", ToReversed), ("toSpliced", ToSpliced), ("with", ArrWith)]);
         self.define_own(&pr.array, it, V::Nat(Values), true);
-        meths(self, &pr.string, &[("charCodeAt", CharCodeAt), ("indexOf", IndexOf), ("lastIndexOf", LastIndexOf), ("slice", Slice), ("substring", Substring), ("substr", Substr),
+        meths(self, &pr.string, &[("charCodeAt", CharCodeAt), ("indexOf", SIndexOf), ("lastIndexOf", SLastIndexOf), ("slice", SSlice), ("substring", Substring), ("substr", Substr),
             ("toLowerCase", ToLower), ("toUpperCase", ToUpper), ("toLocaleLowerCase", ToLower), ("toLocaleUpperCase", ToUpper), ("trim", Trim), ("trimStart", TrimStart), ("trimEnd", TrimEnd),
-            ("trimLeft", TrimStart), ("trimRight", TrimEnd), ("charAt", CharAt), ("startsWith", StartsWith), ("endsWith", EndsWith), ("includes", Includes), ("padStart", PadStart), ("padEnd", PadEnd),
-            ("repeat", Repeat), ("codePointAt", CodePointAt), ("at", At), ("localeCompare", LocaleCompare), ("concat", Concat), ("normalize", Normalize), ("toString", StrValue), ("valueOf", StrValue),
+            ("trimLeft", TrimStart), ("trimRight", TrimEnd), ("charAt", CharAt), ("startsWith", StartsWith), ("endsWith", EndsWith), ("includes", SIncludes), ("padStart", PadStart), ("padEnd", PadEnd),
+            ("repeat", Repeat), ("codePointAt", CodePointAt), ("at", SAt), ("localeCompare", LocaleCompare), ("concat", Concat), ("normalize", Normalize), ("toString", StrValue), ("valueOf", StrValue),
             ("isWellFormed", IsWF), ("toWellFormed", ToWF), ("anchor", StrHtml(0)), ("big", StrHtml(1)), ("blink", StrHtml(2)), ("bold", StrHtml(3)), ("fixed", StrHtml(4)), ("fontcolor", StrHtml(5)), ("fontsize", StrHtml(6)), ("italics", StrHtml(7)), ("link", StrHtml(8)), ("small", StrHtml(9)), ("strike", StrHtml(10)), ("sub", StrHtml(11)), ("sup", StrHtml(12)),
             ("match", Match), ("matchAll", MatchAll), ("replace", Replace), ("replaceAll", ReplaceAll), ("split", Split), ("search", Search)]);
         self.define_own(&pr.string, it, V::Nat(StrIter), true);

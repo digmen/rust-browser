@@ -1,0 +1,26 @@
+function t(f){try{var r=f();console.log(typeof r==='symbol'?'sym':JSON.stringify(r))}catch(e){console.log(e.constructor.name)}}
+var o={toString(){console.log('ts');return 'b'},valueOf(){console.log('vo');return 1}};
+t(()=>'abc'.indexOf(Symbol()));
+t(()=>'abc'.indexOf('b',Symbol()));
+t(()=>String.prototype.indexOf.call(Symbol(),'a'));
+t(()=>'abc'.includes(/b/));
+t(()=>'abc'.startsWith(/a/));
+t(()=>'abc'.endsWith(/c/));
+t(()=>'abcb'.indexOf(o));
+t(()=>'abcb'.lastIndexOf('b',o));
+t(()=>'abc'.slice(o,3));
+t(()=>'abc'.charCodeAt(-0.99999));
+t(()=>'abc'.at(-1));
+t(()=>'abc'.at(1.9));
+t(()=>'abc'.substring(NaN,2));
+t(()=>'abc'.padStart(6,o));
+t(()=>'abc'.repeat(2));
+t(()=>'abc'.repeat(-1));
+var b=new Object(true); b.indexOf=String.prototype.indexOf; t(()=>b.indexOf('r'));
+var n=new Object(12345); n.slice=String.prototype.slice; t(()=>n.slice(1,3));
+n.at=String.prototype.at; t(()=>n.at(2));
+n.includes=String.prototype.includes; t(()=>n.includes('34'));
+t(()=>String.prototype.slice.call(null));
+t(()=>String.prototype.at.call(undefined,0));
+t(()=>'abc'.concat(1,null,undefined));
+t(()=>'abc'.concat(Symbol()));

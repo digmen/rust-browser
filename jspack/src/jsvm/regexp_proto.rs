@@ -55,7 +55,7 @@ impl VM {
         if !callable(&f) { return self.re_fail("method is not a function"); }
         Some(Some(f))
     }
-    fn is_regexp(&mut self, v: &V) -> R<bool> {
+    pub(super) fn is_regexp(&mut self, v: &V) -> R<bool> {
         if !isobj(v) { return Some(false); }
         let m = self.gps(v, "\u{1}Symbol.match")?;
         if !matches!(m, V::U) { return Some(truthy(&m)); }

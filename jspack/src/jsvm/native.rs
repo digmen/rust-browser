@@ -9,8 +9,65 @@ impl VM {
         if self.ro_fail.is_some() { let m = self.ro_fail.take().unwrap(); if self.exc.is_none() && !matches!(n, Nat::RSet) { return self.throw_err(1, &m); } }
         r
     }
-    pub(super) fn native_inner(&mut self, n: Nat, this: V, args: &[V], nt: bool) -> V {
+    // ToString, который бросает TypeError на Symbol
+    pub(super) fn to_str_t(&mut self, v: &V) -> Option<Rc<str>> {
+        if matches!(v, V::Sym(_)) { self.throw_err(1, "Cannot convert a Symbol value to a string"); return None; }
+        let r = self.to_str(v); if self.exc.is_some() { None } else { Some(r) }
+    }
+    // this и аргументы строкового метода в порядке спецификации: this в строку, затем аргументы слева направо
+    // (строки: ToString, числа: ToIntegerOrInfinity), у includes/startsWith/endsWith ещё запрет RegExp
+    pub(super) fn str_prep(&mut self, n: Nat, this: &V, args: &[V]) -> Option<(Rc<str>, Vec<V>)> {
         use Nat::*;
+        let st = self.to_str_t(this)?;
+        // 0 — число, 1 — строка, 2 — строка с проверкой RegExp
+        let kinds: &[u8] = match n { IndexOf | LastIndexOf => &[1, 0], Includes | StartsWith | EndsWith => &[2, 0], Slice | Substring | Substr => &[0, 0], At | CharAt | CharCodeAt | CodePointAt | Repeat => &[0], PadStart | PadEnd => &[0, 1], LocaleCompare | Normalize => &[1], _ => &[] };
+        let heavy = |x: &V| matches!(x, V::O(_) | V::A(_) | V::C(_) | V::Re(_) | V::Sym(_) | V::Big(_) | V::Nat(_));
+        let concat = n == Concat;
+        if !args.iter().any(|x| heavy(x)) && !(matches!(n, CharCodeAt | CharAt | CodePointAt | At | Repeat) && matches!(args.first(), Some(V::F(f)) if f.abs() < 1.0 && *f != 0.0)) { return Some((st, args.to_vec())); }
+        let mut out = args.to_vec();
+        for i in 0..args.len() {
+            let k = if concat { 1 } else { match kinds.get(i) { Some(k) => *k, None => continue } };
+            let x = args[i].clone();
+            if k == 0 {
+                match &x {
+                    V::Sym(_) => { self.throw_err(1, "Cannot convert a Symbol value to a number"); return None; }
+                    V::Big(_) => { self.throw_err(1, "Cannot convert a BigInt value to a number"); return None; }
+                    V::O(_) | V::A(_) | V::C(_) | V::Re(_) | V::Nat(_) => { let p = if matches!(x, V::O(_)) { self.to_prim(&x, false) } else { x.clone() }; if self.exc.is_some() { return None; } if matches!(p, V::Sym(_)) { self.throw_err(1, "Cannot convert a Symbol value to a number"); return None; } if matches!(p, V::Big(_)) { self.throw_err(1, "Cannot convert a BigInt value to a number"); return None; } let f = self.num(&p); if self.exc.is_some() { return None; } out[i] = V::F(if f.is_nan() { 0.0 } else { f.trunc() }); }
+                    V::F(f) => { out[i] = V::F(if f.is_nan() { 0.0 } else { f.trunc() }); }
+                    _ => {}
+                }
+            } else {
+                if k == 2 && heavy(&x) { let r = self.is_regexp(&x)?; if r { let nm = match n { Includes => "includes", StartsWith => "startsWith", _ => "endsWith" }; self.throw_err(1, &format!("First argument to String.prototype.{} must not be a regular expression", nm)); return None; } }
+                if heavy(&x) { let t = self.to_str_t(&x)?; out[i] = V::S(t); }
+            }
+        }
+        Some((st, out))
+    }
+    pub(super) fn str_method(&mut self, n: Nat, this: &V, args: &[V]) -> V {
+        use Nat::*;
+            if matches!(this, V::U | V::N) { return self.throw_err(1, "String.prototype method called on null or undefined"); }
+            let (st, pargs) = match self.str_prep(n, this, args) { Some(x) => x, None => return V::U }; let args = &pargs[..]; let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
+            if n == CharCodeAt && st.is_ascii() { let i = args.first().map_or(0.0, to_n); let i = if i.is_nan() { 0.0 } else { i.trunc() }; return if i >= 0.0 && (i as usize) < st.len() { V::F(st.as_bytes()[i as usize] as f64) } else if i.is_nan() && !st.is_empty() { V::F(st.as_bytes()[0] as f64) } else { V::F(f64::NAN) }; }
+            // предел длины строки, как в V8: RangeError вместо гигабайтной аллокации
+            if let Some(m) = str_len_error(n, &st, args) { return self.throw_err(2, &m); }
+            if n == LocaleCompare { let o = self.to_str(&a(0)); return V::F(locale_cmp(&st, &o) as f64); }
+            if n == Normalize { let f = match a(0) { V::U => "NFC".to_string(), v => self.to_str(&v).to_string() }; if !matches!(f.as_str(), "NFC" | "NFD" | "NFKC" | "NFKD") { return self.throw_err(2, &format!("The normalization form should be one of NFC, NFD, NFKC, NFKD.")); } return V::S(normalize_str(&st, &f).into()); }
+            // не нужен текст по единицам: работаем с самой строкой
+            if matches!(n, ToLower | ToUpper | Trim | TrimStart | TrimEnd | Repeat | Concat | Normalize | StrValue) { return str_native::<u16>(n, &[], &st, args); }
+            // латиница: индекс байта = индекс единицы UTF-16, перекодировать не надо
+            let wide = self.wide_of(&st);
+            match wide {
+                None if args.iter().all(|x| match x { V::S(t) => t.is_ascii(), V::O(_) | V::A(_) | V::C(_) | V::Re(_) => false, _ => true }) => str_native::<u8>(n, st.as_bytes(), &st, args),
+                None => { let w: Vec<u16> = st.encode_utf16().collect(); str_native::<u16>(n, &w, &st, args) }
+                Some(w) => str_native::<u16>(n, &w, &st, args),
+            }
+    }
+    pub(super) fn native_inner(&mut self, n: Nat, this: V, args: &[V], nt: bool) -> V {
+        let orig = n;
+        use Nat::*;
+        let n = match n { SIndexOf => IndexOf, SLastIndexOf => LastIndexOf, SIncludes => Includes, SSlice => Slice, SAt => At, o => { if matches!(o, CharCodeAt | Substring | Substr | ToLower | ToUpper | Trim | TrimStart | TrimEnd | CharAt | StartsWith | EndsWith | PadStart | PadEnd | Repeat | CodePointAt | LocaleCompare | Concat | Normalize | StrValue) { return self.str_method(o, &this, args); } o } };
+        let sflag = matches!(orig, SIndexOf | SLastIndexOf | SIncludes | SSlice | SAt);
+        if sflag { return self.str_method(n, &this, args); }
         // числовые аргументы-объекты: ToPrimitive один раз, до работы метода (valueOf/toString, TypeError)
         let numpos: &[usize] = match n { Slice | Substring | Substr | Splice | At | CharAt | CharCodeAt | CodePointAt | Repeat | PadStart | PadEnd | ToSpliced | ArrWith => &[0, 1], IndexOf | LastIndexOf | Includes | StartsWith | EndsWith => &[1], Fill => &[1, 2], CopyWithin => &[0, 1, 2], _ => &[] };
         // у array-like объекта сначала читается length, потом приводятся аргументы: порядок шагов спецификации важен
@@ -82,27 +139,10 @@ impl VM {
             && (!matches!(this, V::A(_) | V::S(_)) || (n == Sort && matches!(this, V::S(_)))) && ta_of(&this).is_none() && !is_proxy(&this) && !matches!(&this, V::O(o) if matches!(o.borrow().kind, Kind::Map(_) | Kind::Set(_))) { return self.arr_generic_mut(n, &this, args); }
         match n {
             CharCodeAt | IndexOf | LastIndexOf | Slice | Substring | Substr | ToLower | ToUpper | Trim | TrimStart | TrimEnd | CharAt | StartsWith | EndsWith | Includes
-            | PadStart | PadEnd | Repeat | CodePointAt | At | LocaleCompare | Concat | Normalize | StrValue => {
-                if matches!(this, V::U | V::N) { return self.throw_err(1, "String.prototype method called on null or undefined"); }
-                let st = self.to_str(&this);
-                if n == CharCodeAt && st.is_ascii() { let i = args.first().map_or(0.0, to_n); return if i >= 0.0 && (i as usize) < st.len() { V::F(st.as_bytes()[i as usize] as f64) } else if i.is_nan() && !st.is_empty() { V::F(st.as_bytes()[0] as f64) } else { V::F(f64::NAN) }; }
-                // предел длины строки, как в V8: RangeError вместо гигабайтной аллокации
-                if let Some(m) = str_len_error(n, &st, args) { return self.throw_err(2, &m); }
-                if n == LocaleCompare { let o = self.to_str(&a(0)); return V::F(locale_cmp(&st, &o) as f64); }
-                if n == Normalize { let f = match a(0) { V::U => "NFC".to_string(), v => self.to_str(&v).to_string() }; if !matches!(f.as_str(), "NFC" | "NFD" | "NFKC" | "NFKD") { return self.throw_err(2, &format!("The normalization form should be one of NFC, NFD, NFKC, NFKD.")); } return V::S(normalize_str(&st, &f).into()); }
-                // не нужен текст по единицам: работаем с самой строкой
-                if matches!(n, ToLower | ToUpper | Trim | TrimStart | TrimEnd | Repeat | Concat | Normalize | StrValue) { return str_native::<u16>(n, &[], &st, args); }
-                // латиница: индекс байта = индекс единицы UTF-16, перекодировать не надо
-                let wide = self.wide_of(&st);
-                match wide {
-                    None if args.iter().all(|x| match x { V::S(t) => t.is_ascii(), V::O(_) | V::A(_) | V::C(_) | V::Re(_) => false, _ => true }) => str_native::<u8>(n, st.as_bytes(), &st, args),
-                    None => { let w: Vec<u16> = st.encode_utf16().collect(); str_native::<u16>(n, &w, &st, args) }
-                    Some(w) => str_native::<u16>(n, &w, &st, args),
-                }
-            }
+            | PadStart | PadEnd | Repeat | CodePointAt | At | LocaleCompare | Concat | Normalize | StrValue => self.str_method(n, &this, args),
             IsWF | ToWF => {
                 if matches!(this, V::U | V::N) { return self.throw_err(1, "String.prototype method called on null or undefined"); }
-                let st = self.to_str(&this);
+                let Some(st) = self.to_str_t(&this) else { return V::U };
                 if n == IsWF { V::B(!st.contains('\u{fffd}')) } else { V::S(st) }
             }
             StrHtml(i) => {
