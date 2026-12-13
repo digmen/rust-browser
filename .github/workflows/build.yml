@@ -160,6 +160,11 @@ jobs:
         working-directory: layout
         run: cargo build --release
 
+      # Модульные тесты окна: разбор адреса из адресной строки, правка текста, протокол с движком
+      - name: Тесты окна (cargo test)
+        working-directory: layout
+        run: cargo test --release --bin browser
+
       - name: Тесты слоя страницы (микро-страницы)
         run: bash layout/tests/run_all.sh
 
