@@ -3,7 +3,7 @@ use super::*;
 
 // область имён функции: общая, чтобы лениво переводимые вложенные функции видели её имена и после выхода из объемлющей
 pub(super) const SELF_BIT: u32 = 1 << 31;
-pub(super) struct Scope { pub(super) names: RefCell<FxHashMap<u32, u32>>, pub(super) consts: RefCell<FxHashSet<u32>>, pub(super) strict: bool, pub(super) arrow: bool, pub(super) params: std::cell::Cell<bool>, pub(super) fk: u8, pub(super) parent: Option<Rc<Scope>> }
+pub(super) struct Scope { pub(super) names: RefCell<FxHashMap<u32, u32>>, pub(super) consts: RefCell<FxHashSet<u32>>, pub(super) lexs: RefCell<FxHashSet<u32>>, pub(super) strict: bool, pub(super) arrow: bool, pub(super) params: std::cell::Cell<bool>, pub(super) fk: u8, pub(super) parent: Option<Rc<Scope>> }
 // отложенная функция: где её текст и в каких областях имён он переводится
 pub(super) struct LazyInfo {
     pub(super) src: Rc<str>,
@@ -289,14 +289,14 @@ impl Comp {
                         for y in p["properties"].as_array().unwrap() {
                             if ty(y) == "RestElement" { break; }
                             if tru(&y["computed"]) { self.expr(&y["key"]); }
-                            else { let k = match ty(&y["key"]) { "Identifier" => y["key"]["name"].as_str().unwrap().to_string(), _ => match &y["key"]["value"] { Value::String(s) => s.to_string(), v => v.to_string() } }; let k = self.konst(K::S(k)); self.e(Op::Const, k); }
+                            else { let k = match ty(&y["key"]) { "Identifier" => y["key"]["name"].as_str().unwrap().to_string(), _ => match &y["key"]["value"] { Value::String(s) => s.to_string(), Value::Null if y["key"].get("bigint").is_some() => y["key"]["bigint"].as_str().unwrap_or("?").to_string(), v => v.to_string() } }; let k = self.konst(K::S(k)); self.e(Op::Const, k); }
                             n += 1;
                         }
                         self.e(Op::MkArr, n); self.e(Op::ObjRest, 0); self.bind(&x["argument"]); continue;
                     }
                     self.e(Op::Dup, 0);
                     if tru(&x["computed"]) { self.expr(&x["key"]); self.e(Op::GetElem, 0); }
-                    else { let k = match ty(&x["key"]) { "Identifier" => x["key"]["name"].as_str().unwrap().to_string(), _ => match &x["key"]["value"] { Value::String(s) => s.to_string(), v => v.to_string() } }; let k = self.name(&k); self.e(Op::GetProp, k); }
+                    else { let k = match ty(&x["key"]) { "Identifier" => x["key"]["name"].as_str().unwrap().to_string(), _ => match &x["key"]["value"] { Value::String(s) => s.to_string(), Value::Null if x["key"].get("bigint").is_some() => x["key"]["bigint"].as_str().unwrap_or("?").to_string(), v => v.to_string() } }; let k = self.name(&k); self.e(Op::GetProp, k); }
                     self.bind(&x["value"]);
                 }
                 self.e(Op::Pop, 0);
@@ -356,7 +356,7 @@ impl Comp {
         let body = if program { node } else { &node["body"] };
         let arrow = ty(node) == "ArrowFunctionExpression";
         let strict = self.in_class > 0 || self.fs.last().map_or(false, |f| f.strict) || (!tru(&node["expression"]) && has_use_strict(body));
-        self.fs.push(FnC { sc: Rc::new(Scope { names: RefCell::new(FxHashMap::default()), consts: RefCell::new(FxHashSet::default()), strict, arrow, params: std::cell::Cell::new(false), fk: (node.get(" field").is_some() as u8) | ((node.get(" derived").is_some() as u8) << 1) | ((meth as u8) << 2), parent: self.fs.last().map(|f| f.sc.clone()) }), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false, kind: if program { 0 } else { (tru(&node["generator"]) as u8) | ((tru(&node["async"]) as u8) << 1) } });
+        self.fs.push(FnC { sc: Rc::new(Scope { names: RefCell::new(FxHashMap::default()), consts: RefCell::new(FxHashSet::default()), lexs: RefCell::new(FxHashSet::default()), strict, arrow, params: std::cell::Cell::new(false), fk: (node.get(" field").is_some() as u8) | ((node.get(" derived").is_some() as u8) << 1) | ((meth as u8) << 2), parent: self.fs.last().map(|f| f.sc.clone()) }), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false, kind: if program { 0 } else { (tru(&node["generator"]) as u8) | ((tru(&node["async"]) as u8) << 1) } });
         let exprbody = tru(&node["expression"]);
         let empty: Vec<Value> = Vec::new();
         let stmts: &[Value] = if exprbody { &empty } else { body["body"].as_array().unwrap() };

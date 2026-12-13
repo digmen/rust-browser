@@ -366,20 +366,20 @@ impl Comp {
                     if ty(p) == "SpreadElement" { self.expr(&p["argument"]); self.e(Op::ObjSpread, 0); continue; }
                     let k = &p["key"];
                     if tru(&p["computed"]) {
-                        self.expr(k); if tru(&p["method"]) || p["kind"] != "init" { self.meth_next = true; } self.expr(&p["value"]); self.meth_next = false;
+                        self.expr(k); if !matches!(ty(k), "Literal" | "TemplateLiteral") { self.e(Op::ToKey, 0); } if tru(&p["method"]) || p["kind"] != "init" { self.meth_next = true; } self.expr(&p["value"]); self.meth_next = false;
                         match p["kind"].as_str() { Some("get") => self.e(Op::InitAccE, 0), Some("set") => self.e(Op::InitAccE, 1), _ => { let nm = p["kind"] == "init" && anon_fn(&p["value"]); self.e(Op::InitElem, nm as u32) } }
                         continue;
                     }
                     let key = match ty(k) {
                         "Identifier" => k["name"].as_str().unwrap().to_string(),
-                        "Literal" => match &k["value"] { Value::String(s) => s.to_string(), Value::Number(n) => n.to_string(), _ => "?".into() },
+                        "Literal" => match &k["value"] { Value::String(s) => s.to_string(), Value::Number(n) => n.to_string(), _ => k.get("bigint").and_then(|r| r.as_str()).map_or("?".into(), |b| big_parse(b).map_or(b.to_string(), |v| v.to_string())) },
                         _ => "?".into(),
                     };
-                    let kid = self.name(&key); match p["kind"].as_str() { Some("init") => self.name_next(&p["value"], &key), Some("get") => self.fn_name = Some(format!("get {key}")), Some("set") => self.fn_name = Some(format!("set {key}")), _ => {} } if tru(&p["method"]) || p["kind"] != "init" { self.meth_next = true; } self.expr(&p["value"]); self.meth_next = false;
+                    let kid = self.name(&key); let own_proto = key == "__proto__" && (tru(&p["shorthand"]) || tru(&p["method"])); match p["kind"].as_str() { Some("init") if key == "__proto__" && !own_proto => {} Some("init") => self.name_next(&p["value"], &key), Some("get") => self.fn_name = Some(format!("get {key}")), Some("set") => self.fn_name = Some(format!("set {key}")), _ => {} } if tru(&p["method"]) || p["kind"] != "init" { self.meth_next = true; } self.expr(&p["value"]); self.meth_next = false;
                     match p["kind"].as_str() {
                         Some("get") => self.f().code.push(Ins { op: Op::InitAcc, a: kid, b: 0 }),
                         Some("set") => self.f().code.push(Ins { op: Op::InitAcc, a: kid, b: 1 }),
-                        _ => self.e(Op::InitProp, kid),
+                        _ => self.f().code.push(Ins { op: Op::InitProp, a: kid, b: own_proto as u32 * 2 }),
                     }
                 }
                 if home { self.cls.pop(); }

@@ -130,6 +130,11 @@ impl VM {
         if !strict { for s in &stmts { names.extend(eval_names(s)); } }
         // eval в выражениях параметров обычной функции не может объявлять arguments
         if !strict && scope.params.get() && !scope.arrow && names.iter().any(|n| n == "arguments") { self.host.comp = Some(cp); return self.throw_err(3, "Invalid or unexpected token"); }
+        // var из eval не может совпасть с let/const/class той же функции, а в выражениях параметров — с именем параметра
+        if !strict && !names.is_empty() {
+            let clash = names.iter().any(|n| { let id = cp.name(n); scope.lexs.borrow().contains(&id) || (scope.params.get() && scope.names.borrow().contains_key(&id)) });
+            if clash { self.host.comp = Some(cp); return self.throw_err(3, "Identifier has already been declared"); }
+        }
         let mut arr = Value::from(std::mem::take(&mut stmts));
         keep_completion(&mut arr, true);
         let mut v = arr.as_array_mut().map(|b| std::mem::take(b).into_vec()).unwrap_or_default();

@@ -295,7 +295,7 @@ impl VM {
         match v {
             V::Nat(_) => false,
             V::C(c) => { if unsafe { (**self.fns.as_ptr().add(c.fid as usize)).lazy } { self.compile_lazy(c.fid); } let f = &self.fns[c.fid as usize]; !f.arrow && f.kind == 0 }
-            V::O(o) => match &o.borrow().kind { Kind::Fn(_) => true, Kind::Bound(_) => true, Kind::Proxy(p) => { let t = p.0.clone(); drop(o); self.is_ctor(&t) } _ => false },
+            V::O(o) => match &o.borrow().kind { Kind::Fn(_) => true, Kind::Bound(b) => { let t = b.0.clone(); drop(o); self.is_ctor(&t) } Kind::Proxy(p) => { let t = p.0.clone(); drop(o); self.is_ctor(&t) } _ => false },
             _ => false,
         }
     }

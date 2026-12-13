@@ -1,0 +1,53 @@
+// связка: имя класса внутри, ключи объектов, остаток объекта с символами, __proto__
+var s = Symbol("s");
+var o = { a: 1, b: 2, [s]: 3 };
+var { a, ...rest } = o;
+p(Object.keys(rest).join() + "|" + rest[s]);
+// порядок: ключ вычисляется до значения
+var log = [];
+var k = { toString() { log.push("key"); return "z"; } };
+var obj = { [k]: (log.push("val"), 1) };
+p(log.join() + "|" + obj.z);
+// Symbol из toPrimitive
+var sk = Symbol("q");
+var kk = { [Symbol.toPrimitive]() { return sk; } };
+var ob2 = { [kk]: 5 };
+p(ob2[sk]);
+// BigInt как ключ
+var ob3 = { 1n: "one", 0x10n: "sixteen" };
+p(Object.keys(ob3).join());
+class B { static 2n() { return 7; } }
+p(B[2]());
+// __proto__
+var pr = { x: 1 };
+var w1 = { __proto__: pr };
+p(Object.getPrototypeOf(w1) === pr);
+var __proto__ = 5;
+var w2 = { __proto__ };
+p(Object.getPrototypeOf(w2) === Object.prototype);
+p(w2.__proto__);
+var w3 = { __proto__() { return 1; } };
+p(typeof w3.__proto__ + "|" + (Object.getPrototypeOf(w3) === Object.prototype));
+var w4 = { __proto__: function () {} };
+p(Object.getPrototypeOf(w4) === Function.prototype);
+// имя класса внутри — неизменяемое
+class C { static m() { try { C = 1; } catch (e) { return e.constructor.name; } return "ok"; } }
+p(C.m());
+var C2 = class In { static m() { try { In = 1; } catch (e) { return e.constructor.name; } return "ok"; } };
+p(C2.m());
+try { class X extends X {} } catch (e) { p(e.constructor.name); }
+// внешнее имя класса меняется
+class D {} var D0 = D; D = 3; p(typeof D + "|" + typeof D0);
+// extends
+try { class Y extends (() => {}) {} } catch (e) { p(e.constructor.name); }
+function F() {} F.prototype = 3;
+try { class Y extends F {} } catch (e) { p(e.constructor.name); }
+var BF = F.bind(null);
+function G() {} var BG = G.bind(null);
+try { class Z extends BG {} } catch (e) { p(e.constructor.name); }
+try { class Y extends Math.sin {} } catch (e) { p(e.constructor.name); }
+// производный конструктор, return в try
+class P0 {} class Q extends P0 { constructor() { try { return 0; } catch (e) {} } }
+try { new Q(); } catch (e) { p(e.constructor.name); }
+class Q2 extends P0 { constructor() { try { return undefined; } finally { super(); } } }
+p(typeof new Q2());

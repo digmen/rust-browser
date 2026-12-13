@@ -228,7 +228,7 @@ impl VM {
                 Op::Dup => { let v = last!().clone(); push!(v) }
                 Op::Dup2 => { let (x, y) = unsafe { ((*top.sub(2)).clone(), (*top.sub(1)).clone()) }; push!(x); push!(y) }
                 Op::Pop => { drop_v(pop!()) }
-                Op::ToKey => { let bs = unsafe { &*top.sub(2) }; if matches!(bs, V::U | V::N) { let m = format!("Cannot read properties of {}", if matches!(bs, V::U) { "undefined" } else { "null" }); sync!(); self.throw_err(1, &m); check!(); } let x = last!(); if matches!(x, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) { let xv = x.clone(); sync!(); let s = self.to_str(&xv); check!(); *last!() = V::S(s.into()); } }
+                Op::ToKey => { let bs = unsafe { &*top.sub(2) }; if matches!(bs, V::U | V::N) { let m = format!("Cannot read properties of {}", if matches!(bs, V::U) { "undefined" } else { "null" }); sync!(); self.throw_err(1, &m); check!(); } let x = last!(); if matches!(x, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) { let xv = x.clone(); sync!(); let pv = self.to_prim(&xv, true); check!(); let kv = if let V::Sym(_) = pv { pv } else { let s = self.to_str(&pv); check!(); V::S(s.into()) }; *last!() = kv; } }
                 Op::PrivChk => { let o = last!().clone(); sync!(); if !self.own_has(&o, a) { self.throw_err(1, "Receiver must be an instance of the class that declares this private member"); check!(); } }
                 Op::Nip => { let v = pop!(); drop_v(pop!()); push!(v) }
                 Op::MethodGet => { let o = last!().clone(); sync!(); let v = self.get_prop(&o, a); check!(); if matches!(v, V::U) { self.priv_brand(&o, a); check!(); } push!(v) }
@@ -278,9 +278,8 @@ impl VM {
                 }
                 Op::ClsExt => {
                     let sv = pop!(); let cv = pop!(); sync!();
-                    if !matches!(sv, V::N | V::C(_) | V::Nat(_)) && !(matches!(&sv, V::O(o) if matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..)))) { let d = self.to_str(&sv); self.throw_err(1, &format!("Class extends value {} is not a constructor or null", d)); check!(); }
-                    if let V::C(sc) = &sv { let (ar, kd) = { let f = &self.fns[sc.fid as usize]; (f.arrow, f.kind) }; if ar || kd != 0 { let d = self.to_str(&sv); self.throw_err(1, &format!("Class extends value {} is not a constructor or null", d)); check!(); } }
-                    let pp = if matches!(sv, V::N) { V::N } else { let kp = self.kk.prototype; self.get_prop(&sv, kp) }; check!();
+                    if !matches!(sv, V::N) && !self.is_ctor(&sv) { let d = self.to_str(&sv); self.throw_err(1, &format!("Class extends value {} is not a constructor or null", d)); check!(); }
+                    let pp = if matches!(sv, V::N) { V::N } else { let kp = self.kk.prototype; self.get_prop(&sv, kp) }; check!(); if !matches!(pp, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_) | V::N) { let d = self.to_str(&pp); self.throw_err(1, &format!("Class extends value does not have valid prototype property {}", d)); check!(); }
                     if let V::C(cl) = &cv { let p = self.fn_prototype(cl); if let V::O(pm) = &p { pm.borrow_mut().proto = pp; } if !matches!(sv, V::N) { self.fobj(cl).borrow_mut().proto = sv; } }
                 }
                 Op::SuperCall => {
@@ -325,7 +324,7 @@ impl VM {
                     else if !self.is_extensible(&o) { let n = pdisp(&self.keys[a as usize].clone()); self.throw_err(1, &format!("Cannot define private field {} on a non-extensible object", n)); }
                     check!(); self.define_own(&o, a, v, false);
                 }
-                Op::InitProp => { let v = pop!(); let o = last!().clone(); if a == self.kk.proto { if let V::O(m) = &o { if matches!(v, V::O(_) | V::N | V::C(_)) { m.borrow_mut().proto = v; } } } else if a == self.kk.prototype && matches!(o, V::C(_)) { sync!(); self.throw_err(1, "Cannot redefine property: prototype"); check!(); } else { self.define_own(&o, a, v, false) } }
+                Op::InitProp => { let v = pop!(); let o = last!().clone(); if a == self.kk.proto && b != 2 { if let V::O(m) = &o { if matches!(v, V::O(_) | V::N | V::C(_)) { m.borrow_mut().proto = v; } } } else if a == self.kk.prototype && matches!(o, V::C(_)) { sync!(); self.throw_err(1, "Cannot redefine property: prototype"); check!(); } else { self.define_own(&o, a, v, false) } }
                 Op::InitElem => { let v = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); if kid == self.kk.prototype && matches!(o, V::C(_)) { self.throw_err(1, "Cannot redefine property: prototype"); check!(); } if a == 1 { self.set_fn_name(&v, kid, "") } self.define_own(&o, kid, v, false) }
                 Op::InitAcc => { let fv = pop!(); let o = last!().clone(); self.init_acc(&o, a, b, fv) }
                 Op::InitAccE => { let fv = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); self.set_fn_name(&fv, kid, ["get ", "set "][a as usize & 1]); self.init_acc(&o, kid, a, fv) }
@@ -389,7 +388,7 @@ impl VM {
                     if matches!(src, V::U | V::N) { let m = format!("Cannot destructure '{}' as it is {}.", if matches!(src, V::U) { "undefined" } else { "null" }, if matches!(src, V::U) { "undefined" } else { "null" }); self.throw_err(1, &m); check!(); }
                     let exk: Vec<u32> = match &ex { V::A(x) => { let xs = x.borrow().clone(); xs.iter().map(|k| match k { V::Sym(s) => *s, k => { let s = to_s(k); self.key(s) } }).collect() } _ => Vec::new() };
                     let o = new_o(&self.pr.object, Kind::Plain);
-                    if !matches!(src, V::U | V::N) { for k in self.own_keys(&src, true) { if exk.contains(&k) { continue; } let x = self.get_prop(&src, k); check!(); self.define_own(&o, k, x, false); } }
+                    if !matches!(src, V::U | V::N) { for k in self.own_keys(&src, true) { if exk.contains(&k) { continue; } let x = self.get_prop(&src, k); check!(); self.define_own(&o, k, x, false); } for k in self.own_sym_keys(&src, true) { if exk.contains(&k) { continue; } let x = self.get_prop(&src, k); check!(); self.define_own(&o, k, x, false); } }
                     reload!(); push!(o)
                 }
                 Op::ArrRest => {
@@ -423,7 +422,7 @@ impl VM {
                         GIn::Ret(x) => { self.gen_ret = Some(x); throw!(V::Sym(GEN_RET_MARK)) }
                     }
                 }
-                Op::ChkRet => { let v = pop!(); if matches!(v, V::O(_) | V::A(_) | V::C(_) | V::Re(_) | V::Nat(_)) { push!(v); jump!(a) } else if !matches!(v, V::U) { sync!(); self.throw_err(1, "Derived constructors may only return object or undefined"); check!() } }
+                Op::ChkRet => { let v = pop!(); if matches!(v, V::O(_) | V::A(_) | V::C(_) | V::Re(_) | V::Nat(_)) { push!(v); jump!(a) } else if !matches!(v, V::U) { sync!(); if !self.open_iters.is_empty() { let r = self.close_frame(tok, None, true); reload!(); if let Some(e) = r { throw!(e) } } self.throw_err(1, "Derived constructors may only return object or undefined"); check!() } }
                 Op::GenStart => { sync!(); let r = self.gen_suspend(V::H); reload!(); match r { GIn::Next(_) => {} GIn::Throw(e) => throw!(e), GIn::Ret(x) => { self.gen_ret = Some(x); throw!(V::Sym(GEN_RET_MARK)) } } }
                 Op::TryPush => { sync!(); handlers.push((a, self.st.len())) }
                 Op::TryPop => { handlers.pop(); }

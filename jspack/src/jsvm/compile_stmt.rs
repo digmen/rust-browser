@@ -223,7 +223,7 @@ impl Comp {
                     let lf = self.label();
                     if has_fin { self.e(Op::TryPush, lf); self.f().tries.push((true, fin.clone(), depth)); }
                     let cd: Vec<(String, bool)> = if h["param"].is_null() { Vec::new() } else { let mut ns = Vec::new(); pat_names(&h["param"], &mut ns); ns.into_iter().map(|n| (n.to_string(), false)).collect() };
-                    let g = self.enter_block(&cd, !cd.is_empty() && any_closure(&h["body"]), false, false);
+                    let g = self.enter_block_x(&cd, !cd.is_empty() && any_closure(&h["body"]), false, false, false);
                     if h["param"].is_null() { self.e(Op::Pop, 0) } else { self.declaring = true; self.bind(&h["param"]); self.declaring = false }
                     self.stmt(&h["body"]);
                     self.leave_block(g, false);
@@ -245,11 +245,12 @@ impl Comp {
             "ReturnStatement" if self.sc_depth() == Some(0) => {
                 // возврат из конструктора производного класса: объект как есть, undefined — this (после super()), иное — TypeError
                 if s["argument"].is_null() { self.e(Op::Undef, 0) } else { self.expr(&s["argument"]) }
+                // проверка значения — после выхода из try/catch/finally и закрытия итераторов: её ошибку ловит не внутренний catch
+                if !self.f().tries.is_empty() { let tr = self.temp(); self.declare(&tr); self.store(&tr, false); self.exit_tries(0); self.load(&tr); }
                 let l = self.label(); self.e(Op::ChkRet, l);
                 let ok = self.label(); self.load(" sc"); self.e(Op::JT, ok); self.throw_new("ReferenceError", SC_MSG); self.place(ok);
                 self.e(Op::Undef, 0); self.place(l);
-                if !self.f().tries.iter().any(|t| !t.1.is_null()) { self.e(Op::Ret, 0) }
-                else { let tr = self.temp(); self.declare(&tr); self.store(&tr, false); self.exit_tries(0); self.load(&tr); self.e(Op::Ret, 0) }
+                self.e(Op::Ret, 0)
             }
             "ReturnStatement" => if !self.f().tries.iter().any(|t| !t.1.is_null()) {
                 if s["argument"].is_null() { self.e(Op::RetU, 0) } else { self.expr(&s["argument"]); self.e(Op::Ret, 0) }
