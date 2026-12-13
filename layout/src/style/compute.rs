@@ -36,6 +36,17 @@ pub(super) fn list_type(v: &str) -> Option<u8> {
     })
 }
 
+/// Адрес из первого `url(…)` значения css (в кавычках или без).
+fn css_url(v: &str) -> Option<String> {
+    let rest = v[v.find("url(")? + 4..].trim_start();
+    let u = match rest.chars().next()? {
+        q @ ('"' | '\'') => rest[1..].split(q).next()?,
+        _ => rest.split(')').next()?,
+    };
+    let u = u.trim();
+    (!u.is_empty()).then(|| u.to_string())
+}
+
 fn kw(map: &HashMap<String, String>, k: &str) -> Option<String> {
     map.get(k).map(|s| s.trim().to_ascii_lowercase())
 }
@@ -375,6 +386,15 @@ fn paint_props(map: &HashMap<String, String>, s: &mut Style, c: &Ctx) {
             s.bg = col;
         }
     }
+    // картинка фона на всю коробку: cover, 100% или no-repeat (плитки и спрайты не трогаем)
+    let bg_size = kw(map, "background-size").unwrap_or_default();
+    let fills = bg_size.starts_with("cover") || bg_size.starts_with("contain") || bg_size.starts_with("100%");
+    if fills || kw(map, "background-repeat").map_or(false, |r| r.starts_with("no-repeat")) {
+        s.bg_url = map.get("background-image").and_then(|v| css_url(v));
+    }
+    s.mask_url = ["mask-image", "-webkit-mask-image", "mask", "-webkit-mask"]
+        .iter()
+        .find_map(|k| map.get(*k).and_then(|v| css_url(v)));
     if let Some(v) = map.get("background-image").filter(|g| g.contains("gradient(")) {
         s.bg_grad = super::gradient::parse(v, &c, s.color);
         // градиенты, которых мы не разбираем (радиальные, повторяющиеся): берём первый цвет, чтобы плашка не пропала

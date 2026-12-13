@@ -95,7 +95,7 @@ fn percent_decode(s: &str) -> Vec<u8> {
 }
 
 /// Байты картинки без сети: из `data:` или локального файла (`file://`). Для остальных адресов — `None`.
-fn local_bytes(url: &str) -> Option<Vec<u8>> {
+pub(super) fn local_bytes(url: &str) -> Option<Vec<u8>> {
     if let Some(d) = url.strip_prefix("data:") {
         let (head, body) = d.split_once(',')?;
         return Some(if head.ends_with(";base64") { base64_decode(body) } else { percent_decode(body) });
@@ -245,4 +245,20 @@ pub fn load_img(url: &str) -> Option<Img> {
         al.push(p[3]);
     }
     Some(Img { w, h, px, al })
+}
+
+/// Значок из `mask-image: url(data:image/svg+xml,…)`: форма из svg, цвет — `color`, размер — коробка.
+pub(super) fn mask_icon(base: &str, url: &str, color: [u8; 4], w: u32, h: u32) -> Option<std::sync::Arc<Img>> {
+    let u = resolve(base, url)?;
+    if !u.starts_with("data:") || color[3] == 0 {
+        return None;
+    }
+    let bytes = local_bytes(&u)?;
+    let mut im = crate::svg::file_img_at(&bytes, w, h)?;
+    let c = (color[0] as u32) << 16 | (color[1] as u32) << 8 | color[2] as u32;
+    for (p, a) in im.px.iter_mut().zip(im.al.iter_mut()) {
+        *p = c;
+        *a = (*a as u32 * color[3] as u32 / 255) as u8;
+    }
+    Some(std::sync::Arc::new(im))
 }

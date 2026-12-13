@@ -117,6 +117,12 @@ pub fn file_img(bytes: &[u8]) -> Option<crate::paint::Img> {
     Some(raster(&g, w, h))
 }
 
+/// Svg-файл, нарисованный в картинку заданного размера.
+pub fn file_img_at(bytes: &[u8], w: u32, h: u32) -> Option<crate::paint::Img> {
+    let (g, _, _) = parse_file(bytes)?;
+    Some(raster(&g, w, h))
+}
+
 /// Что дочерние элементы получают от родителя.
 #[derive(Clone, Copy)]
 struct Inherited<'a> {

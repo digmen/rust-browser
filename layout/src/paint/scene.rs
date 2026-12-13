@@ -198,15 +198,20 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
             crate::svg::collect(dom, &st, i).map(|g| {
                 std::sync::Arc::new(crate::svg::raster(&g, (r.w * dpr).round() as u32, (r.h * dpr).round() as u32))
             })
+        } else if let (Some(m), true) = (&s.mask_url, r.w >= 1.0 && r.h >= 1.0 && r.w * r.h < 400_000.0) {
+            super::image::mask_icon(&p.url, m, s.bg, (r.w * dpr).round() as u32, (r.h * dpr).round() as u32)
         } else {
             None
         };
+        // у значка-маски фон — это цвет значка, а не заливка коробки
+        let bg = if s.mask_url.is_some() { [0; 4] } else { s.bg };
         let mark = control_mark(&dom[i]);
-        if s.bg[3] == 0
+        if bg[3] == 0
             && s.bg_grad.is_none()
             && s.border.iter().all(|&b| b == 0.0)
             && !ph
             && svg.is_none()
+            && s.bg_url.is_none()
             && s.shadows.is_empty()
             && mark.is_none()
         {
@@ -215,7 +220,7 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
         let src = if dom[i].tag == "img" && ph {
             dom[i].attr("src").and_then(|u| super::resolve(&p.url, u))
         } else {
-            None
+            s.bg_url.as_ref().filter(|_| s.mask_url.is_none()).and_then(|u| super::resolve(&p.url, u))
         };
         order.push((layer[i], pos[i]));
         items.push((
@@ -223,7 +228,7 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
             owner,
             Item {
                 r,
-                bg: s.bg,
+                bg,
                 bc: (0..4).find(|&k| s.border[k] > 0.0).map_or([0; 4], |k| s.border_colors[k]),
                 bcs: s.border_colors,
                 b: s.border,
