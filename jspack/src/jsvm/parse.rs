@@ -30,6 +30,12 @@ pub(super) fn fix_surrogates(j: String) -> String {
     String::from_utf8(v).unwrap()
 }
 pub(super) fn parse_tree(src: &str) -> Option<Value> { parse_tree_opt(src, 0, false) }
+// разрешено ли откладывать операторы больших функций (ставит только run_source: дерево целиком читает переводчик)
+pub(super) static DEFER_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+// порог отложенного оператора, байт исходника (JSVM_DEFER=0 — выключить, число — порог)
+fn defer_min() -> Option<u32> {
+    match std::env::var("JSVM_DEFER").as_deref() { Ok("0") => None, Ok(n) if n.parse::<u32>().is_ok() => n.parse().ok(), _ => Some(512) }
+}
 // thr > 0: тела функций от thr байт выносятся (см. выше); root: самую первую функцию не выносить (её разбирают как раз ради тела)
 pub(super) fn parse_tree_opt(src: &str, thr: u32, root: bool) -> Option<Value> {
     // предразбор: большие тела функций вырезаются до oxc (JSVM_PRESCAN=0 — выключить, =check — сверить с полным разбором)
@@ -38,10 +44,14 @@ pub(super) fn parse_tree_opt(src: &str, thr: u32, root: bool) -> Option<Value> {
         if mode != "0" {
             let pp = prescan::prescan(src, thr);
             if pp.is_none() && std::env::var("PROG_DBG").is_ok() { let at = prescan::LAST.load(std::sync::atomic::Ordering::Relaxed); eprintln!("MEM parse: предразбор остановился на {}: {:?}", at, &src[at.saturating_sub(60)..(at + 60).min(src.len())]); }
-            if let Some(p) = pp {
-                if let Some(v) = parse_with(src, &p.text, thr, root, &p.cuts) {
+            if let Some(prs) = pp {
+                let prescan::Pre { text, cuts } = prs;
+                let defer = mode != "check" && DEFER_OK.load(std::sync::atomic::Ordering::Relaxed);
+                let kept = if mode == "check" { Some(text.clone()) } else { None };
+                if let Some(v) = parse_with(src, std::borrow::Cow::Owned(text), thr, root, &cuts, defer) {
                     if mode == "check" {
-                        let full = parse_with(src, src, thr, root, &[]);
+                        let p = prescan::Pre { text: kept.unwrap(), cuts };
+                        let full = parse_with(src, std::borrow::Cow::Borrowed(src), thr, root, &[], false);
                         if let Some(f) = full.as_ref() { if f != &v { let mut p = String::new(); first_diff(&v, f, &mut p); eprintln!("PRESCAN первое отличие: {}", p); } }
                         eprintln!("PRESCAN check {} байт, тел вырезано {}: {}", src.len(), p.cuts.len(), if full.as_ref() == Some(&v) { "деревья равны" } else { "ДЕРЕВЬЯ РАЗНЫЕ" });
                     }
@@ -51,7 +61,7 @@ pub(super) fn parse_tree_opt(src: &str, thr: u32, root: bool) -> Option<Value> {
             if std::env::var("PROG_DBG").is_ok() { eprintln!("MEM parse: предразбор не подошёл, разбираем целиком"); }
         }
     }
-    parse_with(src, src, thr, root, &[])
+    parse_with(src, std::borrow::Cow::Borrowed(src), thr, root, &[], false)
 }
 fn first_diff(a: &Value, b: &Value, path: &mut String) -> bool {
     match (a, b) {
@@ -79,11 +89,16 @@ pub(super) static EVAL_GLOBAL: std::sync::atomic::AtomicU8 = std::sync::atomic::
 // разбирать как модуль (import/export, строгий режим); выставляет загрузчик модулей на время разбора
 pub(super) static MODULE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub(super) static LAST_ERR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-fn parse_with(src: &str, text: &str, thr: u32, root: bool, cuts: &[(u32, u8)]) -> Option<Value> {
+fn parse_with(src: &str, text_in: std::borrow::Cow<str>, thr: u32, root: bool, cuts: &[(u32, u8)], defer: bool) -> Option<Value> {
     let t = Instant::now();
-    let alloc = Allocator::default();
+    // SAFETY: если текст принадлежит нам (Cow::Owned), он переезжает в Holder и живёт вместе с арендой; куча не двигается
+    let text: &str = unsafe { &*(&*text_in as *const str) };
+    // Box: адрес арены не меняется, пока на неё указывают ссылки Vec<'a>
+    let alloc: Box<Allocator> = Box::new(Allocator::default());
+    let alloc_ref: &'static Allocator = unsafe { &*(&*alloc as *const Allocator) };
+    let mut alloc = Some(alloc);
     let st0 = if MODULE.load(std::sync::atomic::Ordering::Relaxed) { SourceType::mjs() } else { SourceType::script() };
-    let mut ret = Parser::new(&alloc, text, st0).parse();
+    let mut ret = Parser::new(alloc_ref, text, st0).parse();
     let alloc2 = Allocator::default();
     // только в режиме одиночной программы и только для текстов test262 с пометкой negative: (обычные программы разбираются как раньше)
     let early = MODULE.load(std::sync::atomic::Ordering::Relaxed) || (EARLY.load(std::sync::atomic::Ordering::Relaxed) && text.contains("negative:"));
@@ -106,7 +121,9 @@ fn parse_with(src: &str, text: &str, thr: u32, root: bool, cuts: &[(u32, u8)]) -
         let bad = sem.diagnostics.iter().map(|d| d.to_string()).find(|m| { let l = m.to_lowercase(); !((glob == 0 || (glob == 2 && !l.contains("super"))) && (l.contains("new.target") || l.contains("super")) || l.contains("await") || l.contains("yield") || l.contains("'return'") || l.contains("import.meta") || (l.contains("arguments") && (l.contains("class") || l.contains("initializer")))) });
         if let Some(e) = bad { *LAST_ERR.lock().unwrap() = e; return None; }
     }
+    let mut fallback = false;
     if ret.diagnostics.has_errors() {
+        fallback = true;
         ret = Parser::new(&alloc2, text, SourceType::mjs()).parse();
         if ret.diagnostics.has_errors() {
             if std::env::var("PRESCAN_DBG").is_ok() { for d in ret.diagnostics.iter().take(3) { eprintln!("PRESCAN ошибка oxc: {:?}", d); } }
@@ -115,7 +132,7 @@ fn parse_with(src: &str, text: &str, thr: u32, root: bool, cuts: &[(u32, u8)]) -
     }
     pt_add(0, t); let t = Instant::now();
     let dbg = src.len() > 1_000_000 && std::env::var("PROG_DBG").is_ok();
-    if dbg { eprintln!("MEM parse {} байт: после oxc (арена {} МБ): {}", src.len(), alloc.used_bytes() / 1_000_000, mem_line()); }
+    if dbg { eprintln!("MEM parse {} байт: после oxc (арена {} МБ): {}", src.len(), alloc.as_ref().unwrap().used_bytes() / 1_000_000, mem_line()); }
     if thr > 0 {
         let mut s = Stubber { thr, no_stub: 0, skip_next: root, why: [(0, 0); 4], pre: cuts.to_vec(), hits: 0, hit_at: Vec::new(), rng: Vec::new() };
         oxc::ast_visit::VisitMut::visit_program(&mut s, &mut ret.program);
@@ -134,12 +151,26 @@ fn parse_with(src: &str, text: &str, thr: u32, root: bool, cuts: &[(u32, u8)]) -
         if dbg { eprintln!("MEM parse: крупные функции без заглушки (число, байт): вызываемая сразу {:?}, внутри именованной/класса {:?}, именованная {:?}, не вынесена (super) {:?}", s.why[0], s.why[1], s.why[2], s.why[3]); }
     }
     // дерево строится прямо из AST (без промежуточной JSON-строки), арена освобождается сразу после
-    let mut ts = treeser::TS::new();
+    // с отложенными операторами арена переезжает в Holder и живёт, пока жив хоть один такой оператор
+    let dmin = if defer && !fallback && thr > 0 && matches!(text_in, std::borrow::Cow::Owned(_)) { defer_min() } else { None };
+    let (mut ts, keep) = match dmin {
+        Some(m) => {
+            let own = match text_in { std::borrow::Cow::Owned(s) => s, std::borrow::Cow::Borrowed(s) => s.to_string() };
+            let h = std::sync::Arc::new(treeser::Holder::new(alloc.take().unwrap(), own));
+            (treeser::TS::deferring(h.clone(), m), Some(h))
+        }
+        None => (treeser::TS::new(), None),
+    };
+    treeser::DEFERRED.store(0, std::sync::atomic::Ordering::Relaxed);
     oxc_estree::ESTree::serialize(&ret.program, &mut ts);
     let v = ts.finish();
     if dbg { eprintln!("MEM parse: дерево Value построено из арены: {}", mem_line()); }
     jtree::clear_interned();
+    // ParserReturn не освобождает арену сам (типы арены без Drop), его можно отпустить до арены
     drop(ret); drop(alloc); drop(alloc2);
+    let ndef = treeser::DEFERRED.swap(0, std::sync::atomic::Ordering::Relaxed);
+    drop(keep);
+    if dbg && dmin.is_some() { eprintln!("MEM parse: отложено операторов {} (порог {} Б)", ndef, dmin.unwrap()); }
     if dbg { eprintln!("MEM parse: после освобождения арены: {}", mem_line()); }
     pt_add(1, t); pt_add(2, Instant::now());
     if dbg { dump_tree_stats(&v, 0); }

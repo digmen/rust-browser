@@ -7,11 +7,11 @@ use super::*;
 // как маленькая стрелочная функция, вызываемая на каждом проходе.
 pub(super) fn any_closure(v: &Value) -> bool {
     match v { Value::Object(m) => { let t = ty(v); if is_fn(t) || t == "ClassExpression" || t == "ClassDeclaration" { return true; } m.values().any(any_closure) }
-        Value::Array(xs) => xs.iter().any(any_closure), _ => false }
+        Value::Array(xs) => xs.iter().any(any_closure), Value::Deferred(_) => any_closure(&v.force()), _ => false }
 }
 pub(super) fn has_block_decl(v: &Value) -> bool {
     match v { Value::Object(m) => { let t = ty(v); if is_fn(t) { return false; } if t == "VariableDeclaration" && v["kind"] != "var" { return true; } if t == "ClassDeclaration" { return true; } m.values().any(has_block_decl) }
-        Value::Array(xs) => xs.iter().any(has_block_decl), _ => false }
+        Value::Array(xs) => xs.iter().any(has_block_decl), Value::Deferred(_) => has_block_decl(&v.force()), _ => false }
 }
 // break/continue/return тела меняются на возврат кода: [код, значение, переменные...]
 // 1 break, 2 continue, 3 return, 4 break к внешней метке, 5 continue к внешней метке
@@ -51,5 +51,7 @@ pub(super) fn rw_body(v: &mut Value, in_loop: bool, in_switch: bool, c: &mut Rw)
     let lp = in_loop || matches!(t.as_str(), "ForStatement" | "WhileStatement" | "DoWhileStatement" | "ForInStatement" | "ForOfStatement");
     let sw = in_switch || t == "SwitchStatement";
     match v { Value::Object(m) => for (_, x) in m.iter_mut() { rw_body(x, lp, sw, c); if !c.ok { return } },
-        Value::Array(xs) => for x in xs.iter_mut() { rw_body(x, in_loop, in_switch, c); if !c.ok { return } }, _ => {} }
+        Value::Array(xs) => for x in xs.iter_mut() { rw_body(x, in_loop, in_switch, c); if !c.ok { return } },
+        Value::Deferred(_) => { *v = v.force().into_owned(); rw_body(v, in_loop, in_switch, c); }
+        _ => {} }
 }

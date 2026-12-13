@@ -70,6 +70,7 @@ fn keep_completion(v: &mut Value, skip_directives: bool) {
 fn eval_uses(v: &Value, what: u8) -> bool {
     match v {
         Value::Array(xs) => xs.iter().any(|x| eval_uses(x, what)),
+        Value::Deferred(_) => eval_uses(&v.force(), what),
         Value::Object(m) => {
             let t = m.get("type").and_then(|t| t.as_str()).unwrap_or("");
             match t {

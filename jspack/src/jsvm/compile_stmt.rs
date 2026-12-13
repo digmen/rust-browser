@@ -105,6 +105,8 @@ impl Comp {
         }
     }
     pub(super) fn stmt(&mut self, s: &Value) {
+        // отложенный оператор тела функции: строим дерево, переводим и сразу освобождаем
+        if let Value::Deferred(_) = s { let t = s.force(); return self.stmt(&t); }
         if ty(s) == "ForOfStatement" && tru(&s["await"]) { let n = self.for_await(s); return self.stmt(&n); }
         if matches!(ty(s), "ForStatement" | "ForInStatement" | "ForOfStatement") {
             let hd = head_decls(s);

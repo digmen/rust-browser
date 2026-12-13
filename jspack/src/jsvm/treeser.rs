@@ -3,12 +3,42 @@
 // Теперь листья (строки, числа) oxc по-прежнему пишет текстом, но в маленький буфер на одно значение, а структуры и массивы
 // собираются прямо в Value.
 use super::*;
+use std::sync::Arc;
 use oxc_data_structures::code_buffer::CodeBuffer;
 use oxc_estree::{CompactFormatter, ConfigNoFixes, ESTree, ESTreeSpan, SequenceSerializer, Serializer, StructSerializer};
 
-pub(super) struct TS { buf: CodeBuffer, fmt: CompactFormatter, res: Option<Value> }
+// Арена разбора, пока жив хоть один отложенный оператор: тело функции берёт операторы прямо из неё (см. jtree::Lazy).
+// Allocator лежит в Box, чтобы его адрес не менялся: ссылки арены (Vec<'a>) указывают на него.
+pub(super) struct Holder { _alloc: Box<Allocator>, _text: String }
+// Арену читает только один поток за раз (тот, что переводит скрипт); освобождается она там, где умер последний оператор.
+impl Holder { pub(super) fn new(a: Box<Allocator>, t: String) -> Holder { Holder { _alloc: a, _text: t } } }
+unsafe impl Send for Holder {}
+unsafe impl Sync for Holder {}
+
+// отложенный оператор: указатель на оператор в арене; сама арена живёт, пока жив Arc
+struct Def { h: Arc<Holder>, p: *const oxc::ast::ast::Statement<'static>, thr: u32, sum: std::sync::OnceLock<Box<jtree::Summ>> }
+unsafe impl Send for Def {}
+unsafe impl Sync for Def {}
+impl jtree::Lazy for Def {
+    fn force(&self) -> Value {
+        let mut ts = TS::new(); ts.holder = Some(self.h.clone()); ts.thr = self.thr;
+        // SAFETY: арена жива (держит Arc), оператор в ней не меняется
+        oxc_estree::ESTree::serialize(unsafe { &*self.p }, &mut ts);
+        let v = ts.finish();
+        jtree::clear_interned();
+        v
+    }
+    fn dup(&self) -> Box<dyn jtree::Lazy> { Box::new(Def { h: self.h.clone(), p: self.p, thr: self.thr, sum: std::sync::OnceLock::new() }) }
+    fn id(&self) -> usize { self.p as usize }
+    fn summary(&self) -> &jtree::Summ { self.sum.get_or_init(|| Box::new(summarize(&jtree::Lazy::force(self)))) }
+}
+pub(super) static DEFERRED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub(super) struct TS { buf: CodeBuffer, fmt: CompactFormatter, res: Option<Value>, holder: Option<Arc<Holder>>, thr: u32, no_defer: u32, defer_next: bool }
 impl TS {
-    pub(super) fn new() -> TS { TS { buf: CodeBuffer::new(), fmt: <CompactFormatter as oxc_estree::Formatter>::new(), res: None } }
+    pub(super) fn new() -> TS { TS { buf: CodeBuffer::new(), fmt: <CompactFormatter as oxc_estree::Formatter>::new(), res: None, holder: None, thr: 0, no_defer: 0, defer_next: false } }
+    // операторы тел функций от thr байт исходника откладываются (арена остаётся жить в holder)
+    pub(super) fn deferring(h: Arc<Holder>, thr: u32) -> TS { let mut t = TS::new(); t.holder = Some(h); t.thr = thr; t }
     // результат последнего serialize: либо готовая структура/массив, либо лист из буфера
     fn take(&mut self, shared: bool) -> Value {
         if let Some(v) = self.res.take() { return v; }
@@ -40,19 +70,24 @@ impl<'s> Serializer for &'s mut TS {
     type SequenceSerializer = TSeq<'s>;
     fn include_ts_fields(&self) -> bool { false }
     fn ranges(&self) -> bool { false }
-    fn serialize_struct(self) -> TStruct<'s> { TStruct { ts: self, e: Vec::with_capacity(6) } }
-    fn serialize_sequence(self) -> TSeq<'s> { TSeq { ts: self, v: Vec::new() } }
+    fn serialize_struct(self) -> TStruct<'s> { TStruct { ts: self, e: Vec::with_capacity(6), ty: None, dec: false } }
+    fn serialize_sequence(self) -> TSeq<'s> { let defer = std::mem::take(&mut self.defer_next) && self.holder.is_some() && self.no_defer == 0; TSeq { ts: self, v: Vec::new(), defer } }
     fn record_fix_path(&mut self) {}
     fn buffer_mut(&mut self) -> &mut CodeBuffer { &mut self.buf }
     fn buffer_and_formatter_mut(&mut self) -> (&mut CodeBuffer, &mut CompactFormatter) { (&mut self.buf, &mut self.fmt) }
 }
-pub(super) struct TStruct<'s> { ts: &'s mut TS, e: Vec<(jtree::Key, Value)> }
+pub(super) struct TStruct<'s> { ts: &'s mut TS, e: Vec<(jtree::Key, Value)>, ty: Option<jtree::Str>, dec: bool }
 impl StructSerializer for TStruct<'_> {
     type Config = ConfigNoFixes;
     type Formatter = CompactFormatter;
     fn serialize_field<T: ESTree + ?Sized>(&mut self, key: &'static str, value: &T) {
+        // тело функции (Concat2: директивы + операторы): операторы можно отложить
+        if key == "body" && self.ts.holder.is_some() && self.ty.as_deref() == Some("BlockStatement") && std::any::type_name::<T>().contains("Concat2") { self.ts.defer_next = true; }
         value.serialize(&mut *self.ts);
         let v = self.ts.take(matches!(key, "type" | "name"));
+        // внутри классов и именованных функциональных выражений не откладываем (их разбирает самоссылка/класс по всему дереву)
+        if key == "type" { if let Value::String(t) = &v { self.ty = Some(t.clone()); if matches!(&**t, "ClassDeclaration" | "ClassExpression") { self.ts.no_defer += 1; self.dec = true; } } }
+        else if key == "id" && !v.is_null() && self.ty.as_deref() == Some("FunctionExpression") { self.ts.no_defer += 1; self.dec = true; }
         self.e.push((jtree::intern(key), v));
     }
     fn serialize_js_field<T: ESTree + ?Sized>(&mut self, key: &'static str, value: &T) { self.serialize_field(key, value) }
@@ -62,13 +97,25 @@ impl StructSerializer for TStruct<'_> {
         self.e.push((jtree::intern("start"), Value::Number(r[0].into())));
         self.e.push((jtree::intern("end"), Value::Number(r[1].into())));
     }
-    fn end(self) { let ts = self.ts; ts.res = Some(jtree::Value::object_from(self.e)); }
+    fn end(self) { let ts = self.ts; if self.dec { ts.no_defer -= 1; } ts.res = Some(jtree::Value::object_from(self.e)); }
     fn include_ts_fields(&self) -> bool { false }
     fn ranges(&self) -> bool { false }
 }
-pub(super) struct TSeq<'s> { ts: &'s mut TS, v: Vec<Value> }
+pub(super) struct TSeq<'s> { ts: &'s mut TS, v: Vec<Value>, defer: bool }
 impl SequenceSerializer for TSeq<'_> {
     fn serialize_element<T: ESTree + ?Sized>(&mut self, value: &T) {
+        if self.defer && std::any::type_name::<T>().ends_with("::Statement") {
+            use oxc::span::GetSpan;
+            // SAFETY: T — это Statement (проверено по имени типа); указатель остаётся в арене
+            let st = unsafe { &*(value as *const T as *const u8 as *const oxc::ast::ast::Statement<'static>) };
+            let sp = st.span();
+            if sp.end - sp.start >= self.ts.thr && !matches!(st, oxc::ast::ast::Statement::FunctionDeclaration(_)) {
+                let h = self.ts.holder.clone().unwrap();
+                DEFERRED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                self.v.push(Value::Deferred(Box::new(Def { h, p: st as *const _, thr: self.ts.thr, sum: std::sync::OnceLock::new() })));
+                return;
+            }
+        }
         value.serialize(&mut *self.ts);
         let v = self.ts.take(false);
         self.v.push(v);
