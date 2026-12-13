@@ -36,7 +36,7 @@ impl VM {
         meths(self, &pr.number, &[("toString", NToString), ("toFixed", ToFixed), ("toPrecision", NToPrec), ("toExponential", NToExp), ("valueOf", NumValueOf), ("toLocaleString", NToString)]);
         meths(self, &pr.boolean, &[("toString", BoolToString), ("valueOf", BoolValueOf)]);
         meths(self, &pr.bigint, &[("toString", BigToString), ("toLocaleString", BigToString), ("valueOf", BigValueOf)]);
-        { let tt = self.ks("\u{1}Symbol.toStringTag"); let pb = pr.bigint.clone(); self.define_own(&pb, tt, V::S("BigInt".into()), true); }
+        { let tt = self.ks("\u{1}Symbol.toStringTag"); let pb = pr.bigint.clone(); self.define_own(&pb, tt, V::S("BigInt".into()), true); if let V::O(m) = &pb { m.borrow_mut().set_flag(tt, RO_BIT, true); } }
         meths(self, &pr.regexp, &[("test", ReTest), ("exec", ReExec), ("toString", ReToString)]);
         for (i, nm) in ["hasIndices", "global", "ignoreCase", "multiline", "dotAll", "unicode", "unicodeSets", "sticky"].iter().enumerate() {
             let k = self.ks(nm); let gn = self.ks(&format!("get {}", nm)); self.nat_names.entry(ReFlagGet(i as u8)).or_insert(gn);
@@ -70,7 +70,7 @@ impl VM {
         }
         meths(self, &pr.iter, &[("next", ItNext)]); self.define_own(&pr.iter, it, V::Nat(RetThis), true);
         meths(self, &pr.genp, &[("next", GenNext(0)), ("return", GenNext(1)), ("throw", GenNext(2))]); self.define_own(&pr.genp, it, V::Nat(RetThis), true);
-        { let tt = self.ks("\u{1}Symbol.toStringTag"); let pg = pr.genp.clone(); self.define_own(&pg, tt, V::S("Generator".into()), true); }
+        { let tt = self.ks("\u{1}Symbol.toStringTag"); let pg = pr.genp.clone(); self.define_own(&pg, tt, V::S("Generator".into()), true); if let V::O(m) = &pg { m.borrow_mut().set_flag(tt, RO_BIT, true); } }
         { let dm: Vec<(&str, u8)> = vec![("getFullYear", 0), ("getMonth", 1), ("getDate", 2), ("getDay", 3), ("getHours", 4), ("getMinutes", 5), ("getSeconds", 6), ("getMilliseconds", 7),
             ("getUTCFullYear", 0x40), ("getUTCMonth", 0x41), ("getUTCDate", 0x42), ("getUTCDay", 0x43), ("getUTCHours", 0x44), ("getUTCMinutes", 0x45), ("getUTCSeconds", 0x46), ("getUTCMilliseconds", 0x47),
             ("getTimezoneOffset", 8), ("getYear", 9), ("setTime", 10), ("setFullYear", 11), ("setMonth", 12), ("setDate", 13), ("setHours", 14), ("setMinutes", 15), ("setSeconds", 16), ("setMilliseconds", 17),
@@ -144,8 +144,8 @@ impl VM {
             for c in [&array, &regexp, &promise, &map, &set] { self.define_own(c, sp, V::Acc(Rc::new((V::Nat(SpeciesGet), V::U))), true); }
         }
         meths(self, &pr.promise, &[("then", PThen), ("catch", PCatch), ("finally", PFinally)]);
-        meths(self, &promise, &[("resolve", PResolveS), ("reject", PRejectS), ("all", PAll(0)), ("allSettled", PAll(1)), ("race", PAll(2)), ("any", PAll(3)), ("withResolvers", PWithResolvers)]);
-        let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&pr.promise, tt, V::S("Promise".into()), true);
+        meths(self, &promise, &[("resolve", PResolveS), ("reject", PRejectS), ("all", PAll(0)), ("allSettled", PAll(1)), ("race", PAll(2)), ("any", PAll(3)), ("withResolvers", PWithResolvers), ("try", PTry)]);
+        let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&pr.promise, tt, V::S("Promise".into()), true); if let V::O(m) = &pr.promise { m.borrow_mut().set_flag(tt, RO_BIT, true); }
         let perf = new_o(&pr.object, Kind::Plain); meths(self, &perf, &[("now", PerfNow)]);
         let console = new_o(&pr.object, Kind::Plain); meths(self, &console, &[("log", Log), ("info", Log), ("warn", LogErr), ("error", LogErr), ("debug", Log)]);
         { let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&console, tt, V::S("console".into()), true); if let V::O(m) = &console { m.borrow_mut().set_flag(tt, RO_BIT, true); } }

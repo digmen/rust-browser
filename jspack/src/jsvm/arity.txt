@@ -235,6 +235,7 @@ Promise.race	1
 Promise.resolve	1
 Promise.reject	1
 Promise.withResolvers	0
+Promise.try	1
 Promise.prototype.then	2
 Promise.prototype.catch	1
 Promise.prototype.finally	1

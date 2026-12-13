@@ -85,6 +85,7 @@ impl VM {
                 r
             }
             V::Nat(nat) => { let args: Vec<V> = self.st.drain(base..).collect(); self.native(nat, this, &args, nt) }
+            V::O(ref o) if nt && matches!(o.borrow().kind, Kind::NatD(..)) => { self.st.truncate(base); self.throw_err(1, "function is not a constructor") }
             V::O(ref o) => {
                 let k = match &o.borrow().kind { Kind::Fn(n) => Some(Ok(*n)), Kind::Bound(b) => Some(Err(b.clone())), Kind::NatD(n, d) => { self.cur_data = Some(d.clone()); Some(Ok(*n)) } _ => None };
                 match k {

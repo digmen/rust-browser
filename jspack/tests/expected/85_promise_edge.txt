@@ -1,0 +1,18 @@
+true true true
+1 1 "" length,name
+TypeError TypeError
+false false true true false
+true true
+false true
+undefined,number function,function
+TypeError TypeError
+1
+TypeError
+true
+TypeError
+true
+TypeError TypeError
+false
+true
+fin 1
+rej e

@@ -274,6 +274,15 @@ impl VM {
         }
         Ok(())
     }
+    // SpeciesConstructor(promise, %Promise%): V::U — обычный Promise; Err — ошибка уже выставлена
+    fn promise_species(&mut self, this: &V) -> Result<V, ()> {
+        let kc = self.kk.constructor; let cc = self.get_prop(this, kc); if self.exc.is_some() { return Err(()); }
+        if matches!(cc, V::U) { return Ok(V::U); }
+        if !matches!(cc, V::O(_) | V::C(_) | V::Nat(_) | V::A(_) | V::Re(_)) { self.throw_err(1, "The .constructor property is not an object"); return Err(()); }
+        let ksp = self.ks("\u{1}Symbol.species"); let sp = self.get_prop(&cc, ksp); if self.exc.is_some() { return Err(()); }
+        if matches!(sp, V::U | V::N) { return Ok(V::U); }
+        if self.is_ctor(&sp) { Ok(sp) } else { self.throw_err(1, "object.constructor[Symbol.species] is not a constructor"); Err(()) }
+    }
     pub(super) fn async_native(&mut self, n: Nat, this: V, args: &[V], nt: bool) -> V {
         use Nat::*;
         let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
@@ -286,10 +295,20 @@ impl VM {
                 if self.call_fn(&f, V::U, vec![res, rej.clone()]).is_none() { let e = self.exc.take().unwrap(); let _ = self.call_fn(&rej, V::U, vec![e]); }
                 p
             }
-            PThen | PCatch | PFinally => {
+            PCatch | PFinally => {
+                if matches!(this, V::U | V::N) || (n == PFinally && !matches!(this, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_))) { return self.throw_err(1, &format!("Promise.prototype.{} called on a non-object", if n == PCatch { "catch" } else { "finally" })); }
+                let args2 = if n == PCatch { vec![V::U, a(0)] } else {
+                    let f = a(0);
+                    if callable(&f) { let Ok(sp) = self.promise_species(&this) else { return V::U }; vec![self.natd(PFn(6), vec![f.clone(), sp.clone()]), self.natd(PFn(7), vec![f, sp])] } else { vec![f.clone(), f] }
+                };
+                let kt = self.ks("then"); let th = self.get_prop(&this, kt); if self.exc.is_some() { return V::U; }
+                if !callable(&th) { return self.throw_err(1, "then is not a function"); }
+                self.call_fn(&th, this, args2).unwrap_or(V::U)
+            }
+            PThen => {
                 if prom_of(&this).is_none() { return self.throw_err(1, "Promise.prototype.then called on incompatible receiver"); }
-                let kc = self.kk.constructor; let cc = self.get_prop(&this, kc); if self.exc.is_some() { return V::U; }
-                let cap = if matches!(cc, V::C(_)) { self.promise_cap(&cc) } else { let p = self.new_promise(); Some((p.clone(), p)) };
+                let Ok(sp) = self.promise_species(&this) else { return V::U };
+                let cap = match sp { V::U => { let p = self.new_promise(); Some((p.clone(), p)) } c => self.promise_cap(&c) };
                 let Some((out, d)) = cap else { return V::U };
                 match n {
                     PThen => self.then_p(&this, a(0), a(1), d.clone()),
@@ -299,7 +318,12 @@ impl VM {
                 out
             }
             PResolveS => {
-                if !matches!(this, V::O(_) | V::C(_) | V::Nat(_) | V::U) { return self.throw_err(1, "PromiseResolve called on non-object"); }
+                if !matches!(this, V::O(_) | V::C(_) | V::Nat(_)) { return self.throw_err(1, "PromiseResolve called on non-object"); }
+                if let V::O(o) = &this { if matches!(o.borrow().kind, Kind::Fn(Nat::PromiseCtor)) && prom_of(&a(0)).is_some() {
+                    let x = a(0); let kc = self.kk.constructor; let xc = self.get_prop(&x, kc); if self.exc.is_some() { return V::U; }
+                    if super::object::same_ref(&xc, &this) { return x; }
+                    let p = self.new_promise(); self.resolve_p(&p, x); return p;
+                } }
                 if let V::C(_) = this {
                     let x = a(0);
                     if prom_of(&x).is_some() { let kc = self.kk.constructor; let xc = self.get_prop(&x, kc); if self.exc.is_some() { return V::U; } if super::object::same_ref(&xc, &this) { return x; } }
@@ -309,6 +333,16 @@ impl VM {
                 self.to_promise(a(0))
             }
             PRejectS => { let Some((out, p)) = self.promise_cap(&this) else { return V::U }; self.settle(&p, false, a(0)); out }
+            PTry => {
+                if !matches!(this, V::O(_) | V::C(_) | V::Nat(_)) { return self.throw_err(1, "Promise.try called on non-object"); }
+                let Some((out, p)) = self.promise_cap(&this) else { return V::U };
+                let f = a(0); let rest: Vec<V> = args.iter().skip(1).cloned().collect();
+                match self.call_fn(&f, V::U, rest) {
+                    Some(r) => self.resolve_p(&p, r),
+                    None => { let e = self.exc.take().unwrap_or(V::U); self.settle(&p, false, e); }
+                }
+                out
+            }
             PWithResolvers => {
                 let Some((out, p)) = self.promise_cap(&this) else { return V::U }; let (res, rej) = self.resolvers(&p);
                 let o = new_o(&self.pr.object, Kind::Plain);
@@ -347,9 +381,13 @@ impl VM {
                     }
                     6 | 7 => {
                         let r = match self.call_fn(&d[0], V::U, vec![]) { Some(r) => r, None => return V::U };
-                        let p = self.to_promise(r); let nd = self.new_promise();
                         let th = self.natd(PFn(if k == 6 { 8 } else { 9 }), vec![x]);
-                        self.then_p(&p, th, V::U, nd.clone()); nd
+                        if matches!(d.get(1), Some(V::U) | None) { let p = self.to_promise(r); let nd = self.new_promise(); self.then_p(&p, th, V::U, nd.clone()); return nd; }
+                        let c = d[1].clone();
+                        let p = self.async_native(PResolveS, c, &[r], false); if self.exc.is_some() { return V::U; }
+                        let kt = self.ks("then"); let tf = self.get_prop(&p, kt); if self.exc.is_some() { return V::U; }
+                        if !callable(&tf) { return self.throw_err(1, "then is not a function"); }
+                        self.call_fn(&tf, p, vec![th]).unwrap_or(V::U)
                     }
                     8 => d[0].clone(),
                     10 => {

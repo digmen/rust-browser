@@ -1,0 +1,26 @@
+function t(f) { try { return String(f()); } catch (e) { return e.constructor.name; } }
+console.log(Math.max instanceof Function, Math.max instanceof Object, Array.prototype.map instanceof Function);
+var res, rej; new Promise(function (a, b) { res = a; rej = b; });
+console.log(res.length, rej.length, JSON.stringify(res.name), Object.getOwnPropertyNames(res).join());
+console.log(t(function () { return new res(); }), t(function () { return new rej(); }));
+var d = Object.getOwnPropertyDescriptor(res, "length");
+console.log(d.writable, d.enumerable, d.configurable, delete res.length, res.hasOwnProperty("length"));
+console.log(Promise.prototype.catch instanceof Function, Promise.prototype.finally instanceof Function);
+d = Object.getOwnPropertyDescriptor(Promise.prototype, Symbol.toStringTag); console.log(d.writable, d.configurable);
+var o = { then: function (a, b) { return [typeof a, typeof b].join(); } };
+console.log(Promise.prototype.catch.call(o, 1), Promise.prototype.finally.call(o, function () {}));
+console.log(t(function () { return Promise.prototype.catch.call(undefined); }), t(function () { return Promise.prototype.finally.call(1); }));
+var p = Promise.resolve(1); var c = 0;
+p.then = function (a, b) { c++; return Promise.prototype.then.call(this, a, b); };
+p.finally(function () {}); console.log(c);
+var q = Promise.resolve(2); q.constructor = null;
+console.log(t(function () { return q.then(); }));
+q.constructor = {}; console.log(t(function () { return q.then() instanceof Promise; }));
+q.constructor = { [Symbol.species]: 5 }; console.log(t(function () { return q.then(); }));
+q.constructor = { [Symbol.species]: null }; console.log(t(function () { return q.then() instanceof Promise; }));
+console.log(t(function () { return Promise.resolve.call(1, 2); }), t(function () { return Promise.resolve.call(undefined, 2); }));
+var x = new Promise(function () {}); x.constructor = null;
+var rx = Promise.resolve(x); console.log(rx === x); rx.catch(function () {});
+var y = Promise.resolve(3); console.log(Promise.resolve(y) === y);
+Promise.resolve(1).finally(function () { return 5; }).then(function (v) { console.log("fin", v); });
+Promise.reject(new Error("e")).finally(function () {}).catch(function (e) { console.log("rej", e.message); });

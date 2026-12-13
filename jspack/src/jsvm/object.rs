@@ -24,6 +24,7 @@ impl VM {
                     Some(V::Acc(a)) => self.call_getter(a.0.clone(), o),
                     Some(v) => v,
                     None => {
+                        if (k == self.k_length || k == self.kk.name) && matches!(m.borrow().kind, Kind::NatD(..)) && !m.borrow().hidden.contains(&FMAT) { self.natd_mat(m); self.dbg_key = prev; return self.get_prop(o, k); }
                         let p = { let mb = m.borrow(); if let Kind::Proxy(_) = &mb.kind { drop(mb); return self.px_get(m, k, o); } if let Kind::Prim(V::S(s)) = &mb.kind { if k == self.k_length { return V::F(s.encode_utf16().count() as f64); } let t = &self.keys[k as usize]; if t.as_bytes().first().map_or(false, |b| b.is_ascii_digit()) && is_index(t) { let i: usize = t.parse().unwrap(); if let Some(u) = s.encode_utf16().nth(i) { return mkstr(&[u]); } } }
                             if let Kind::Typed(t) = &mb.kind { let ks = &self.keys[k as usize]; if is_index(ks) { return t.get(ks.parse().unwrap_or(usize::MAX)); } } mb.proto.clone() };
                         self.lookup(p, k, o)
@@ -225,7 +226,7 @@ impl VM {
         if callable(&h) { let r = self.call_fn(&h, f.clone(), vec![v.clone()]).unwrap_or(V::U); return V::B(truthy(&r)); }
         let f = match f { V::O(o) => match &o.borrow().kind { Kind::Bound(b) => b.0.clone(), _ => f.clone() }, _ => f.clone() };
         let p = self.get_prop(&f, self.kk.prototype);
-        if !matches!(v, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) { return V::B(false); }
+        if !matches!(v, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { return V::B(false); }
         let mut q = self.proto_of(v);
         for _ in 0..10000 { if matches!(q, V::N | V::U) { break; } if seq_eq(&q, &p) { return V::B(true); } q = self.proto_of(&q); }
         V::B(false)
@@ -245,6 +246,7 @@ impl VM {
     pub(super) fn fn_obj(&mut self, o: &V, k: u32) -> Option<V> {
         match o {
             V::Nat(n) => Some(V::O(self.nat_obj(*n))),
+            V::O(m) if (k == self.kk.name || k == self.k_length) && matches!(m.borrow().kind, Kind::NatD(..)) => { self.natd_mat(m); None }
             V::C(c) if k == self.kk.name || k == self.k_length => { self.mat_fn(c); None }
             _ => None,
         }
@@ -271,6 +273,15 @@ impl VM {
             let mut mb = m.borrow_mut();
             if let Some(e) = mb.props.at_mut(kn) { e.1 = V::S(nm); }
         }
+    }
+    // внутренние функции с данными (разрешатели промиса и т.п.): собственные length и name создаются при первом обращении
+    pub(super) fn natd_mat(&mut self, m: &Rc<RefCell<Obj>>) {
+        let (kl, kn) = (self.k_length, self.kk.name);
+        let len = match &m.borrow().kind { Kind::NatD(Nat::PFn(k), _) => match k { 0..=7 => 1.0, 10 => 2.0, _ => 0.0 }, _ => 0.0 };
+        let mut mb = m.borrow_mut();
+        if mb.hidden.contains(&FMAT) { return; }
+        mb.hidden.push(FMAT);
+        for (k, v) in [(kl, V::F(len)), (kn, V::S("".into()))] { mb.props.push((k, v)); mb.hidden.push(k); mb.set_flag(k, RO_BIT, true); }
     }
     pub(super) fn nat_obj(&mut self, n: Nat) -> Rc<RefCell<Obj>> {
         if let Some(m) = self.nat_objs.get(&n) { return m.clone(); }

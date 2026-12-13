@@ -18,7 +18,7 @@ pub(super) enum Nat {
     MB(u8), MGet, MSet, MHas, MDelete, MClear, MForEach, MKeys, MValues, MEntries, MSize, SAdd, SUnion, SInter, SDiff, SSymDiff, SSubset, SSuperset, SDisjoint,
     ItNext, RetThis, SpeciesGet, JParse, JStringify, DateNow, DateM(u8), EncURI(bool), DecURI, LogErr, Escape, Unescape,
     GSlot(u32, u32), GSlotSet(u32, u32),
-    PromiseCtor, PThen, PCatch, PFinally, PResolveS, PRejectS, PAll(u8), PWithResolvers, PFn(u8), QueueMicro, SetTimer(u8), ClearTimer, PerfNow, IdleLeft,
+    PromiseCtor, PThen, PCatch, PFinally, PResolveS, PRejectS, PAll(u8), PWithResolvers, PTry, PFn(u8), QueueMicro, SetTimer(u8), ClearTimer, PerfNow, IdleLeft,
     ABufCtor, ABufLen, ABufSlice, ABufIsView, TACtor(u8), TAFrom(u8), TAOf(u8), TALen, TAByteLen, TAByteOff, TABuf, TASet, TASub, DVCtor, DVGet(u8), DVSet(u8),
     TEncCtor, TDecCtor, TEncode, TDecode, Btoa, Atob, CopyWithin,
     HostParse, HostExec, HostFetch, HostFetchAsync, HostConstruct, HostSetProto, Eval, ImportMeta, ImportDyn,
