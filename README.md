@@ -2,7 +2,7 @@
 
 Свой браузер на Rust: свой JS-движок, свой разбор CSS и раскладка, своё окно. Без V8 и без Blink.
 
-Версия `0.1.0-alpha.2`, этап **alpha** (исследование: внутри всё может меняться). Лицензия [PolyForm Noncommercial](LICENSE.md). [Версии](VERSIONING.md) · [журнал изменений](CHANGELOG.md) · [English](#english)
+Версия `0.1.0-alpha.3`, этап **alpha** (исследование: внутри всё может меняться). Лицензия [PolyForm Noncommercial](LICENSE.md). [Версии](VERSIONING.md) · [журнал изменений](CHANGELOG.md) · [English](#english)
 
 ## Зачем
 
@@ -78,7 +78,7 @@ cd layout && cargo test --release --bin browser              # окно: про�
 
 **The idea.** A browser receives a site's real JS, HTML and CSS, translates the JS on the fly into its own compact stack-machine bytecode, compresses that bytecode with a grammar-based dictionary (Re-Pair), and **executes it directly from the compressed stream**, never decompressing it ahead of time. YouTube's real 86 page scripts (about 17 MB of source) are the benchmark.
 
-**Version:** `0.1.0-alpha.2`, stage **alpha** (early research). Stages: alpha → beta (stable variants) → 1.0.0 (working browser); see [VERSIONING.md](VERSIONING.md) and [CHANGELOG.md](CHANGELOG.md).
+**Version:** `0.1.0-alpha.3`, stage **alpha** (early research). Stages: alpha → beta (stable variants) → 1.0.0 (working browser); see [VERSIONING.md](VERSIONING.md) and [CHANGELOG.md](CHANGELOG.md).
 
 **Status, December 2026:**
 - All of YouTube's JS translates. The compressed form is 9.2 MB, against 16.9 MB of source text that V8 keeps alongside its own bytecode.
