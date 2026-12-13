@@ -18,6 +18,7 @@ a:link { color: #0000ee; text-decoration: underline }
 u, ins { text-decoration: underline }
 s, strike, del { text-decoration: line-through }
 head, script, style, link, meta, title, template, noscript, base, datalist, param, source, track, area, map, [hidden], dialog:not([open]) { display: none }
+details:not([open]) > :not(summary) { display: none }
 body { margin: 8px }
 p, blockquote, figure, dl, ul, ol, menu { margin-top: 1em; margin-bottom: 1em }
 ul, ol, menu { padding-left: 40px }
@@ -45,6 +46,7 @@ tr { display: flex }
 td, th { display: block; flex: 1 1 0; padding: 1px; min-width: 0 }
 th { font-weight: bold; text-align: center }
 caption { text-align: center }
+center { text-align: -webkit-center }
 hr { border: 1px inset; margin: .5em auto }
 "#;
 

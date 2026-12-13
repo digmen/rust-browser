@@ -1,6 +1,5 @@
 //! Таблицы стилей страницы: `<link rel=stylesheet>` скачиваются (один раз, параллельно)
 //! и кладутся файлами в кэш, откуда их читает раскладка.
-use crate::url::resolve;
 use layout::html::Node;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
@@ -21,7 +20,8 @@ pub fn stylesheets(dom: &[Node], page_url: &str, have: &mut HashMap<String, Stri
         .iter()
         .filter(|n| n.tag == "link" && n.attr("rel").is_some_and(|r| r.contains("stylesheet")))
         .filter_map(|n| n.attr("href"))
-        .map(|h| (h, resolve(page_url, h)))
+        // адрес страницы без пути (`https://хост`) общий resolve из url.rs склеивает неверно, поэтому берём разбор адресов картинок
+        .filter_map(|h| Some((h, layout::paint::resolve(page_url, h)?)))
         .collect();
 
     // новые адреса: файл есть в кэше — берём его, иначе скачиваем

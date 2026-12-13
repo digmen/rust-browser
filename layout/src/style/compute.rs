@@ -36,12 +36,23 @@ pub(super) fn list_type(v: &str) -> Option<u8> {
     })
 }
 
+/// Адрес из первого `url(…)` значения css (в кавычках или без).
+fn css_url(v: &str) -> Option<String> {
+    let rest = v[v.find("url(")? + 4..].trim_start();
+    let u = match rest.chars().next()? {
+        q @ ('"' | '\'') => rest[1..].split(q).next()?,
+        _ => rest.split(')').next()?,
+    };
+    let u = u.trim();
+    (!u.is_empty()).then(|| u.to_string())
+}
+
 fn kw(map: &HashMap<String, String>, k: &str) -> Option<String> {
     map.get(k).map(|s| s.trim().to_ascii_lowercase())
 }
 
 /// Свойства сетки: шаблон контейнера и положение элемента.
-fn grid_props(map: &HashMap<String, String>, s: &mut Style, c: &Ctx) {
+fn grid_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c: &Ctx) {
     let get = |k: &str| map.get(k).map(|v| v.trim()).filter(|v| !v.is_empty());
     if matches!(s.display, Disp::Grid | Disp::InlineGrid) {
         let def = GridDef {
@@ -49,6 +60,7 @@ fn grid_props(map: &HashMap<String, String>, s: &mut Style, c: &Ctx) {
             rows: get("grid-template-rows").map(|v| grid::parse_tracks(v, c)).unwrap_or_default(),
             auto_rows: get("grid-auto-rows").map(|v| grid::parse_plain_tracks(v, c)).unwrap_or_default(),
             auto_cols: get("grid-auto-columns").map(|v| grid::parse_plain_tracks(v, c)).unwrap_or_default(),
+            areas: get("grid-template-areas").map(grid::parse_areas).unwrap_or_default(),
         };
         s.grid = Some(Rc::new(def));
     }
@@ -66,13 +78,29 @@ fn grid_props(map: &HashMap<String, String>, s: &mut Style, c: &Ctx) {
             None => Place::default(),
         }
     };
+    // grid-area: имя — область из grid-template-areas родителя
+    let named = match area.as_slice() {
+        [name] if !name.chars().next().map_or(true, |ch| ch.is_ascii_digit() || ch == '-') && *name != "auto" && !name.starts_with("span") => {
+            parent.grid.as_ref().and_then(|g| g.areas.get(*name)).copied()
+        }
+        _ => None,
+    };
     let (rp, cp) = match area.len() {
+        _ if named.is_some() => (None, None),
         4 => (Some((area[0], area[2])), Some((area[1], area[3]))),
         2 => (Some((area[0], "auto")), Some((area[1], "auto"))),
         _ => (None, None),
     };
     s.grid_col = axis("grid-column", "grid-column-start", "grid-column-end", cp);
     s.grid_row = axis("grid-row", "grid-row-start", "grid-row-end", rp);
+    if let Some((rows, cols)) = named {
+        if get("grid-column").is_none() && get("grid-column-start").is_none() {
+            s.grid_col = cols;
+        }
+        if get("grid-row").is_none() && get("grid-row-start").is_none() {
+            s.grid_row = rows;
+        }
+    }
 }
 
 pub(super) fn compute(
@@ -110,7 +138,9 @@ fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env:
     s.nowrap = parent.nowrap;
     s.pre = parent.pre;
     s.visible = parent.visible;
-    s.text_align = parent.text_align;
+    // таблица внутри <center> не наследует центрирование текста (как в режиме совместимости у Chrome)
+    s.text_align = if nd.tag == "table" && parent.text_align == 3 { 0 } else { parent.text_align };
+    s.text_transform = parent.text_transform;
     s.deco = parent.deco;
     s.list = parent.list;
     let pc = Ctx { fs: parent.font_size, rem: ROOT_FS.with(|r| *r.borrow()), vw: env.vw, vh: env.vh };
@@ -191,9 +221,19 @@ fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env:
     if let Some(v) = kw(map, "visibility") {
         s.visible = v == "visible";
     }
+    if let Some(v) = kw(map, "text-transform") {
+        s.text_transform = match v.as_str() {
+            "uppercase" => 1,
+            "lowercase" => 2,
+            "capitalize" => 3,
+            _ => 0,
+        };
+    }
     if let Some(v) = kw(map, "text-align") {
         s.text_align = match v.as_str() {
-            "center" | "-webkit-center" => 1,
+            "center" => 1,
+            // -webkit-center (тег <center>) ещё и центрирует узкие блоки-дети
+            "-webkit-center" => 3,
             "right" | "end" | "-webkit-right" => 2,
             _ => 0,
         };
@@ -331,7 +371,7 @@ fn layout_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c:
         Some("normal") | None => Val::Px(0.0),
         Some(v) => parse_len(v, &c).unwrap_or(Val::Px(0.0)),
     };
-    grid_props(map, s, c);
+    grid_props(map, parent, s, c);
     s.order = map.get("order").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
 }
 
@@ -346,6 +386,15 @@ fn paint_props(map: &HashMap<String, String>, s: &mut Style, c: &Ctx) {
             s.bg = col;
         }
     }
+    // картинка фона на всю коробку: cover, 100% или no-repeat (плитки и спрайты не трогаем)
+    let bg_size = kw(map, "background-size").unwrap_or_default();
+    let fills = bg_size.starts_with("cover") || bg_size.starts_with("contain") || bg_size.starts_with("100%");
+    if fills || kw(map, "background-repeat").map_or(false, |r| r.starts_with("no-repeat")) {
+        s.bg_url = map.get("background-image").and_then(|v| css_url(v));
+    }
+    s.mask_url = ["mask-image", "-webkit-mask-image", "mask", "-webkit-mask"]
+        .iter()
+        .find_map(|k| map.get(*k).and_then(|v| css_url(v)));
     if let Some(v) = map.get("background-image").filter(|g| g.contains("gradient(")) {
         s.bg_grad = super::gradient::parse(v, &c, s.color);
         // градиенты, которых мы не разбираем (радиальные, повторяющиеся): берём первый цвет, чтобы плашка не пропала
