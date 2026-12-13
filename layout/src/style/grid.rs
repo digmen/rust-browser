@@ -38,6 +38,8 @@ pub struct GridDef {
     /// размеры неявных рядов (`grid-auto-rows`), по кругу
     pub auto_rows: Vec<Track>,
     pub auto_cols: Vec<Track>,
+    /// `grid-template-areas`: имя области → (ряды, колонки)
+    pub areas: std::collections::HashMap<String, (Place, Place)>,
 }
 
 /// Положение по одной оси: `start` — номер линии с 1 (0 — не задан), `span` — сколько дорожек занимает.
@@ -143,6 +145,35 @@ pub fn parse_tracks(v: &str, c: &Ctx) -> Vec<TrackItem> {
         }
     }
     out
+}
+
+/// `grid-template-areas: "шапка шапка" "меню текст"` → имя области → (ряды, колонки); точка — пустая ячейка.
+pub fn parse_areas(v: &str) -> std::collections::HashMap<String, (Place, Place)> {
+    let mut rows: Vec<Vec<String>> = vec![];
+    for (i, seg) in v.replace('\'', "\"").split('"').enumerate() {
+        if i % 2 == 1 {
+            rows.push(seg.split_whitespace().map(str::to_string).collect());
+        }
+    }
+    // [первый ряд, первая колонка, последний ряд, последняя колонка]
+    let mut bounds: std::collections::HashMap<String, [u32; 4]> = std::collections::HashMap::new();
+    for (ri, row) in rows.iter().enumerate() {
+        for (ci, name) in row.iter().enumerate() {
+            if name.starts_with('.') {
+                continue;
+            }
+            let (r, c) = (ri as u32 + 1, ci as u32 + 1);
+            let e = bounds.entry(name.clone()).or_insert([r, c, r, c]);
+            e[0] = e[0].min(r);
+            e[1] = e[1].min(c);
+            e[2] = e[2].max(r);
+            e[3] = e[3].max(c);
+        }
+    }
+    bounds
+        .into_iter()
+        .map(|(k, e)| (k, (Place { start: e[0], span: e[2] - e[0] + 1 }, Place { start: e[1], span: e[3] - e[1] + 1 })))
+        .collect()
 }
 
 /// Простой список дорожек без repeat — для `grid-auto-rows`.

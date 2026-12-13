@@ -41,7 +41,7 @@ fn kw(map: &HashMap<String, String>, k: &str) -> Option<String> {
 }
 
 /// Свойства сетки: шаблон контейнера и положение элемента.
-fn grid_props(map: &HashMap<String, String>, s: &mut Style, c: &Ctx) {
+fn grid_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c: &Ctx) {
     let get = |k: &str| map.get(k).map(|v| v.trim()).filter(|v| !v.is_empty());
     if matches!(s.display, Disp::Grid | Disp::InlineGrid) {
         let def = GridDef {
@@ -49,6 +49,7 @@ fn grid_props(map: &HashMap<String, String>, s: &mut Style, c: &Ctx) {
             rows: get("grid-template-rows").map(|v| grid::parse_tracks(v, c)).unwrap_or_default(),
             auto_rows: get("grid-auto-rows").map(|v| grid::parse_plain_tracks(v, c)).unwrap_or_default(),
             auto_cols: get("grid-auto-columns").map(|v| grid::parse_plain_tracks(v, c)).unwrap_or_default(),
+            areas: get("grid-template-areas").map(grid::parse_areas).unwrap_or_default(),
         };
         s.grid = Some(Rc::new(def));
     }
@@ -66,13 +67,29 @@ fn grid_props(map: &HashMap<String, String>, s: &mut Style, c: &Ctx) {
             None => Place::default(),
         }
     };
+    // grid-area: имя — область из grid-template-areas родителя
+    let named = match area.as_slice() {
+        [name] if !name.chars().next().map_or(true, |ch| ch.is_ascii_digit() || ch == '-') && *name != "auto" && !name.starts_with("span") => {
+            parent.grid.as_ref().and_then(|g| g.areas.get(*name)).copied()
+        }
+        _ => None,
+    };
     let (rp, cp) = match area.len() {
+        _ if named.is_some() => (None, None),
         4 => (Some((area[0], area[2])), Some((area[1], area[3]))),
         2 => (Some((area[0], "auto")), Some((area[1], "auto"))),
         _ => (None, None),
     };
     s.grid_col = axis("grid-column", "grid-column-start", "grid-column-end", cp);
     s.grid_row = axis("grid-row", "grid-row-start", "grid-row-end", rp);
+    if let Some((rows, cols)) = named {
+        if get("grid-column").is_none() && get("grid-column-start").is_none() {
+            s.grid_col = cols;
+        }
+        if get("grid-row").is_none() && get("grid-row-start").is_none() {
+            s.grid_row = rows;
+        }
+    }
 }
 
 pub(super) fn compute(
@@ -343,7 +360,7 @@ fn layout_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c:
         Some("normal") | None => Val::Px(0.0),
         Some(v) => parse_len(v, &c).unwrap_or(Val::Px(0.0)),
     };
-    grid_props(map, s, c);
+    grid_props(map, parent, s, c);
     s.order = map.get("order").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
 }
 
