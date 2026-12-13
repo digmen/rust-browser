@@ -35,6 +35,7 @@ impl SceneBuilder {
     /// `fonts` — пути к обычному и полужирному шрифтам (поток читает свои метрики).
     pub fn new(fonts: (String, String), on_built: impl Fn(Built) + Send + 'static) -> SceneBuilder {
         let (tx, rx) = channel::<Job>();
+        let retry = tx.clone();
         std::thread::spawn(move || {
             let metrics = Fonts::from_files(&fonts.0, &fonts.1);
             // разобранные стили живут между кадрами: пока css и размер окна те же, заново их не разбираем
@@ -46,6 +47,17 @@ impl SceneBuilder {
                 }
                 let t = Instant::now();
                 let scene = build_cached(&job.page, &metrics, job.vw, job.vh, job.sc, &mut cache);
+                // картинки без width/height: узнаём их размеры в фоне и раскладываем страницу заново
+                let urls = layout::paint::unsized_img_urls(&job.page);
+                if !urls.is_empty() {
+                    let again = Job { seq: job.seq, page: job.page.clone(), vw: job.vw, vh: job.vh, sc: job.sc };
+                    let retry = retry.clone();
+                    std::thread::spawn(move || {
+                        if layout::paint::probe_sizes(&urls) {
+                            let _ = retry.send(again);
+                        }
+                    });
+                }
                 on_built(Built { seq: job.seq, page: job.page, scene, ms: t.elapsed().as_secs_f64() * 1000.0 });
             }
         });

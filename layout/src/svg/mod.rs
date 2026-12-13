@@ -81,6 +81,42 @@ pub fn collect(dom: &[Node], st: &[Style], n: usize) -> Option<Svg> {
     (!shapes.is_empty()).then_some(Svg { vb, shapes })
 }
 
+/// Похожи ли байты на отдельный svg-файл (а не на растровую картинку).
+pub fn is_svg_file(bytes: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(2048)]);
+    head.contains("<svg")
+}
+
+/// Разобранный svg-файл: фигуры и собственный размер (width/height, иначе размер viewBox).
+fn parse_file(bytes: &[u8]) -> Option<(Svg, u32, u32)> {
+    let src = String::from_utf8_lossy(bytes);
+    let dom = crate::html::parse(&src);
+    let n = dom.iter().position(|x| x.tag == "svg")?;
+    let st = vec![Style::initial(); dom.len()];
+    let g = collect(&dom, &st, n)?;
+    let [_, _, vw, vh] = g.vb;
+    let root = &dom[n];
+    let pos = |v: Option<f32>| v.filter(|x| *x > 0.0);
+    let (w, h) = match (pos(px_attr(root, "width")), pos(px_attr(root, "height"))) {
+        (Some(w), Some(h)) => (w, h),
+        (Some(w), None) => (w, w * vh / vw),
+        (None, Some(h)) => (h * vw / vh, h),
+        (None, None) => (vw, vh),
+    };
+    Some((g, w.ceil().clamp(1.0, 2048.0) as u32, h.ceil().clamp(1.0, 2048.0) as u32))
+}
+
+/// Собственный размер svg-файла.
+pub fn file_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    parse_file(bytes).map(|(_, w, h)| (w, h))
+}
+
+/// Svg-файл, нарисованный в картинку своего собственного размера (для `<img src="….svg">`).
+pub fn file_img(bytes: &[u8]) -> Option<crate::paint::Img> {
+    let (g, w, h) = parse_file(bytes)?;
+    Some(raster(&g, w, h))
+}
+
 /// Что дочерние элементы получают от родителя.
 #[derive(Clone, Copy)]
 struct Inherited<'a> {

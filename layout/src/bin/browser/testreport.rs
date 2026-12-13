@@ -30,6 +30,8 @@ fn paint_into(buf: &mut [u32], s: &Scene, scroll: f32, faces: &mut Typefaces, im
 /// Раскладка кадра и отчёты по отладочным переменным. Возвращает сцену.
 pub fn show(page: &Page, faces: &mut Typefaces, scroll: f32) -> Scene {
     let (vw, vh) = (VIEWPORT.0 as f32, VIEWPORT.1 as f32);
+    // как в окне: размеры картинок без width/height узнаём заранее, чтобы раскладка дала им место
+    layout::paint::probe_sizes(&layout::paint::unsized_img_urls(page));
     let t = Instant::now();
     let s = build(page, &faces.metrics, vw, vh, 1.0);
     println!(
