@@ -44,6 +44,20 @@ jobs:
           lines=$(echo "$summary" | sed -E 's/.*совпало: ([0-9]+) из.*/\1/')
           echo "полностью: $full, строк: $lines"
           [ "$full" -ge 101 ] && [ "$lines" -ge 1738 ]
+      # Проверка отложенных операторов: те же тесты, но все операторы тел функций строятся из арены по требованию.
+      # Сравнивается с прогоном с теми же настройками, но без откладывания; результаты обязаны совпасть.
+      - name: Тесты движка с отложенными операторами (сверка)
+        continue-on-error: true
+        env:
+          TMO: 600
+          JSVM_DEFER_STRESS: "1"
+          JSVM_DEFER_SRC: "0"
+        run: |
+          JSVM_DEFER=1 bash jspack/tests/run.sh -v > /tmp/def_on.txt 2>&1 || true
+          JSVM_DEFER=0 bash jspack/tests/run.sh -v > /tmp/def_off.txt 2>&1 || true
+          grep "тестов пройдено" /tmp/def_on.txt /tmp/def_off.txt || true
+          if diff /tmp/def_off.txt /tmp/def_on.txt > /tmp/def_diff.txt; then echo "СВЕРКА: РАВНО"; else echo "СВЕРКА: РАЗНО"; head -60 /tmp/def_diff.txt; exit 1; fi
+        shell: bash
       # Модули ES: отдельный счёт, пока только печать (планка движка выше считается без них)
       - name: Тесты модулей ES (только печать)
         continue-on-error: true

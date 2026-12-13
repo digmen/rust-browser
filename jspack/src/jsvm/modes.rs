@@ -123,7 +123,12 @@ let psrc = std::fs::read_to_string(prog).unwrap();
 let lz = std::env::var("JSVM_LAZY").map_or(false, |v| v == "1");
 if lz { vm.host.lazy_thr = 1; cp.cur_src = Some(Rc::from(psrc.as_str())); cp.cur_shift = 0; cp.slice = true; }
 if psrc.len() < 4_000_000 { EARLY.store(true, std::sync::atomic::Ordering::Relaxed); }
-let Some(v) = parse_tree_opt(&psrc, if lz { 1 } else { 0 }, false) else { eprintln!("необработанное исключение: SyntaxError: {}", LAST_ERR.lock().unwrap()); std::process::exit(1); };
+// JSVM_DEFER_STRESS=1 — проверка отложенных операторов на тестах: ничего не выносим в заглушки, откладываем всё от JSVM_DEFER байт (JSVM_DEFER_SRC=0 — для любых размеров)
+let stress = std::env::var("JSVM_DEFER_STRESS").map_or(false, |v| v == "1");
+DEFER_OK.store(stress, std::sync::atomic::Ordering::Relaxed);
+let pt = parse_tree_opt(&psrc, if lz { 1 } else if stress { 1 << 30 } else { 0 }, false);
+DEFER_OK.store(false, std::sync::atomic::Ordering::Relaxed);
+let Some(v) = pt else { eprintln!("необработанное исключение: SyntaxError: {}", LAST_ERR.lock().unwrap()); std::process::exit(1); };
 EARLY.store(false, std::sync::atomic::Ordering::Relaxed);
 let (pfid, top) = load_script(vm, cp, &v, plain, nofuse, st);
 drop(v); cp.cur_src = None; cp.slice = false; mem_dbg("loaded");

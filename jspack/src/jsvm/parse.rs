@@ -61,6 +61,10 @@ pub(super) fn parse_tree_opt(src: &str, thr: u32, root: bool) -> Option<Value> {
             if std::env::var("PROG_DBG").is_ok() { eprintln!("MEM parse: предразбор не подошёл, разбираем целиком"); }
         }
     }
+    // отложенные операторы и без предразбора, но только для больших скриптов (арене нужен свой текст: копия)
+    if thr > 0 && !root && DEFER_OK.load(std::sync::atomic::Ordering::Relaxed) && defer_min().is_some() && src.len() >= std::env::var("JSVM_DEFER_SRC").ok().and_then(|v| v.parse().ok()).unwrap_or(200_000usize) {
+        return parse_with(src, std::borrow::Cow::Owned(src.to_string()), thr, root, &[], true);
+    }
     parse_with(src, std::borrow::Cow::Borrowed(src), thr, root, &[], false)
 }
 fn first_diff(a: &Value, b: &Value, path: &mut String) -> bool {
