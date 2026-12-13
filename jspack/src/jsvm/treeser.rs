@@ -32,6 +32,7 @@ impl jtree::Lazy for Def {
     fn id(&self) -> usize { self.p as usize }
     fn summary(&self) -> &jtree::Summ { self.sum.get_or_init(|| Box::new(summarize(&jtree::Lazy::force(self)))) }
 }
+pub(super) static BIGGEST: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
 pub(super) static DEFERRED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 pub(super) struct TS { buf: CodeBuffer, fmt: CompactFormatter, res: Option<Value>, holder: Option<Arc<Holder>>, thr: u32, no_defer: u32, defer_next: bool }
@@ -113,6 +114,7 @@ impl SequenceSerializer for TSeq<'_> {
             if sp.end - sp.start >= self.ts.thr && !matches!(st, oxc::ast::ast::Statement::FunctionDeclaration(_)) {
                 let h = self.ts.holder.clone().unwrap();
                 DEFERRED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if sp.end - sp.start > 100_000 { BIGGEST.lock().unwrap().push((sp.end - sp.start, sp.start)); }
                 self.v.push(Value::Deferred(Box::new(Def { h, p: st as *const _, thr: self.ts.thr, sum: std::sync::OnceLock::new() })));
                 return;
             }
