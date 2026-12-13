@@ -1,0 +1,17 @@
+bb undefined b b true
+b
+[a][b]
+SyntaxError
+SyntaxError
+SyntaxError
+x
+x
+x
+x
+true
+SyntaxError
+SyntaxError
+SyntaxError
+a null
+0,1
+0,1

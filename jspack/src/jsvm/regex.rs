@@ -77,8 +77,9 @@ impl VM {
     }
     pub(super) fn groups_obj(&mut self, s: &Txt, m: &Caps, names: &[(String, usize)]) -> V {
         if names.is_empty() { return V::U; }
-        let o = new_o(&self.pr.object, Kind::Plain);
-        for (nm, g) in names { let k = self.ks(nm); let v = m[*g].map_or(V::U, |(a, b)| s.sub(a, b)); self.define_own(&o, k, v, false); }
+        let o = new_o(&V::N, Kind::Plain);
+        let mut seen: Vec<&str> = Vec::new();
+        for (nm, g) in names { if seen.contains(&nm.as_str()) { if m[*g].is_none() { continue; } } else { seen.push(nm); } let k = self.ks(nm); let v = m[*g].map_or(V::U, |(a, b)| s.sub(a, b)); self.define_own(&o, k, v, false); }
         o
     }
     pub(super) fn re_names(&mut self, r: &ReObj) -> Vec<(String, usize)> { self.compiled(r).map_or(Vec::new(), |x| x.names.clone()) }
@@ -112,7 +113,7 @@ impl VM {
                 39 => Some((Some((me, s.len())), 2)),
                 60 if !names.is_empty() => (i + 2..rep.len()).find(|&p| rep.unit(p) == 62).map(|p| {
                     let nm: String = String::from_utf16_lossy(&(i + 2..p).map(|t| rep.unit(t)).collect::<Vec<_>>());
-                    (names.iter().find(|x| x.0 == nm).and_then(|&(_, g)| m[g]), p + 1 - i)
+                    (names.iter().filter(|x| x.0 == nm).find_map(|&(_, g)| m[g]), p + 1 - i)
                 }),
                 _ if d(n) => {
                     let one = (n - 48) as usize;

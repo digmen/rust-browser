@@ -414,8 +414,9 @@ impl VM {
                 let ia = Rc::new(RefCell::new(pairs));
                 let kg = self.ks("groups");
                 let g = if names.is_empty() { V::U } else {
-                    let o = new_o(&self.pr.object, Kind::Plain);
-                    for (nm, gi) in names { let k = self.ks(nm); let pv = m[*gi].map_or(V::U, |(p, q)| arr(vec![V::F(p as f64), V::F(q as f64)])); self.define_own(&o, k, pv, false); }
+                    let o = new_o(&V::N, Kind::Plain);
+                    let mut seen: Vec<&str> = Vec::new();
+                    for (nm, gi) in names { if seen.contains(&nm.as_str()) { if m[*gi].is_none() { continue; } } else { seen.push(nm); } let k = self.ks(nm); let pv = m[*gi].map_or(V::U, |(p, q)| arr(vec![V::F(p as f64), V::F(q as f64)])); self.define_own(&o, k, pv, false); }
                     o
                 };
                 self.arr_set_extra(&ia, kg, g);

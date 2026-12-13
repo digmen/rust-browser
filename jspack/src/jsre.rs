@@ -15,6 +15,7 @@ enum Node {
     Rep { n: Box<Node>, min: u32, max: u32, greedy: bool, c0: usize, c1: usize },
     Back(usize),
     NamedBack(String),
+    BackM(Vec<usize>),
     Look { n: Box<Node>, ahead: bool, neg: bool },
     Mod { n: Box<Node>, ic: Option<bool>, ml: Option<bool>, da: Option<bool> },
 }
@@ -71,7 +72,7 @@ fn canon(c: u32, unicode: bool) -> u32 {
 
 enum CsOp { Ch(u32), Set(Vec<(u32, u32)>, Vec<Vec<u32>>) }
 
-struct P<'a> { s: &'a [char], i: usize, u: bool, v: bool, union_n: usize, wk: u8, ncap_total: usize, cap: usize, names: Vec<(String, usize)>, has_named: bool }
+struct P<'a> { s: &'a [char], i: usize, u: bool, v: bool, union_n: usize, wk: u8, ncap_total: usize, cap: usize, names: Vec<(String, usize)>, has_named: bool, scope: Vec<String> }
 
 impl<'a> P<'a> {
     fn peek(&self) -> Option<char> { self.s.get(self.i).copied() }
@@ -80,8 +81,11 @@ impl<'a> P<'a> {
     fn err<T>(&self, m: &str) -> Result<T, String> { Err(format!("{} в позиции {}", m, self.i)) }
 
     fn alt(&mut self) -> Result<Node, String> {
-        let mut alts = vec![self.seq()?];
-        while self.eat('|') { alts.push(self.seq()?); }
+        // одинаковые имена групп допустимы только в разных ветках одной альтернации
+        let base = self.scope.len(); let mut union: Vec<String> = Vec::new();
+        let mut alts = vec![self.seq()?]; union.extend(self.scope.drain(base..));
+        while self.eat('|') { alts.push(self.seq()?); union.extend(self.scope.drain(base..)); }
+        self.scope.extend(union);
         Ok(if alts.len() == 1 { alts.pop().unwrap() } else { Node::Alt(alts) })
     }
     fn seq(&mut self) -> Result<Node, String> {
@@ -138,10 +142,10 @@ impl<'a> P<'a> {
                         Some('=') | Some('!') => { let neg = self.peek() == Some('!'); self.i += 1; Node::Look { n: Box::new(self.alt()?), ahead: true, neg } }
                         Some('<') if matches!(self.at(1), Some('=') | Some('!')) => { let neg = self.at(1) == Some('!'); self.i += 2; Node::Look { n: Box::new(self.alt()?), ahead: false, neg } }
                         Some('<') => {
-                            self.i += 1; let st = self.i;
-                            while self.peek().map_or(false, |c| c != '>') { self.i += 1; }
-                            let name: String = self.s[st..self.i].iter().collect();
-                            if !self.eat('>') || name.is_empty() { return self.err("плохое имя группы"); }
+                            self.i += 1;
+                            let name = self.group_name()?;
+                            if self.scope.contains(&name) { return self.err("повтор имени группы"); }
+                            self.scope.push(name.clone());
                             self.cap += 1; let idx = self.cap; self.names.push((name, idx));
                             Node::Group(Box::new(self.alt()?), Some(idx))
                         }
@@ -188,6 +192,27 @@ impl<'a> P<'a> {
     }
     fn hex(&mut self, n: usize) -> Option<u32> {
         let mut v = 0; for k in 0..n { v = v * 16 + self.at(k)?.to_digit(16)?; } self.i += n; Some(v)
+    }
+    // имя группы после «<» до «>»: ID_Start ID_Continue*, допускает \uXXXX, \u{...} и суррогатные пары в любом режиме
+    fn group_name(&mut self) -> Result<String, String> {
+        let (ids, idc) = (uni_lookup("b:ID_Start").unwrap_or_default(), uni_lookup("b:ID_Continue").unwrap_or_default());
+        let inr = |r: &Vec<(u32, u32)>, c: u32| r.iter().any(|&(a, b)| a <= c && c <= b);
+        let mut name = String::new();
+        loop {
+            let Some(c) = self.peek() else { return self.err("плохое имя группы") };
+            self.i += 1;
+            if c == '>' { break; }
+            let cp = if c == '\\' {
+                if !self.eat('u') { return self.err("плохое имя группы"); }
+                let save = self.u; self.u = true; let v = self.uesc(); self.u = save;
+                match v { Some(v) => v, None => return self.err("плохое имя группы") }
+            } else { c as u32 };
+            let ok = match char::from_u32(cp) { None => false, Some(ch) => if name.is_empty() { ch == '$' || ch == '_' || inr(&ids, cp) } else { ch == '$' || ch == '\u{200c}' || ch == '\u{200d}' || inr(&idc, cp) } };
+            if !ok { return self.err("плохое имя группы"); }
+            name.push(char::from_u32(cp).unwrap());
+        }
+        if name.is_empty() { return self.err("плохое имя группы"); }
+        Ok(name)
     }
     // \u: возвращает знак; в режиме u склеивает суррогатную пару и понимает \u{...}
     fn uesc(&mut self) -> Option<u32> {
@@ -259,8 +284,7 @@ impl<'a> P<'a> {
             Some('k') if self.has_named || self.u => {
                 self.i += 1;
                 if !self.eat('<') { return self.err("плохое \\k"); }
-                let st = self.i; while self.peek().map_or(false, |c| c != '>') { self.i += 1; }
-                let name: String = self.s[st..self.i].iter().collect(); self.i += 1;
+                let name = self.group_name()?;
                 return Ok(Node::NamedBack(name));
             }
             _ => {}
@@ -522,13 +546,13 @@ impl Regex {
         let s: Vec<char> = pattern.chars().collect();
         let (ncap_total, has_named) = count_caps(&s);
         let u = f[4] || f[7];
-        let mut p = P { s: &s, i: 0, u, v: f[7], union_n: 0, wk: 0, ncap_total, cap: 0, names: Vec::new(), has_named };
+        let mut p = P { s: &s, i: 0, u, v: f[7], union_n: 0, wk: 0, ncap_total, cap: 0, names: Vec::new(), has_named, scope: Vec::new() };
         let mut root = p.alt()?;
         if p.i < s.len() { return p.err("лишняя скобка"); }
         let names = p.names;
         fn fix(n: &mut Node, names: &[(String, usize)]) -> Result<(), String> {
             match n {
-                Node::NamedBack(nm) => { let i = names.iter().find(|x| &x.0 == nm).ok_or_else(|| format!("нет группы {}", nm))?.1; *n = Node::Back(i); }
+                Node::NamedBack(nm) => { let v: Vec<usize> = names.iter().filter(|x| &x.0 == nm).map(|x| x.1).collect(); if v.is_empty() { return Err(format!("нет группы {}", nm)); } *n = if v.len() == 1 { Node::Back(v[0]) } else { Node::BackM(v) }; }
                 Node::Group(x, _) | Node::Rep { n: x, .. } | Node::Look { n: x, .. } | Node::Mod { n: x, .. } => fix(x, names)?,
                 Node::Seq(xs) | Node::Alt(xs) => for x in xs { fix(x, names)? },
                 _ => {}
@@ -662,6 +686,10 @@ impl<'a, T: Unit> M<'a, T> {
                 let st = if self.back { if i < len { return false; } i - len } else { if i + len > self.s.len() { return false; } i };
                 let same = (0..len).all(|t| { let (x, y) = (self.s[a + t].u(), self.s[st + t].u()); x == y || (self.ic && canon(x, self.re.unicode) == canon(y, self.re.unicode)) });
                 if same { k(self, if self.back { st } else { i + len }) } else { false }
+            }
+            Node::BackM(v) => {
+                let g = v.iter().copied().find(|&g| self.caps[2 * g] != usize::MAX).unwrap_or(v[0]);
+                self.m(&Node::Back(g), i, k)
             }
             Node::NamedBack(_) => unreachable!(),
             Node::Mod { n: x, ic, ml, da } => {
