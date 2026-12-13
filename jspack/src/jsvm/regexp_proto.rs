@@ -36,7 +36,7 @@ fn put_s(out: &mut Vec<u16>, s: &str) { out.extend(s.encode_utf16()); }
 
 impl VM {
     fn gp(&mut self, o: &V, k: u32) -> R<V> { let v = self.get_prop(o, k); if self.exc.is_some() { None } else { Some(v) } }
-    fn gps(&mut self, o: &V, k: &str) -> R<V> { let k = self.ks(k); self.gp(o, k) }
+    pub(super) fn gps(&mut self, o: &V, k: &str) -> R<V> { let k = self.ks(k); self.gp(o, k) }
     fn sp(&mut self, o: &V, k: &str, v: V) -> R<()> {
         let k = self.ks(k); self.set_prop(o, k, v);
         if let Some(m) = self.ro_fail.take() { if self.exc.is_none() { self.throw_err(1, &m); } }
@@ -94,7 +94,7 @@ impl VM {
             return Some(r);
         }
         if !matches!(rx, V::Re(_)) { return self.re_fail("RegExp exec method called on incompatible receiver"); }
-        let r = self.re_native(Nat::ReExec, rx.clone(), &[s.clone()]); if self.exc.is_some() { None } else { Some(r) }
+        let r = self.re_native(Nat::ReExec, rx.clone(), &[s.clone()], false); if self.exc.is_some() { None } else { Some(r) }
     }
     pub(super) fn re_proto_native(&mut self, n: Nat, this: V, args: &[V]) -> V {
         if n == Nat::ReEscape {

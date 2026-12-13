@@ -173,8 +173,18 @@ impl<'a> P<'a> {
             '\\' => self.escape()?,
             '*' | '+' | '?' => return self.err("квантификатор без выражения"),
             '{' if self.u => return self.err("одинокая {"),
+            '{' if self.brace_quant() => return self.err("квантификатор без выражения"),
+            ']' | '}' if self.u => return self.err("одинокая скобка"),
             c => self.lit(c as u32),
         })
+    }
+    // после «{»: дальше идёт цельный квантификатор n}, n,} или n,m}
+    fn brace_quant(&self) -> bool {
+        let mut j = self.i; let n0 = j;
+        while self.s.get(j).map_or(false, |c| c.is_ascii_digit()) { j += 1; }
+        if j == n0 { return false; }
+        if self.s.get(j) == Some(&',') { j += 1; while self.s.get(j).map_or(false, |c| c.is_ascii_digit()) { j += 1; } }
+        self.s.get(j) == Some(&'}')
     }
     fn hex(&mut self, n: usize) -> Option<u32> {
         let mut v = 0; for k in 0..n { v = v * 16 + self.at(k)?.to_digit(16)?; } self.i += n; Some(v)
@@ -508,6 +518,7 @@ impl Regex {
             let k = match c { 'g' => 0, 'i' => 1, 'm' => 2, 's' => 3, 'u' => 4, 'y' => 5, 'd' => 6, 'v' => 7, _ => return Err(format!("неизвестный флаг {}", c)) };
             if f[k] { return Err("повтор флага".into()); } f[k] = true;
         }
+        if f[4] && f[7] { return Err("флаги u и v вместе".into()); }
         let s: Vec<char> = pattern.chars().collect();
         let (ncap_total, has_named) = count_caps(&s);
         let u = f[4] || f[7];
@@ -531,7 +542,7 @@ impl Regex {
 
     // поиск с позиции start; результат — пары (начало, конец) для каждой группы
     pub fn exec<T: Unit>(&self, s: &[T], start: usize) -> Option<Vec<Option<(usize, usize)>>> {
-        let mut m = M { re: self, s, caps: vec![usize::MAX; self.ncap * 2], steps: 0, ic: self.icase, ml: self.multiline, da: self.dotall };
+        let mut m = M { re: self, s, caps: vec![usize::MAX; self.ncap * 2], steps: 0, ic: self.icase, ml: self.multiline, da: self.dotall, back: false };
         let mut st = start;
         while st <= s.len() {
             if let Some(fs) = &self.first {
@@ -571,7 +582,7 @@ impl Unit for u8 { #[inline(always)] fn u(self) -> u32 { self as u32 } }
 impl Unit for u16 { #[inline(always)] fn u(self) -> u32 { self as u32 } }
 type K<'k, 'a, T> = &'k mut dyn FnMut(&mut M<'a, T>, usize) -> bool;
 
-struct M<'a, T> { re: &'a Regex, s: &'a [T], caps: Vec<usize>, steps: u64, ic: bool, ml: bool, da: bool }
+struct M<'a, T> { re: &'a Regex, s: &'a [T], caps: Vec<usize>, steps: u64, ic: bool, ml: bool, da: bool, back: bool }
 
 fn line_term(c: u32) -> bool { matches!(c, 10 | 13 | 0x2028 | 0x2029) }
 fn is_word(c: u32) -> bool { matches!(c, 48..=57 | 65..=90 | 95 | 97..=122) }
@@ -585,9 +596,19 @@ impl<'a, T: Unit> M<'a, T> {
         }
         Some((c, 1))
     }
+    // знак перед позицией i (для просмотра назад)
+    fn at_back(&self, i: usize) -> Option<(u32, usize)> {
+        if i == 0 { return None; }
+        let c = self.s.get(i - 1)?.u();
+        if self.re.unicode && (0xdc00..0xe000).contains(&c) && i >= 2 {
+            let h = self.s[i - 2].u();
+            if (0xd800..0xdc00).contains(&h) { return Some((0x10000 + ((h - 0xd800) << 10) + (c - 0xdc00), 2)); }
+        }
+        Some((c, 1))
+    }
     // один знак (узел ширины 1): совпал ли и какой длины
     fn one(&self, n: &Node, i: usize) -> Option<usize> {
-        let (c, l) = self.at(i)?;
+        let (c, l) = if self.back { self.at_back(i)? } else { self.at(i)? };
         let ok = match n {
             Node::Char(x) => *x == c || (self.ic && canon(*x, self.re.unicode) == canon(c, self.re.unicode)),
             Node::Any => self.da || !line_term(c),
@@ -614,7 +635,7 @@ impl<'a, T: Unit> M<'a, T> {
         self.steps += 1;
         match n {
             Node::Empty => k(self, i),
-            Node::Char(_) | Node::Any | Node::Class(_) => match self.one(n, i) { Some(l) => k(self, i + l), None => false },
+            Node::Char(_) | Node::Any | Node::Class(_) => match self.one(n, i) { Some(l) => k(self, if self.back { i - l } else { i + l }), None => false },
             Node::Start => if i == 0 || (self.ml && line_term(self.s[i - 1].u())) { k(self, i) } else { false },
             Node::End => if i == self.s.len() || (self.ml && line_term(self.s[i].u())) { k(self, i) } else { false },
             Node::WordB(want) => { let b = self.word_at(i as isize - 1) != self.word_at(i as isize); if b == *want { k(self, i) } else { false } }
@@ -623,7 +644,7 @@ impl<'a, T: Unit> M<'a, T> {
                 let g = *g;
                 self.m(x, i, &mut |me: &mut M<'a, T>, j| {
                     let old = (me.caps[2 * g], me.caps[2 * g + 1]);
-                    me.caps[2 * g] = i; me.caps[2 * g + 1] = j;
+                    if me.back { me.caps[2 * g] = j; me.caps[2 * g + 1] = i; } else { me.caps[2 * g] = i; me.caps[2 * g + 1] = j; }
                     if k(me, j) { return true; }
                     me.caps[2 * g] = old.0; me.caps[2 * g + 1] = old.1; false
                 })
@@ -631,16 +652,16 @@ impl<'a, T: Unit> M<'a, T> {
             Node::Seq(xs) => self.seq(xs, i, k),
             Node::Alt(xs) => { for x in xs { if self.m(x, i, k) { return true; } } false }
             Node::Rep { n: x, min, max, greedy, c0, c1 } => {
-                if *c0 == *c1 && matches!(**x, Node::Char(_) | Node::Any | Node::Class(_)) { return self.rep_simple(x, *min, *max, *greedy, i, k); }
+                if !self.back && *c0 == *c1 && matches!(**x, Node::Char(_) | Node::Any | Node::Class(_)) { return self.rep_simple(x, *min, *max, *greedy, i, k); }
                 self.rep(x, *min, *max, *greedy, *c0, *c1, 0, i, k)
             }
             Node::Back(g) => {
                 let (a, b) = (self.caps[2 * g], self.caps[2 * g + 1]);
                 if a == usize::MAX { return k(self, i); }
                 let len = b - a;
-                if i + len > self.s.len() { return false; }
-                let same = (0..len).all(|t| { let (x, y) = (self.s[a + t].u(), self.s[i + t].u()); x == y || (self.ic && canon(x, self.re.unicode) == canon(y, self.re.unicode)) });
-                if same { k(self, i + len) } else { false }
+                let st = if self.back { if i < len { return false; } i - len } else { if i + len > self.s.len() { return false; } i };
+                let same = (0..len).all(|t| { let (x, y) = (self.s[a + t].u(), self.s[st + t].u()); x == y || (self.ic && canon(x, self.re.unicode) == canon(y, self.re.unicode)) });
+                if same { k(self, if self.back { st } else { i + len }) } else { false }
             }
             Node::NamedBack(_) => unreachable!(),
             Node::Mod { n: x, ic, ml, da } => {
@@ -658,8 +679,9 @@ impl<'a, T: Unit> M<'a, T> {
             }
             Node::Look { n: x, ahead, neg } => {
                 let saved = self.caps.clone();
-                let hit = if *ahead { self.m(x, i, &mut |_, _| true) }
-                    else { (0..=i).rev().any(|j| self.m(x, j, &mut |_, e| e == i)) };
+                let was = self.back; self.back = !*ahead;
+                let hit = self.m(x, i, &mut |_, _| true);
+                self.back = was;
                 if *neg { self.caps = saved; if hit { false } else { k(self, i) } }
                 else if !hit { self.caps = saved; false }
                 else if k(self, i) { true } else { self.caps = saved; false }
@@ -670,6 +692,7 @@ impl<'a, T: Unit> M<'a, T> {
         match xs.len() {
             0 => k(self, i),
             1 => self.m(&xs[0], i, k),
+            _ if self.back => { let n = xs.len(); self.m(&xs[n - 1], i, &mut |me: &mut M<'a, T>, j| me.seq(&xs[..n - 1], j, k)) }
             _ => {
                 // подряд идущие одиночные знаки проверяем без вложенных вызовов
                 if matches!(xs[0], Node::Char(_) | Node::Any | Node::Class(_)) {

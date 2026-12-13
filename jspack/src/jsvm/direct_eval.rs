@@ -7,11 +7,18 @@ fn keep_completion(v: &mut Value, skip_directives: bool) {
     match v {
         Value::Array(xs) => {
             let mut prologue = skip_directives;
-            for x in xs.iter_mut() {
+            let mut last_dir: Option<Value> = None; let mut at = 0usize;
+            for (i, x) in xs.iter_mut().enumerate() {
                 let is_dir = ty(x) == "ExpressionStatement" && x["expression"]["type"] == "Literal" && x["expression"]["value"].is_string();
-                if prologue && is_dir { continue; }
+                if prologue && is_dir { last_dir = Some(x["expression"].clone()); at = i + 1; continue; }
                 prologue = false;
                 keep_completion(x, false);
+            }
+            // значение строки-директивы тоже результат eval: eval('"a"') === "a"
+            if let Some(lit) = last_dir {
+                let mut v = std::mem::take(xs).into_vec();
+                v.insert(at, json!({"type":"ExpressionStatement","expression":{"type":"AssignmentExpression","operator":"=","left":{"type":"Identifier","name":" cv"},"right":lit}}));
+                *xs = v.into_boxed_slice();
             }
         }
         Value::Object(m) => {

@@ -132,11 +132,28 @@ impl VM {
         s.push(last, s.len(), &mut out);
         V::S(out.into())
     }
-    pub(super) fn re_native(&mut self, n: Nat, this: V, args: &[V]) -> V {
+    pub(super) fn re_native(&mut self, n: Nat, this: V, args: &[V], nt: bool) -> V {
         let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
         match n {
             Nat::RegExpCtor => {
-                let (p, f) = match (a(0), a(1)) { (V::Re(r), V::U) => (r.pat.clone(), r.flags.clone()), (V::Re(r), f) => (r.pat.clone(), to_s(&f)), (V::U, f) => ("(?:)".into(), if matches!(f, V::U) { "".into() } else { to_s(&f) }), (p, V::U) => (to_s(&p), "".into()), (p, f) => (to_s(&p), to_s(&f)) };
+                // RegExp(pattern, flags) по спецификации: IsRegExp, исходник и флаги из объекта, ToString с вызовами
+                let (pat, fl) = (a(0), a(1));
+                let Some(is_re) = self.is_regexp(&pat) else { return V::U };
+                if !nt && is_re && matches!(fl, V::U) {
+                    let Some(c) = self.gps(&pat, "constructor") else { return V::U };
+                    if super::object::same_value(&c, &self.re_ctor) { return pat; }
+                }
+                let (p, f) = match &pat {
+                    V::Re(r) => (V::S(r.pat.clone()), if matches!(fl, V::U) { V::S(r.flags.clone()) } else { fl }),
+                    _ if is_re => {
+                        let Some(src) = self.gps(&pat, "source") else { return V::U };
+                        let f = if matches!(fl, V::U) { let Some(f) = self.gps(&pat, "flags") else { return V::U }; f } else { fl };
+                        (src, f)
+                    }
+                    _ => (pat, fl),
+                };
+                let p: Rc<str> = if matches!(p, V::U) { "".into() } else { let s = self.to_str(&p); if self.exc.is_some() { return V::U; } s };
+                let f: Rc<str> = if matches!(f, V::U) { "".into() } else { let s = self.to_str(&f); if self.exc.is_some() { return V::U; } s };
                 let r = self.new_re(p, f); if self.compiled(&r).is_none() { return V::U; } V::Re(r)
             }
             Nat::ReTest => {

@@ -1,0 +1,22 @@
+migr 5 v 7 true
+ab g false
+g true false false
+true
+boom
+x{1}{1,} SyntaxError
+a{2,3} ok
+{1} SyntaxError
+x{ ok
+a{,5} ok
+] ok
+} ok
+] u SyntaxError
+} u SyntaxError
+{ u SyntaxError
+a{ u SyntaxError
+\- u SyntaxError
+0 true false false
+migr SyntaxError
+gg SyntaxError
+gimsuyd ok
+uv SyntaxError

@@ -455,7 +455,7 @@ impl VM {
                 if k == self.kk.prototype && self.fn_has_proto(c) { let pv = self.fn_prototype(c); let m = self.fobj(c); let (w, cf) = { let mb = m.borrow(); (!mb.is_ro(k), !mb.is_nc(k)) }; found = Some((pv, false, w, cf && false)); }
                 else { found = c.obj.get().and_then(|m| from_obj(m)); if found.is_none() && (k == self.kk.name || k == self.k_length) { let v = self.get_prop(o, k); found = Some((v, false, false, true)); } }
             }
-            V::Re(r) => found = r.obj.get().and_then(|m| from_obj(m)),
+            V::Re(r) => { found = r.obj.get().and_then(|m| from_obj(m)); if found.is_none() && &*self.keys[k as usize] == "lastIndex" { found = Some((V::F(r.last.get() as f64), false, true, false)); } }
             V::A(a) => if self.own_has(o, k) {
                 let st = self.arr_st(a);
                 let ks = self.keys[k as usize].clone();
