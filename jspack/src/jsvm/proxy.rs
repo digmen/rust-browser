@@ -14,7 +14,54 @@ pub(super) fn proxy_target(v: &V) -> V {
     cur
 }
 
+// разобранный дескриптор свойства (None в поле — оно не задано)
+#[derive(Default)]
+struct PD { value: Option<V>, get: Option<V>, set: Option<V>, writable: Option<bool>, enumerable: Option<bool>, configurable: Option<bool> }
+impl PD {
+    fn is_acc(&self) -> bool { self.get.is_some() || self.set.is_some() }
+    fn is_data(&self) -> bool { self.value.is_some() || self.writable.is_some() }
+}
+
 impl VM {
+    // ToPropertyDescriptor: дескриптор должен быть объектом, get/set — функциями, accessor с value/writable не бывает
+    fn to_pd(&mut self, d: &V) -> Option<PD> {
+        if !matches!(d, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { self.throw_err(1, "Property description must be an object"); return None; }
+        let mut pd = PD::default();
+        for (nm, which) in [("enumerable", 0), ("configurable", 1), ("value", 2), ("writable", 3), ("get", 4), ("set", 5)] {
+            let k = self.ks(nm);
+            if self.has_prop(d, k) {
+                if self.exc.is_some() { return None; }
+                let v = self.get_prop(d, k); if self.exc.is_some() { return None; }
+                match which { 0 => pd.enumerable = Some(truthy(&v)), 1 => pd.configurable = Some(truthy(&v)), 2 => pd.value = Some(v), 3 => pd.writable = Some(truthy(&v)),
+                    _ => { if !matches!(v, V::U) && !callable(&v) { self.throw_err(1, &format!("{} must be a function: {}", if which == 4 { "Getter" } else { "Setter" }, to_s(&v))); return None; } if which == 4 { pd.get = Some(v) } else { pd.set = Some(v) } } }
+            }
+        }
+        if pd.is_acc() && pd.is_data() { self.throw_err(1, "Invalid property descriptor. Cannot both specify accessors and a value or writable attribute"); return None; }
+        Some(pd)
+    }
+    // IsCompatiblePropertyDescriptor
+    fn pd_compat(extensible: bool, d: &PD, cur: Option<&PD>) -> bool {
+        let Some(c) = cur else { return extensible };
+        if c.configurable == Some(false) {
+            if d.configurable == Some(true) { return false; }
+            if d.enumerable.is_some() && d.enumerable != c.enumerable { return false; }
+            let c_acc = c.is_acc();
+            if (d.is_acc() && !c_acc) || (d.is_data() && c_acc) { return false; }
+            if c_acc {
+                if let Some(g) = &d.get { if !same_value(g, c.get.as_ref().unwrap_or(&V::U)) { return false; } }
+                if let Some(x) = &d.set { if !same_value(x, c.set.as_ref().unwrap_or(&V::U)) { return false; } }
+            } else if c.writable == Some(false) {
+                if d.writable == Some(true) { return false; }
+                if let Some(v) = &d.value { if !same_value(v, c.value.as_ref().unwrap_or(&V::U)) { return false; } }
+            }
+        }
+        true
+    }
+    // дескриптор цели прокси как PD (None, если свойства нет или упало исключение — оно в self.exc)
+    fn target_pd(&mut self, t: &V, k: u32) -> Option<PD> {
+        let d = self.descriptor(t, k); if self.exc.is_some() || !matches!(d, V::O(_)) { return None; }
+        self.to_pd(&d)
+    }
     pub(super) fn key_v(&self, k: u32) -> V { if self.sym_key(k) { V::Sym(k) } else { V::S(self.keys[k as usize].clone()) } }
     // (цель, обработчик, ловушка); None — брошено исключение (прокси отозван или чтение ловушки упало)
     fn px_trap(&mut self, m: &Rc<RefCell<Obj>>, name: &str) -> Option<(V, V, V)> {
@@ -28,38 +75,81 @@ impl VM {
         let Some((t, h, tr)) = self.px_trap(m, "get") else { return V::U };
         if matches!(tr, V::U | V::N) { return self.get_prop_recv(&t, k, recv); }
         let kv = self.key_v(k);
-        self.call_fn(&tr, h, vec![t, kv, recv.clone()]).unwrap_or(V::U)
+        let Some(r) = self.call_fn(&tr, h, vec![t.clone(), kv, recv.clone()]) else { return V::U };
+        if let Some(pd) = self.target_pd(&t, k) {
+            if pd.configurable == Some(false) {
+                if pd.is_data() && pd.writable == Some(false) && !same_value(&r, pd.value.as_ref().unwrap_or(&V::U)) { return self.throw_err(1, &format!("'get' on proxy: property '{}' is a read-only and non-configurable data property on the proxy target but the proxy did not return its actual value", self.key_disp(k))); }
+                if pd.is_acc() && matches!(pd.get, None | Some(V::U)) && !matches!(r, V::U) { return self.throw_err(1, &format!("'get' on proxy: property '{}' is a non-configurable accessor property on the proxy target and does not have a getter function, but the trap did not return 'undefined'", self.key_disp(k))); }
+            }
+        } else if self.exc.is_some() { return V::U; }
+        r
     }
     pub(super) fn px_set(&mut self, m: &Rc<RefCell<Obj>>, k: u32, v: V, recv: &V) -> bool {
         let Some((t, h, tr)) = self.px_trap(m, "set") else { return false };
         if matches!(tr, V::U | V::N) { let r = if is_proxy(recv) { None } else { Some(recv) }; return self.reflect_set(&t, k, v, r); }
         let kv = self.key_v(k);
-        match self.call_fn(&tr, h, vec![t, kv, v, recv.clone()]) { Some(r) => truthy(&r), None => false }
+        let Some(r) = self.call_fn(&tr, h, vec![t.clone(), kv, v.clone(), recv.clone()]) else { return false };
+        if !truthy(&r) { return false; }
+        if let Some(pd) = self.target_pd(&t, k) {
+            if pd.configurable == Some(false) {
+                if pd.is_data() && pd.writable == Some(false) && !same_value(&v, pd.value.as_ref().unwrap_or(&V::U)) { self.throw_err(1, &format!("'set' on proxy: trap returned truish for property '{}' which exists in the proxy target as a non-configurable and non-writable data property with a different value", self.key_disp(k))); return false; }
+                if pd.is_acc() && matches!(pd.set, None | Some(V::U)) { self.throw_err(1, &format!("'set' on proxy: trap returned truish for property '{}' which exists in the proxy target as a non-configurable and non-writable accessor property without a setter", self.key_disp(k))); return false; }
+            }
+        }
+        self.exc.is_none()
     }
     pub(super) fn px_has(&mut self, m: &Rc<RefCell<Obj>>, k: u32) -> bool {
         let Some((t, h, tr)) = self.px_trap(m, "has") else { return false };
         if matches!(tr, V::U | V::N) { return self.has_prop(&t, k); }
         let kv = self.key_v(k);
-        match self.call_fn(&tr, h, vec![t, kv]) { Some(r) => truthy(&r), None => false }
+        let Some(r) = self.call_fn(&tr, h, vec![t.clone(), kv]) else { return false };
+        if truthy(&r) { return true; }
+        if let Some(pd) = self.target_pd(&t, k) {
+            if pd.configurable == Some(false) { self.throw_err(1, &format!("'has' on proxy: trap returned falsish for property '{}' which exists in the proxy target as non-configurable", self.key_disp(k))); return false; }
+            if !self.is_extensible(&t) { if self.exc.is_none() { self.throw_err(1, &format!("'has' on proxy: trap returned falsish for property '{}' but the proxy target is not extensible", self.key_disp(k))); } return false; }
+        }
+        false
     }
     pub(super) fn px_delete(&mut self, m: &Rc<RefCell<Obj>>, k: u32) -> bool {
         let Some((t, h, tr)) = self.px_trap(m, "deleteProperty") else { return false };
         if matches!(tr, V::U | V::N) { return self.del_prop(&t, k); }
         let kv = self.key_v(k);
-        match self.call_fn(&tr, h, vec![t, kv]) { Some(r) => truthy(&r), None => false }
+        let Some(r) = self.call_fn(&tr, h, vec![t.clone(), kv]) else { return false };
+        if !truthy(&r) { return false; }
+        if let Some(pd) = self.target_pd(&t, k) {
+            if pd.configurable == Some(false) { self.throw_err(1, &format!("'deleteProperty' on proxy: trap returned truish for property '{}' which is non-configurable in the proxy target", self.key_disp(k))); return false; }
+            if !self.is_extensible(&t) { if self.exc.is_none() { self.throw_err(1, &format!("'deleteProperty' on proxy: trap returned truish for property '{}' but the proxy target is non-extensible", self.key_disp(k))); } return false; }
+        }
+        self.exc.is_none()
     }
     // все собственные ключи, которые вернула ловушка (включая символы); без ловушки — ключи цели
     pub(super) fn px_own_keys_all(&mut self, m: &Rc<RefCell<Obj>>) -> Vec<u32> {
         let Some((t, h, tr)) = self.px_trap(m, "ownKeys") else { return vec![] };
         if matches!(tr, V::U | V::N) {
+            if let V::O(tm) = &t { if matches!(tm.borrow().kind, Kind::Proxy(_)) { let tm = tm.clone(); return self.px_own_keys_all(&tm); } }
             let mut ks = self.own_keys(&t, false);
             if let V::O(tm) = &t { let syms: Vec<u32> = tm.borrow().props.iter().map(|x| x.0).filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).collect(); ks.extend(syms); }
             return ks;
         }
-        let Some(r) = self.call_fn(&tr, h, vec![t]) else { return vec![] };
-        let Some(items) = self.arr_like(&r) else { return vec![] };
-        let mut out = Vec::new();
-        for x in items { match x { V::Sym(k) => out.push(k), V::S(s) => out.push(self.ks(&s)), _ => { self.throw_err(1, "ownKeys trap result must be an array of strings or symbols"); return vec![]; } } }
+        let Some(r) = self.call_fn(&tr, h, vec![t.clone()]) else { return vec![] };
+        let Some(items) = self.list_from(&r) else { return vec![] };
+        let mut out: Vec<u32> = Vec::new();
+        for x in items {
+            let k = match x { V::Sym(k) => k, V::S(s) => self.ks(&s), _ => { self.throw_err(1, "ownKeys trap result must be an array of strings or symbols"); return vec![]; } };
+            if out.contains(&k) { self.throw_err(1, &format!("'ownKeys' on proxy: trap returned duplicate entries")); return vec![]; }
+            out.push(k);
+        }
+        // инварианты: ненастраиваемые ключи цели обязаны быть в списке, у нерасширяемой цели список совпадает с её ключами
+        let ext = self.is_extensible(&t); if self.exc.is_some() { return vec![]; }
+        let mut tk = self.own_keys(&t, false);
+        if let V::O(tm) = &t { if !matches!(tm.borrow().kind, Kind::Proxy(_)) { let syms: Vec<u32> = tm.borrow().props.iter().map(|x| x.0).filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).collect(); tk.extend(syms); } }
+        for &k in &tk {
+            if out.contains(&k) { continue; }
+            let must = if !ext { true } else { match self.target_pd(&t, k) { Some(pd) => pd.configurable == Some(false), None => false } };
+            if self.exc.is_some() { return vec![]; }
+            if must { self.throw_err(1, "'ownKeys' on proxy: trap result did not include all required keys of the proxy target"); return vec![]; }
+        }
+        if !ext && out.iter().any(|k| !tk.contains(k)) { self.throw_err(1, "'ownKeys' on proxy: trap returned extra keys but proxy target is non-extensible"); return vec![]; }
         out
     }
     pub(super) fn px_own_keys(&mut self, m: &Rc<RefCell<Obj>>, enum_only: bool) -> Vec<u32> {
@@ -77,13 +167,47 @@ impl VM {
         let Some((t, h, tr)) = self.px_trap(m, "getOwnPropertyDescriptor") else { return V::U };
         if matches!(tr, V::U | V::N) { return self.descriptor(&t, k); }
         let kv = self.key_v(k);
-        self.call_fn(&tr, h, vec![t, kv]).unwrap_or(V::U)
+        let Some(r) = self.call_fn(&tr, h, vec![t.clone(), kv]) else { return V::U };
+        if !matches!(r, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_) | V::U) { return self.throw_err(1, &format!("'getOwnPropertyDescriptor' on proxy: trap returned neither object nor undefined for property '{}'", self.key_disp(k))); }
+        let td = self.target_pd(&t, k); if self.exc.is_some() { return V::U; }
+        if matches!(r, V::U) {
+            if let Some(pd) = &td {
+                if pd.configurable == Some(false) { return self.throw_err(1, &format!("'getOwnPropertyDescriptor' on proxy: trap returned undefined for property '{}' which is non-configurable in the proxy target", self.key_disp(k))); }
+                if !self.is_extensible(&t) { if self.exc.is_none() { self.throw_err(1, &format!("'getOwnPropertyDescriptor' on proxy: trap returned undefined for property '{}' which exists in the non-extensible proxy target", self.key_disp(k))); } return V::U; }
+            }
+            return V::U;
+        }
+        let Some(mut rd) = self.to_pd(&r) else { return V::U };
+        // CompletePropertyDescriptor
+        if !rd.is_acc() { rd.value.get_or_insert(V::U); rd.writable.get_or_insert(false); } else { rd.get.get_or_insert(V::U); rd.set.get_or_insert(V::U); }
+        rd.enumerable.get_or_insert(false); rd.configurable.get_or_insert(false);
+        let ext = self.is_extensible(&t); if self.exc.is_some() { return V::U; }
+        if !Self::pd_compat(ext, &rd, td.as_ref()) { return self.throw_err(1, &format!("'getOwnPropertyDescriptor' on proxy: trap returned descriptor for property '{}' that is incompatible with the existing property in the proxy target", self.key_disp(k))); }
+        if rd.configurable == Some(false) {
+            if td.as_ref().map_or(true, |p| p.configurable != Some(false)) { return self.throw_err(1, &format!("'getOwnPropertyDescriptor' on proxy: trap reported non-configurability for property '{}' which is either non-existent or configurable in the proxy target", self.key_disp(k))); }
+            if rd.writable == Some(false) && td.as_ref().map_or(false, |p| p.writable == Some(true)) { return self.throw_err(1, &format!("'getOwnPropertyDescriptor' on proxy: trap reported non-configurable and writable for property '{}' which is non-configurable, non-writable in the proxy target", self.key_disp(k))); }
+        }
+        r
     }
     pub(super) fn px_define(&mut self, m: &Rc<RefCell<Obj>>, k: u32, d: &V) -> bool {
         let Some((t, h, tr)) = self.px_trap(m, "defineProperty") else { return false };
         if matches!(tr, V::U | V::N) { self.define_by_desc(&t, k, d); return self.exc.is_none(); }
         let kv = self.key_v(k);
-        match self.call_fn(&tr, h, vec![t, kv, d.clone()]) { Some(r) => truthy(&r), None => false }
+        let Some(r) = self.call_fn(&tr, h, vec![t.clone(), kv, d.clone()]) else { return false };
+        if !truthy(&r) { return false; }
+        let Some(dd) = self.to_pd(d) else { return false };
+        let td = self.target_pd(&t, k); if self.exc.is_some() { return false; }
+        let ext = self.is_extensible(&t); if self.exc.is_some() { return false; }
+        let nm = self.key_disp(k);
+        let Some(tp) = td else {
+            if !ext { self.throw_err(1, &format!("'defineProperty' on proxy: trap returned truish for adding property '{}' to the non-extensible proxy target", nm)); return false; }
+            if dd.configurable == Some(false) { self.throw_err(1, &format!("'defineProperty' on proxy: trap returned truish for defining non-configurable property '{}' which is non-existent in the proxy target", nm)); return false; }
+            return true;
+        };
+        if !Self::pd_compat(ext, &dd, Some(&tp)) { self.throw_err(1, &format!("'defineProperty' on proxy: trap returned truish for adding property '{}' that is incompatible with the existing property in the proxy target", nm)); return false; }
+        if dd.configurable == Some(false) && tp.configurable != Some(false) { self.throw_err(1, &format!("'defineProperty' on proxy: trap returned truish for defining non-configurable property '{}' which is configurable in the proxy target", nm)); return false; }
+        if tp.is_data() && tp.configurable == Some(false) && tp.writable == Some(true) && dd.writable == Some(false) { self.throw_err(1, &format!("'defineProperty' on proxy: trap returned truish for defining non-configurable property '{}' which cannot be non-writable, unless there exists a corresponding non-configurable, non-writable property in the target", nm)); return false; }
+        true
     }
     pub(super) fn px_get_proto(&mut self, m: &Rc<RefCell<Obj>>) -> V {
         let Some((t, h, tr)) = self.px_trap(m, "getPrototypeOf") else { return V::U };
@@ -157,7 +281,10 @@ impl VM {
     }
     pub(super) fn px_construct(&mut self, m: &Rc<RefCell<Obj>>, args: Vec<V>, nt: V) -> V {
         let Some((t, h, tr)) = self.px_trap(m, "construct") else { return V::U };
-        if matches!(tr, V::U | V::N) { return self.construct_with(t.clone(), args, t); }
+        if matches!(tr, V::U | V::N) {
+            if let V::O(tm) = &t { if matches!(tm.borrow().kind, Kind::Proxy(_)) { let tm = tm.clone(); return self.px_construct(&tm, args, nt); } }
+            return self.construct_with(t, args, nt);
+        }
         let Some(r) = self.call_fn(&tr, h, vec![t, arr(args), nt]) else { return V::U };
         if !matches!(r, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) { return self.throw_err(1, "proxy [[Construct]] must return an object"); }
         r
@@ -231,12 +358,9 @@ impl VM {
         match o {
             V::O(m) => {
                 if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return self.px_delete(&m, k); }
-                let mut mb = m.borrow_mut();
-                if !mb.hidden.is_empty() && mb.hidden.contains(&FROZEN) && mb.props.pos(k).is_some() { return false; }
-                mb.props.remove_key(k); true
+                self.delete_key(o, k)
             }
-            V::C(c) => { self.fobj(c).borrow_mut().props.remove_key(k); true }
-            V::Re(r) => { if let Some(m) = r.obj.get() { m.borrow_mut().props.remove_key(k) } true }
+            V::C(_) | V::Re(_) => self.delete_key(o, k),
             V::A(x) => { let s = self.keys[k as usize].clone();
                 if is_index(&s) { let i = s.parse::<usize>().unwrap(); if self.arr_flags(x, i) & 4 != 0 { return false; } if let Some(e) = x.borrow_mut().get_mut(i) { *e = V::H; } if self.arr_flags(x, i) != 0 { self.arr_set_flags(x, i, 0); } }
                 else if k != self.k_length { let key = Rc::as_ptr(x) as usize;

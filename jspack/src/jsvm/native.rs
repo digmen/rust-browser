@@ -225,9 +225,13 @@ impl VM {
             }
             OGetDesc => { let k = self.prop_key(&a(1)); self.descriptor(&a(0), k) }
             OGetDescs => { let src = a(0); let ks = self.own_keys(&src, false); let o = new_o(&self.pr.object, Kind::Plain); for k in ks { let d = self.descriptor(&src, k); self.define_own(&o, k, d, false); } o }
-            OGetNames => { let ks = self.own_keys(&a(0), false); arr(ks.into_iter().map(|k| V::S(self.keys[k as usize].clone())).collect()) }
+            OGetNames => { if let V::O(m) = &a(0) { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); let ks = self.px_own_keys_all(&m); if self.exc.is_some() { return V::U; } return arr(ks.into_iter().filter(|k| !self.sym_key(*k)).map(|k| V::S(self.keys[k as usize].clone())).collect()); } } let ks = self.own_keys(&a(0), false); arr(ks.into_iter().map(|k| V::S(self.keys[k as usize].clone())).collect()) }
             OGetSyms => {
-                let ks: Vec<u32> = match a(0) { V::O(m) => m.borrow().props.iter().map(|x| x.0).collect(), _ => vec![] };
+                let ks: Vec<u32> = match a(0) {
+                    V::O(m) if matches!(m.borrow().kind, Kind::Proxy(_)) => { let ks = self.px_own_keys_all(&m); if self.exc.is_some() { return V::U; } ks }
+                    V::O(m) => m.borrow().props.iter().map(|x| x.0).collect(),
+                    V::C(c) => c.obj.get().map_or(vec![], |m| m.borrow().props.iter().map(|x| x.0).collect()),
+                    _ => vec![] };
                 arr(ks.into_iter().filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).map(V::Sym).collect())
             }
             OGetProto => { let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } self.get_proto(&o) }

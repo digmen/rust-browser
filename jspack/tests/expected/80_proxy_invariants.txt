@@ -1,0 +1,12 @@
+TypeError TypeError 2
+TypeError false false
+TypeError true
+TypeError ok ok
+TypeError TypeError
+TypeError undefined TypeError
+TypeError TypeError
+TypeError TypeError q
+1 x 1
+false true false
+TypeError
+true,true

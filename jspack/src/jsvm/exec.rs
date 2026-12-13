@@ -96,7 +96,7 @@ impl VM {
                         self.new_target = nt;
                         self.invoke(b.0.clone(), th, n + cnt)
                     }
-                    None if matches!(o.borrow().kind, Kind::Proxy(_)) => { let m = o.clone(); let args: Vec<V> = self.st.drain(base..).collect(); if nt { self.px_construct(&m, args, f.clone()) } else { self.px_call(&m, this, args) } }
+                    None if matches!(o.borrow().kind, Kind::Proxy(_)) => { let m = o.clone(); let args: Vec<V> = self.st.drain(base..).collect(); if nt { let ntv = match std::mem::replace(&mut self.nt_next, V::U) { V::U => f.clone(), v => v }; self.px_construct(&m, args, ntv) } else { self.px_call(&m, this, args) } }
                     None => { self.st.truncate(base); let mut m = String::from("object is not a function"); if self.dbg_on { let pk = self.dbg_key; m += &self.dbg_ctx(pk); let kd = { let ob = o.borrow(); ob.props.iter().take(6).map(|(k, _)| self.keys[*k as usize].to_string()).collect::<Vec<_>>().join(",") }; m += &format!(" ключи объекта: {}", kd); } self.throw_err(1, &m) }
                 }
             }
@@ -409,7 +409,7 @@ impl VM {
                 Op::TryPush => { sync!(); handlers.push((a, self.st.len())) }
                 Op::TryPop => { handlers.pop(); }
                 Op::Throw => { let v = pop!(); throw!(v) }
-                Op::DelProp => { let o = pop!(); if is_proxy(&o) { sync!(); let r = self.del_prop(&o, a); check!(); push!(V::B(r)); continue; } sync!(); let ok = self.delete_key(&o, a); if !ok && f.strict { let m = format!("Cannot delete property '{}' of #<Object>", self.key_disp(a)); self.throw_err(1, &m); check!() } push!(V::B(ok)) }
+                Op::DelProp => { let o = pop!(); if is_proxy(&o) { sync!(); let r = self.del_prop(&o, a); check!(); if !r && f.strict { let m = format!("'deleteProperty' on proxy: trap returned falsish for property '{}'", self.key_disp(a)); self.throw_err(1, &m); check!() } push!(V::B(r)); continue; } sync!(); let ok = self.delete_key(&o, a); if !ok && f.strict { let m = format!("Cannot delete property '{}' of #<Object>", self.key_disp(a)); self.throw_err(1, &m); check!() } push!(V::B(ok)) }
                 Op::DelElem => {
                     let k = pop!(); let o = pop!(); sync!(); let mut ok = true;
                     match (&o, self.elem_key(&k)) {
