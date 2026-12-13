@@ -874,7 +874,7 @@ function createElement(doc, name, ns, is, attrs, sync) {
 // ---------- пользовательские элементы ----------
 const ceDefs = new Map(), ceByCtor = new Map(), ceWaiters = new Map();
 const CustomElementRegistry = iface('CustomElementRegistry', null);
-function ceCall(el, name, args) { const f = el[name]; if (typeof f !== 'function') return; try { f.apply(el, args); } catch (e) { report(e); } }
+function ceCall(el, name, args) { const f = el[name]; if (typeof f !== 'function') return; try { f.apply(el, args); } catch (e) { try { if (e && typeof e.stack === 'string') e.stack += '\n    in <' + el.localName + '>.' + name; } catch (_) {} report(e); } }
 function upgrade(el, d) {
   if (el[S.ce] === 'custom' || el[S.ce] === 'failed') return;
   host.setProto(el, d.proto);
