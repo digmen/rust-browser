@@ -43,6 +43,7 @@ impl VM {
             self.define_own(&pr.regexp, k, V::Acc(Rc::new((V::Nat(ReFlagGet(i as u8)), V::U))), true);
         }
         getter(self, &pr.regexp, "flags", ReFlagsGet); getter(self, &pr.regexp, "source", ReSourceGet);
+        for (nm, n) in [("flags", ReFlagsGet), ("source", ReSourceGet)] { let gn = self.ks(&format!("get {}", nm)); self.nat_names.entry(n).or_insert(gn); }
         for (i, (nm, len)) in [("match", 1), ("matchAll", 1), ("replace", 2), ("search", 1), ("split", 2)].iter().enumerate() {
             let k = self.ks(&format!("\u{1}Symbol.{}", nm)); let fnm = self.ks(&format!("[Symbol.{}]", nm));
             self.nat_names.entry(ReSym(i as u8)).or_insert(fnm); self.nat_len.insert(ReSym(i as u8), *len);

@@ -130,9 +130,9 @@ impl VM {
         rep.push(lit, rep.len(), out);
     }
     pub(super) fn replace_with(&mut self, s: &Txt, ms: Vec<Caps>, rep: &V, names: &[(String, usize)]) -> V {
+        let rs = if callable(rep) { None } else { let t = self.to_str(rep); if self.exc.is_some() { return V::U; } Some(Txt::of(&V::S(t))) };
         if ms.is_empty() { return s.whole(); }
         let mut out = String::with_capacity(s.len()); let mut last = 0;
-        let rs = if callable(rep) { None } else { Some(Txt::of(rep)) };
         for m in &ms {
             let (a, b) = m[0].unwrap();
             s.push(last, a, &mut out);

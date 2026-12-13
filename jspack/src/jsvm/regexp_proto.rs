@@ -42,7 +42,7 @@ impl VM {
         if let Some(m) = self.ro_fail.take() { if self.exc.is_none() { self.throw_err(1, &m); } }
         if self.exc.is_some() { None } else { Some(()) }
     }
-    fn tstr(&mut self, v: &V) -> R<Rc<str>> { let s = self.to_str(v); if self.exc.is_some() { None } else { Some(s) } }
+    fn tstr(&mut self, v: &V) -> R<Rc<str>> { if matches!(v, V::Sym(_)) { return self.re_fail("Cannot convert a Symbol value to a string"); } let s = self.to_str(v); if self.exc.is_some() { None } else { Some(s) } }
     fn tlen(&mut self, v: &V) -> R<f64> {
         let n = self.num(v); if self.exc.is_some() { return None; }
         Some(if n.is_nan() { 0.0 } else { n.trunc().clamp(0.0, 9007199254740991.0) })
@@ -186,7 +186,7 @@ impl VM {
     // поиск для sticky без изменения lastIndex
     fn re_exec_sticky0(&mut self, r: &ReObj, s: &Txt) -> Option<Caps> { let re = self.compiled(r)?; s.exec(re, 0) }
     fn re_fast_split(&mut self, r: &ReObj, s: &Txt, limit: &V) -> V {
-        let lim = match limit { V::U => u32::MAX as usize, v => (to_n(v) as i64 as u64 & 0xffff_ffff) as usize };
+        let lim = match limit { V::U => u32::MAX as usize, v => { let x = self.num(v); if self.exc.is_some() { return V::U; } (x as i64 as u64 & 0xffff_ffff) as usize } };
         let mut out: Vec<V> = Vec::new();
         if lim == 0 { return arr(out); }
         let Some(re) = self.compiled(r) else { return V::U };
