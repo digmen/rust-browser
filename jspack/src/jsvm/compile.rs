@@ -44,7 +44,7 @@ pub(super) fn scan_fn(v: &Value, in_arrow: bool, need: u8) -> u8 {
                 "ArrowFunctionExpression" if lz_mark(v).is_some() => return lz_mark(v).unwrap() & need,
                 "ThisExpression" => return if in_arrow { 4 & need } else { 0 },
                 "Super" => return (if in_arrow { 4 } else { 0 } | 2) & need,
-                "Identifier" => return if m.get("name").and_then(|n| n.as_str()) == Some("arguments") { 1 & need } else { 0 },
+                "Identifier" => return match m.get("name").and_then(|n| n.as_str()) { Some("arguments") => 1 & need, Some("eval") => 7 & need, _ => 0 },
                 "MetaProperty" if v["meta"]["name"] == "new" => return 2 & need,
                 _ => {}
             }
@@ -73,7 +73,7 @@ pub(super) struct Comp { pub(super) strs: Vec<Rc<str>>, pub(super) str_id: FxHas
     pub(super) fns: Vec<FnOut>, pub(super) fs: Vec<FnC>, pub(super) lazies: Vec<(u32, LazyInfo)>, pub(super) cur_src: Option<Rc<str>>, pub(super) cur_shift: i64, pub(super) slice: bool, pub(super) fn_base: usize, pub(super) bad: FxHashMap<String, usize>, pub(super) bad_nodes: usize, pub(super) last_top: Vec<(u32, u32)>,
     pub(super) unsup: FxHashMap<String, usize>, pub(super) unsup_nodes: usize, pub(super) chain: Vec<u32>, pub(super) tmp: u32, pub(super) regexes: Vec<String>,
     pub(super) cls: Vec<(Option<String>, Option<String>, bool)>, pub(super) ncls: u32, pub(super) fn_name: Option<String>, pub(super) meth_next: bool,
-    pub(super) decls: Vec<Decls>, pub(super) active: Vec<(usize, u32)>, pub(super) tdz: FxHashSet<(usize, u32)>, pub(super) tdz_hits: Vec<(usize, u32)>, pub(super) nochk: u32, pub(super) ovl: u32, pub(super) declaring: bool, pub(super) in_class: u32 }
+    pub(super) decls: Vec<Decls>, pub(super) active: Vec<(usize, u32)>, pub(super) tdz: FxHashSet<(usize, u32)>, pub(super) tdz_hits: Vec<(usize, u32)>, pub(super) nochk: u32, pub(super) ovl: u32, pub(super) declaring: bool, pub(super) in_class: u32, pub(super) eval_sites: Vec<Rc<Scope>>, pub(super) eval_lvl: usize }
 impl Comp {
     pub(super) fn name(&mut self, s: &str) -> u32 {
         if let Some(&i) = self.str_id.get(s) { return i; }
@@ -171,7 +171,12 @@ impl Comp {
             Value::Object(m) => {
                 let t = ty(v);
                 if is_fn(t) {
-                    if t == "FunctionDeclaration" { if let Some(n) = m.get("id").and_then(|i| i.get("name")).and_then(|n| n.as_str()) { self.declare(n); fd.push(v); } }
+                    if t == "FunctionDeclaration" { if let Some(n) = m.get("id").and_then(|i| i.get("name")).and_then(|n| n.as_str()) { if self.eval_lvl != self.fs.len() { self.declare(n); } fd.push(v); } }
+                    return;
+                }
+                if t == "VariableDeclaration" && v["kind"] == "var" && self.eval_lvl == self.fs.len() {
+                    // var в нестрогом eval уходит во внешнюю область (или в глобальный объект), своей ячейки не получает
+                    for d in m["declarations"].as_array().unwrap() { self.hoist(&d["init"], fd); }
                     return;
                 }
                 if t == "ClassDeclaration" { if let Some(n) = m.get("id").and_then(|i| i.get("name")).and_then(|n| n.as_str()) { self.declare(n); } }

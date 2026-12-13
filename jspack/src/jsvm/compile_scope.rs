@@ -55,6 +55,8 @@ fn scan_walk(v: &Value, d: &mut Decls) {
         _ => {}
     }
 }
+// var-имена и функции в операторе eval-кода (без вложенных функций)
+pub(super) fn eval_names(s: &Value) -> Vec<String> { let mut d = Decls::default(); scan_walk(s, &mut d); d.fnl.into_iter().collect() }
 // тело функции: верхний уровень — на уровне функции, всё вложенное — блочное
 pub(super) fn scan_decls(params: &[Value], body: &[Value]) -> Decls {
     let mut d = Decls::default();

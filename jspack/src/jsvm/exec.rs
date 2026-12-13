@@ -234,6 +234,12 @@ impl VM {
                     let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { self.throw_err(1, "Spread syntax requires an iterable"); Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
                     sync!(); let r = self.invoke(fv, V::U, n); top = fp; check!(); push!(r)
                 }
+                Op::EvalCall => {
+                    let n = a as usize; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
+                    sync!();
+                    let r = if matches!(fv, V::Nat(Nat::Eval)) { let base = self.st.len() - n; let xs: Vec<V> = self.st.drain(base..).collect(); self.direct_eval(xs, b, unsafe { me.unwrap_unchecked() }) } else { self.invoke(fv, V::U, n) };
+                    top = fp; check!(); push!(r)
+                }
                 Op::CallM => {
                     let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { self.throw_err(1, "Spread syntax requires an iterable"); Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) };
                     let fv = unsafe { std::ptr::replace(fp, V::U) }; let this = unsafe { std::ptr::replace(fp.sub(1), V::U) };
