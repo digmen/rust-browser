@@ -422,6 +422,17 @@ impl VM {
         if ints.is_empty() { return rest; }
         ints.sort(); let mut out: Vec<u32> = ints.into_iter().map(|x| x.1).collect(); out.extend(rest); out
     }
+    // собственные ключи-символы (без приватных имён); enum_only — только перечислимые
+    pub(super) fn own_sym_keys(&mut self, o: &V, enum_only: bool) -> Vec<u32> {
+        let raw: Vec<u32> = match o {
+            V::O(m) if matches!(m.borrow().kind, Kind::Proxy(_)) => { let m = m.clone(); self.px_own_keys(&m, enum_only) }
+            V::O(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() }
+            V::C(c) => match c.obj.get() { Some(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() } None => vec![] },
+            V::Re(r) => match r.obj.get() { Some(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() } None => vec![] },
+            _ => vec![],
+        };
+        raw.into_iter().filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).collect()
+    }
     pub(super) fn for_in_keys(&mut self, o: &V) -> Vec<V> {
         if let V::A(a) = o { if self.arr_extra(a).is_none() { return (0..a.borrow().len()).map(|i| V::S(i.to_string().into())).collect(); } }
         let mut seen: FxHashSet<u32> = FxHashSet::default(); let mut out = Vec::new(); let mut p = o.clone();

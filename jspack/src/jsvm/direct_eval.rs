@@ -2,17 +2,30 @@
 // и выполняется в кадре вызывающего, поэтому видит его локальные переменные, this и arguments.
 use super::*;
 
+fn cv_set(rhs: Value) -> Value { json!({"type":"ExpressionStatement","expression":{"type":"AssignmentExpression","operator":"=","left":{"type":"Identifier","name":" cv"},"right":rhs}}) }
+// if, циклы, switch, try и with дают undefined, если тело не дало значения (UpdateEmpty): " cv" сбрасывается перед ними
+fn resets_cv(x: &Value) -> bool {
+    let mut x = x;
+    while ty(x) == "LabeledStatement" { x = &x["body"]; }
+    matches!(ty(x), "IfStatement" | "WhileStatement" | "DoWhileStatement" | "ForStatement" | "ForInStatement" | "ForOfStatement" | "SwitchStatement" | "TryStatement" | "WithStatement")
+}
 // значение каждого оператора-выражения (вне вложенных функций) запоминается в скрытой переменной: это и есть результат eval
 fn keep_completion(v: &mut Value, skip_directives: bool) {
     match v {
         Value::Array(xs) => {
             let mut prologue = skip_directives;
-            let mut last_dir: Option<Value> = None; let mut at = 0usize;
+            let mut last_dir: Option<Value> = None; let mut at = 0usize; let mut resets: Vec<usize> = Vec::new();
             for (i, x) in xs.iter_mut().enumerate() {
                 let is_dir = ty(x) == "ExpressionStatement" && x["expression"]["type"] == "Literal" && x["expression"]["value"].is_string();
                 if prologue && is_dir { last_dir = Some(x["expression"].clone()); at = i + 1; continue; }
                 prologue = false;
                 keep_completion(x, false);
+                if resets_cv(x) { resets.push(i); }
+            }
+            if !resets.is_empty() {
+                let mut v = std::mem::take(xs).into_vec(); let mut off = 0;
+                for i in resets { v.insert(i + off, cv_set(json!({"type":"UnaryExpression","operator":"void","prefix":true,"argument":{"type":"Literal","value":0,"raw":"0"}}))); off += 1; }
+                *xs = v.into_boxed_slice();
             }
             // значение строки-директивы тоже результат eval: eval('"a"') === "a"
             if let Some(lit) = last_dir {
@@ -30,7 +43,24 @@ fn keep_completion(v: &mut Value, skip_directives: bool) {
                 return;
             }
             // вложенные операторы: тело цикла, ветки if, блоки, try, switch
-            for (k, x) in m.iter_mut() { if matches!(*k, "body" | "consequent" | "alternate" | "block" | "handler" | "finalizer" | "cases") { keep_completion(x, false); } }
+            for (k, x) in m.iter_mut() {
+                if matches!(*k, "body" | "consequent" | "alternate" | "block" | "handler" | "finalizer" | "cases") {
+                    // тело без фигурных скобок (if (a) while (b) ;) оборачивается в блок, чтобы перед ним встал сброс значения
+                    if x.is_object() && ty(x) != "BlockStatement" && ty(x) != "LabeledStatement" && !is_fn(ty(x)) && t != "LabeledStatement" && t != "CatchClause" && t != "SwitchCase" && t != "FunctionDeclaration" && t != "Program" && resets_cv(x) {
+                        let inner = x.take(); *x = json!({"type":"BlockStatement","body":[inner]});
+                    }
+                    keep_completion(x, false);
+                    // finally не меняет значение try: " cv" запоминается на входе и возвращается на выходе
+                    if *k == "finalizer" && t == "TryStatement" {
+                        if let Some(b) = x.get_mut("body").and_then(|b| b.as_array_mut()) {
+                            let mut v = std::mem::take(b).into_vec();
+                            v.insert(0, json!({"type":"VariableDeclaration","kind":"let","declarations":[{"type":"VariableDeclarator","id":{"type":"Identifier","name":" cvs"},"init":{"type":"Identifier","name":" cv"}}]}));
+                            v.push(cv_set(json!({"type":"Identifier","name":" cvs"})));
+                            *b = v.into_boxed_slice();
+                        }
+                    }
+                }
+            }
         }
         _ => {}
     }

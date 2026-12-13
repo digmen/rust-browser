@@ -211,7 +211,8 @@ impl VM {
                 let t = a(0); if matches!(t, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); }
                 for s in args.iter().skip(1) {
                     if matches!(s, V::U | V::N) { continue; }
-                    for k in self.own_keys(s, true) { let v = self.get_prop(s, k); if self.exc.is_some() { return V::U; } self.set_prop(&t, k, v); if self.exc.is_some() { return V::U; } }
+                    let mut ks = self.own_keys(s, true); ks.extend(self.own_sym_keys(s, true));
+                    for k in ks { let v = self.get_prop(s, k); if self.exc.is_some() { return V::U; } self.set_prop(&t, k, v); if self.exc.is_some() { return V::U; } }
                 }
                 t
             }

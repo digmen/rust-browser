@@ -239,7 +239,7 @@ impl VM {
                 Op::SSetE => { let v = pop!(); let o = pop!(); let k = pop!(); let t = pop!(); sync!(); let kid = self.prop_key(&k); check!(); self.super_put(&o, kid, v.clone(), &t, f.strict); check!(); push!(v) }
                 Op::MethodGetE => { let k = pop!(); let o = last!().clone(); sync!(); let v = self.get_elem(&o, &k); check!(); push!(v) }
                 Op::Call => {
-                    let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { self.throw_err(1, "Spread syntax requires an iterable"); Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
+                    let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { if self.exc.is_none() { self.throw_err(1, "Spread syntax requires an iterable"); } Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
                     sync!(); let r = self.invoke(fv, V::U, n); top = fp; check!(); push!(r)
                 }
                 Op::EvalCall => {
@@ -249,12 +249,12 @@ impl VM {
                     top = fp; check!(); push!(r)
                 }
                 Op::CallM => {
-                    let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { self.throw_err(1, "Spread syntax requires an iterable"); Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) };
+                    let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { if self.exc.is_none() { self.throw_err(1, "Spread syntax requires an iterable"); } Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) };
                     let fv = unsafe { std::ptr::replace(fp, V::U) }; let this = unsafe { std::ptr::replace(fp.sub(1), V::U) };
                     sync!(); let r = self.invoke(fv, this, n); top = unsafe { fp.sub(1) }; check!(); push!(r)
                 }
                 Op::New => {
-                    let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { self.throw_err(1, "Spread syntax requires an iterable"); Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
+                    let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { if self.exc.is_none() { self.throw_err(1, "Spread syntax requires an iterable"); } Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
                     sync!();
                     let mut tg = fv.clone();
                     for _ in 0..64 { let nx = match &tg { V::O(o) => match &o.borrow().kind { Kind::Bound(bd) => Some(bd.0.clone()), _ => None }, _ => None }; match nx { Some(x) => tg = x, None => break } }
@@ -284,7 +284,7 @@ impl VM {
                     if let V::C(cl) = &cv { let p = self.fn_prototype(cl); if let V::O(pm) = &p { pm.borrow_mut().proto = pp; } if !matches!(sv, V::N) { self.fobj(cl).borrow_mut().proto = sv; } }
                 }
                 Op::SuperCall => {
-                    let n = if b == 1 { let av = pop!(); sync!(); let xs = self.iterate(&av).unwrap_or_default(); let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize };
+                    let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { if self.exc.is_none() { self.throw_err(1, "Spread syntax requires an iterable"); } Vec::new() } }; check!(); let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize };
                     let fp = unsafe { top.sub(n + 1) };
                     let fv = unsafe { std::ptr::replace(fp, V::U) }; let this = unsafe { std::ptr::replace(fp.sub(1), V::U) };
                     let user = matches!(fv, V::C(_));
@@ -307,8 +307,8 @@ impl VM {
                     push!(this) }
                 }
                 Op::ArrPush => { let v = pop!(); if let V::A(xs) = last!() { xs.borrow_mut().push(v) } }
-                Op::ArrSpread => { let v = pop!(); sync!(); let it = self.iterate(&v); if it.is_none() { self.throw_err(1, "Spread syntax requires an iterable"); } check!(); if let V::A(xs) = last!() { xs.borrow_mut().extend(it.unwrap()) } }
-                Op::ObjSpread => { let v = pop!(); let o = last!().clone(); sync!(); if !matches!(v, V::U | V::N) { for k in self.own_keys(&v, true) { let x = self.get_prop(&v, k); check!(); self.define_own(&o, k, x, false); } } check!() }
+                Op::ArrSpread => { let v = pop!(); sync!(); let it = self.iterate(&v); if it.is_none() && self.exc.is_none() { self.throw_err(1, "Spread syntax requires an iterable"); } check!(); if let V::A(xs) = last!() { xs.borrow_mut().extend(it.unwrap()) } }
+                Op::ObjSpread => { let v = pop!(); let o = last!().clone(); sync!(); if !matches!(v, V::U | V::N) { let mut ks = self.own_keys(&v, true); ks.extend(self.own_sym_keys(&v, true)); for k in ks { let x = self.get_prop(&v, k); check!(); self.define_own(&o, k, x, false); } } check!() }
                 Op::MkArr => { sync!(); let n = self.st.len() - a as usize; let xs: Vec<V> = self.st.drain(n..).collect(); reload!(); push!(V::A(Rc::new(RefCell::new(xs)))) }
                 Op::Regex => {
                     let cell = self.re_lit[a as usize].get_or_insert_with(|| Rc::new(std::cell::OnceCell::new())).clone();
