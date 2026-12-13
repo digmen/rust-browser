@@ -291,14 +291,16 @@ impl Comp {
         // параметры с образцами недоступны, пока не вычислены (f(a = b, b = 1) бросает ReferenceError)
         let plvl = self.fs.len() - 1;
         if pats.iter().any(|(_, p)| ty(p) == "AssignmentPattern") {
-            for (_, p) in &pats { let mut ns = Vec::new(); pat_names(p, &mut ns); for n in ns { let id = self.name(n); self.tdz.insert((plvl, id)); } }
+            for p in params.iter() { let mut ns = Vec::new(); pat_names(p, &mut ns); for n in ns { let id = self.name(n); self.tdz.insert((plvl, id)); } }
         }
         self.f().sc.params.set(true);
         for (i, p) in pats {
+            if !self.tdz.is_empty() { for (j, q) in params.iter().enumerate() { if j < i && ty(q) == "Identifier" { let mut ns = Vec::new(); pat_names(q, &mut ns); self.tdz_done(&ns); } } }
             if ty(p) == "RestElement" { self.load(&format!(" p{}", i)); self.bind(&p["argument"]); }
             else { self.load(&format!(" p{}", i)); self.bind(p); }
             if !self.tdz.is_empty() { let mut ns = Vec::new(); pat_names(p, &mut ns); self.tdz_done(&ns); }
         }
+        if !self.tdz.is_empty() { for q in params.iter() { let mut ns = Vec::new(); pat_names(q, &mut ns); self.tdz_done(&ns); } }
         self.f().sc.params.set(false);
         if tru(&node["generator"]) && !program && node["params"].as_array().unwrap().iter().any(|p| ty(p) != "Identifier") { self.e(Op::GenStart, 0); }
         let mut fd = Vec::new();
