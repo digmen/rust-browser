@@ -188,16 +188,8 @@ impl VM {
                 if self.net_pending() && now < deadline && tasks <= 200_000 { if self.net_poll(Some(deadline - now)) > 0 { n += 1; deadline = cap.min(Instant::now() + GAP); continue; } }
                 break;
             };
-            let t = self.lp.timers.swap_remove(i);
-            self.lp.clock = self.lp.clock.max(t.at);
-            let args = match t.kind { 2 => vec![V::F(self.lp.clock)], 3 => vec![self.idle_deadline()], _ => t.args.clone() };
-            if let Some(ev) = t.every { self.lp.seq += 1; let nest = t.nest + 1; let step = if nest > 5 { ev.max(4.0) } else { ev.max(1.0) }; self.lp.timers.push(Timer { id: t.id, at: t.at + step, seq: self.lp.seq, f: t.f.clone(), args: t.args.clone(), every: t.every, kind: t.kind, nest }); }
-            self.lp.nest = if t.kind < 2 { t.nest } else { 0 };
-            if callable(&t.f) { if self.call_fn(&t.f, V::U, args).is_none() { let e = self.exc.take().unwrap(); self.report(&e, "в таймере"); } }
             tasks += 1;
-            let dm = self.drain_micro(); self.lp.nest = 0;
-            n += 1 + dm + self.notify_rejections();
-            self.gc_cycles(false);
+            n += 1 + self.timer_run(i);
         }
         for p in std::mem::take(&mut self.lp.unhandled) {
             if let Some(pr) = prom_of(&p) { let (h, v) = { let b = pr.borrow(); (b.handled, b.val.clone()) }; if !h { self.report(&v, "необработанный отказ обещания"); } }
@@ -206,6 +198,24 @@ impl VM {
         self.lp.errors.clear();
         self.gc_cycles(true);
         n
+    }
+    // ближайший по времени таймер, который укладывается в предел виртуального времени
+    pub(super) fn timer_pick(&self, limit_ms: f64) -> Option<usize> {
+        let next = (0..self.lp.timers.len()).min_by(|&a, &b| { let (x, y) = (&self.lp.timers[a], &self.lp.timers[b]); x.at.partial_cmp(&y.at).unwrap().then(prio(x.kind).cmp(&prio(y.kind))).then(x.seq.cmp(&y.seq)) });
+        next.filter(|&i| self.lp.timers[i].at <= limit_ms)
+    }
+    // выполнить таймер i и микрозадачи после него; возвращает число выполненных микрозадач и уведомлений
+    pub(super) fn timer_run(&mut self, i: usize) -> usize {
+        let t = self.lp.timers.swap_remove(i);
+        self.lp.clock = self.lp.clock.max(t.at);
+        let args = match t.kind { 2 => vec![V::F(self.lp.clock)], 3 => vec![self.idle_deadline()], _ => t.args.clone() };
+        if let Some(ev) = t.every { self.lp.seq += 1; let nest = t.nest + 1; let step = if nest > 5 { ev.max(4.0) } else { ev.max(1.0) }; self.lp.timers.push(Timer { id: t.id, at: t.at + step, seq: self.lp.seq, f: t.f.clone(), args: t.args.clone(), every: t.every, kind: t.kind, nest }); }
+        self.lp.nest = if t.kind < 2 { t.nest } else { 0 };
+        if callable(&t.f) { if self.call_fn(&t.f, V::U, args).is_none() { let e = self.exc.take().unwrap(); self.report(&e, "в таймере"); } }
+        let dm = self.drain_micro(); self.lp.nest = 0;
+        let r = dm + self.notify_rejections();
+        self.gc_cycles(false);
+        r
     }
     pub(super) fn idle_deadline(&mut self) -> V {
         let o = new_o(&self.pr.object, Kind::Plain);

@@ -29,6 +29,8 @@ pub(super) struct ModRec {
     pub(super) anc: usize,
     pub(super) ns: Option<V>,
     pub(super) meta: Option<V>,
+    // в теле есть await / for await вне функций (top-level await)
+    pub(super) tla: bool,
 }
 #[derive(Default)]
 pub(super) struct Mods { pub(super) list: Vec<ModRec>, pub(super) by_key: FxHashMap<String, usize> }
@@ -45,6 +47,24 @@ struct ModInfo {
     locals: Vec<(String, String)>,
     indirect: Vec<(String, usize, Option<String>)>,
     stars: Vec<usize>,
+    tla: bool,
+}
+
+// await или for await вне вложенных функций
+fn has_tla(v: &Value) -> bool {
+    match v {
+        Value::Object(m) => {
+            match m.get("type").and_then(|t| t.as_str()) {
+                Some("AwaitExpression") => return true,
+                Some("ForOfStatement") if m.get("await") == Some(&Value::Bool(true)) => return true,
+                Some(t) if is_fn(t) => return false,
+                _ => {}
+            }
+            m.values().any(has_tla)
+        }
+        Value::Array(xs) => xs.iter().any(has_tla),
+        _ => false,
+    }
 }
 
 fn name_of(v: &Value) -> String { v["name"].as_str().or_else(|| v["value"].as_str()).unwrap_or("").to_string() }
@@ -123,6 +143,7 @@ fn prep_module(tree: &mut Value) -> ModInfo {
             _ => mi.locals.push((e, l)),
         }
     }
+    mi.tla = out.iter().any(has_tla);
     tree["body"] = Value::from(out);
     mi
 }
@@ -204,7 +225,7 @@ impl VM {
         let sid = self.scripts.len() as u32;
         self.scripts.push(Rc::new(Frame { s: UnsafeCell::new(slots), up: None, this: V::U }));
         Ok(ModRec { key: key.to_string(), reqs: mi.reqs, deps: Vec::new(), imports: mi.imports, locals: mi.locals, indirect: mi.indirect, stars: mi.stars,
-            pfid, top, sid, status: 0, err: None, idx: 0, anc: 0, ns: None, meta: None })
+            pfid, top, sid, status: 0, err: None, idx: 0, anc: 0, ns: None, meta: None, tla: mi.tla })
     }
 
     // загрузить модуль и всё, что он запрашивает (с циклами: модуль заносится в реестр до загрузки зависимостей)
@@ -352,15 +373,50 @@ impl VM {
     // ---------- выполнение ----------
     // запуск кадра модуля; eval = false: только пролог (создание функций-объявлений при связывании), true: тело
     fn mod_exec(&mut self, m: usize, eval: bool) -> Result<(), V> {
-        let (pfid, sid, mr) = { let r = &self.host.mods.list[m]; (r.pfid, r.sid, r.top.get(" mr").copied()) };
+        let (pfid, sid, mr, tla) = { let r = &self.host.mods.list[m]; (r.pfid, r.sid, r.top.get(" mr").copied(), r.tla) };
         if !eval && mr.is_none() { return Ok(()); }
         let frame = self.scripts[sid as usize].clone();
         if eval { if let Some(sl) = mr { unsafe { (&mut *frame.s.get())[sl as usize] = V::B(true); } } }
         let sl = unsafe { (*frame.s.get()).as_mut_ptr() };
         let saved = self.exc.take();
+        if eval && tla {
+            // top-level await: тело идёт сопрограммой, ждём её обещание здесь (микрозадачи и таймеры гоняем сами)
+            let p = self.gen_make_mod(pfid, frame.clone());
+            let r = self.mod_wait(&p);
+            self.exc = saved;
+            return r;
+        }
         let _ = self.run(pfid, sl, None, &V::U, Some(&frame));
         let e = self.exc.take(); self.exc = saved;
         match e { Some(e) => Err(e), None => Ok(()) }
+    }
+
+    // блокирующее ожидание обещания тела модуля с top-level await (виртуальное время, как в цикле событий)
+    fn mod_wait(&mut self, p: &V) -> Result<(), V> {
+        let Some(pr) = prom_of(p) else { return Ok(()) };
+        pr.borrow_mut().handled = true;
+        let limit_ms: f64 = if self.lp.limit > 0.0 { self.lp.limit } else { std::env::var("JSVM_VTIME").ok().and_then(|x| x.parse().ok()).unwrap_or(10000.0) };
+        let mut tasks = 0usize;
+        let cap = Instant::now() + std::time::Duration::from_millis((self.lp.net_wait as u64).max(400));
+        loop {
+            self.drain_micro();
+            if pr.borrow().state != 0 { break; }
+            if self.net_pending() { self.net_poll(None); self.drain_micro(); if pr.borrow().state != 0 { break; } }
+            match self.timer_pick(limit_ms).filter(|_| tasks <= 200_000) {
+                Some(i) => { self.timer_run(i); tasks += 1; }
+                None => {
+                    let now = Instant::now();
+                    if self.net_pending() && now < cap { self.net_poll(Some(cap - now)); continue; }
+                    break;
+                }
+            }
+        }
+        let (st, val) = { let mut b = pr.borrow_mut(); b.handled = true; (b.state, b.val.clone()) };
+        match st {
+            1 => Ok(()),
+            2 => Err(val),
+            _ => Err(self.make_err(1, "top-level await: обещание модуля так и не завершилось")),
+        }
     }
 
     // InnerModuleEvaluation без верхнего await: зависимости по порядку, затем тело; ошибка отмечает всё, что на стеке

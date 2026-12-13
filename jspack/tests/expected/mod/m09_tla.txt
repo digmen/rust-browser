@@ -1,0 +1,8 @@
+dep start
+dep end
+main dv
+after t
+fa 1
+fa 2
+caught boom
+dv 42 number

@@ -10,7 +10,9 @@ pub(super) type GCo = Coroutine<GIn, V, Result<V, V>, DefaultStack>;
 pub(super) struct GenSt { pub(super) co: Option<GCo>, pub(super) stack: Vec<V>, pub(super) yld: *const Yielder<GIn, V>, pub(super) state: u8, pub(super) kind: u8, pub(super) promise: V, pub(super) lo: usize,
     pub(super) start: Option<(Rc<Clo>, V, Vec<V>)>,
     // async-генератор: очередь запросов next/throw/return (режим, значение, обещание) и признак «занят»
-    pub(super) queue: std::collections::VecDeque<(u8, V, V)>, pub(super) busy: bool }
+    pub(super) queue: std::collections::VecDeque<(u8, V, V)>, pub(super) busy: bool,
+    // тело модуля с top-level await: (номер программы-функции, кадр модуля); запускается как async-функция
+    pub(super) modrun: Option<(u32, Rc<Frame>)> }
 pub(super) enum GStep { Yielded(V), Done(V) }
 
 pub(super) const GEN_STACK: usize = 65536 + 196608;
@@ -25,7 +27,7 @@ pub(super) fn gen_of(v: &V) -> Option<Rc<RefCell<GenSt>>> {
 
 impl VM {
     pub(super) fn gen_make(&mut self, clo: Rc<Clo>, this: V, args: Vec<V>, kind: u8) -> V {
-        let st = GenSt { co: None, stack: Vec::new(), yld: std::ptr::null(), state: 0, kind, promise: V::U, lo: 0, start: Some((clo, this, args)), queue: Default::default(), busy: false };
+        let st = GenSt { co: None, stack: Vec::new(), yld: std::ptr::null(), state: 0, kind, promise: V::U, lo: 0, start: Some((clo, this, args)), queue: Default::default(), busy: false, modrun: None };
         let g = Rc::new(RefCell::new(st));
         if kind == 2 {
             let p = self.new_promise();
@@ -43,6 +45,17 @@ impl VM {
         gv
     }
 
+    // тело модуля как async-функция (top-level await): возвращает обещание завершения
+    pub(super) fn gen_make_mod(&mut self, pfid: u32, frame: Rc<Frame>) -> V {
+        let st = GenSt { co: None, stack: Vec::new(), yld: std::ptr::null(), state: 0, kind: 2, promise: V::U, lo: 0, start: None, queue: Default::default(), busy: false, modrun: Some((pfid, frame)) };
+        let g = Rc::new(RefCell::new(st));
+        let p = self.new_promise();
+        g.borrow_mut().promise = p.clone();
+        let gv = new_o(&self.pr.object, Kind::Gen(g));
+        self.async_step(&gv, GIn::Next(V::U));
+        p
+    }
+
     pub(super) fn gen_resume(&mut self, gv: &V, inp: GIn) -> Result<GStep, V> {
         let Some(g) = gen_of(gv) else { let e = self.make_err(1, "next method called on incompatible receiver"); return Err(e) };
         let state = g.borrow().state;
@@ -54,10 +67,19 @@ impl VM {
         let (mut co, mut stack, yld, colo) = {
             let mut b = g.borrow_mut(); b.state = 2;
             if b.co.is_none() {
-                let (clo, this, args) = b.start.take().unwrap();
                 let vmp: *mut VM = self;
                 let stk = match self.costacks.pop() { Some(s) => s, None => DefaultStack::new(CO_STACK).expect("стек сопрограммы") };
                 b.lo = { use corosensei::stack::Stack; stk.limit().get() + (4 << 20) };
+                if let Some((pfid, frame)) = b.modrun.take() {
+                    b.co = Some(Coroutine::with_stack(stk, move |y: &Yielder<GIn, V>, _first: GIn| -> Result<V, V> {
+                        let vm = unsafe { &mut *vmp };
+                        vm.ylds.push(y as *const _);
+                        let sl = unsafe { (*frame.s.get()).as_mut_ptr() };
+                        let r = vm.run(pfid, sl, None, &V::U, Some(&frame));
+                        match vm.exc.take() { Some(e) => Err(e), None => Ok(r) }
+                    }));
+                } else {
+                let (clo, this, args) = b.start.take().unwrap();
                 b.co = Some(Coroutine::with_stack(stk, move |y: &Yielder<GIn, V>, _first: GIn| -> Result<V, V> {
                     let vm = unsafe { &mut *vmp };
                     vm.ylds.push(y as *const _);
@@ -67,6 +89,7 @@ impl VM {
                     let r = vm.invoke(V::C(clo), this, n);
                     match vm.exc.take() { Some(e) => Err(e), None => Ok(r) }
                 }));
+                }
                 b.stack = self.genstacks.pop().unwrap_or_else(|| Vec::with_capacity(GEN_STACK));
             }
             (b.co.take().unwrap(), std::mem::take(&mut b.stack), b.yld, b.lo)

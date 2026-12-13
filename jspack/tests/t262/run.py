@@ -15,7 +15,7 @@ DIRS = ['language/expressions', 'language/statements', 'language/types', 'built-
         'built-ins/Promise', 'built-ins/Symbol', 'built-ins/Proxy', 'built-ins/Reflect', 'built-ins/RegExp', 'built-ins/Date']
 # модули ES: отдельный прогон (run.sh --mod), свой счёт; обычный прогон такие тесты пропускает
 MODDIRS = ['language/module-code', 'language/import', 'language/export']
-MOD_SKIP = {'top-level-await', 'dynamic-import', 'import.meta', 'import-attributes', 'json-modules', 'import-bytes', 'immutable-arraybuffer'}
+MOD_SKIP = { 'dynamic-import', 'import.meta', 'import-attributes', 'json-modules', 'import-bytes', 'immutable-arraybuffer'}
 MODMODE = False
 SKIP_FEATURES = {'Temporal', 'Atomics', 'SharedArrayBuffer', 'ShadowRealm', 'IsHTMLDDA', 'cross-realm', 'Intl.DurationFormat',
                  'Intl-enumeration', 'import-defer', 'source-phase-imports', 'FinalizationRegistry', 'WeakRef', 'host-gc-required',
