@@ -99,12 +99,17 @@ impl VM {
     pub(super) fn throw_err(&mut self, kind: u8, msg: &str) -> V {
         let e = self.make_err(kind, msg); self.exc = Some(e); V::U
     }
+    // кадры для error.stack: при JSVM_TRACE=1 имена выполняющихся функций (самая внутренняя первой), иначе заглушка
+    pub(super) fn stack_frames(&self) -> String {
+        if !self.dbg_on { return String::from("\n    at <jsvm>"); }
+        self.dbg_fn.iter().rev().take(40).map(|&i| { let n = self.fns[i as usize].name; format!("\n    at {}#{} {}", if (n as usize) < self.keys.len() { &*self.keys[n as usize] } else { "?" }, i, FN_SRC.lock().unwrap().get(&i).cloned().unwrap_or_default()) }).collect::<String>()
+    }
     pub(super) fn make_err(&mut self, kind: u8, msg: &str) -> V {
         let p = self.pr.errs[kind as usize].clone();
         let e = new_o(&p, Kind::Err);
         let km = self.kk.message; let kst = self.ks("stack");
-        let name = to_s(&self.get_prop(&p, self.kk.name));
-        if let V::O(o) = &e { let mut o = o.borrow_mut(); o.props.push((km, V::S(msg.into()))); o.props.push((kst, V::S(format!("{}: {}\n    at <jsvm>", name, msg).into()))); o.hidden.push(km); o.hidden.push(kst); }
+        let name = to_s(&self.get_prop(&p, self.kk.name)); let fr = self.stack_frames();
+        if let V::O(o) = &e { let mut o = o.borrow_mut(); o.props.push((km, V::S(msg.into()))); o.props.push((kst, V::S(format!("{}: {}{}", name, msg, fr).into()))); o.hidden.push(km); o.hidden.push(kst); }
         e
     }
     pub(super) fn call_fn(&mut self, f: &V, this: V, args: Vec<V>) -> Option<V> {

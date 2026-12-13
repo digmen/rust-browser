@@ -559,7 +559,7 @@ impl VM {
                 if let V::O(_) = a(sh + 1) { let kc = self.ks("cause"); if self.has_prop(&a(sh + 1), kc) { let c = self.get_prop(&a(sh + 1), kc); self.define_own(&o, kc, c, true); } }
                 let s = self.to_str(&o); let ks = self.ks("stack");
                 // при JSVM_TRACE=1 в стек попадают имена выполняющихся функций (самая внутренняя первой)
-                let fr = if self.dbg_on { self.dbg_fn.iter().rev().take(40).map(|&i| { let n = self.fns[i as usize].name; format!("\n    at {}#{} {}", if (n as usize) < self.keys.len() { &*self.keys[n as usize] } else { "?" }, i, FN_SRC.lock().unwrap().get(&i).cloned().unwrap_or_default()) }).collect::<String>() } else { String::from("\n    at <jsvm>") };
+                let fr = self.stack_frames();
                 self.define_own(&o, ks, V::S(format!("{}{}", s, fr).into()), true);
                 o
             }
