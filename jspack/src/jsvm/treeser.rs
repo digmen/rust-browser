@@ -32,6 +32,7 @@ impl jtree::Lazy for Def {
     fn id(&self) -> usize { self.p as usize }
     fn summary(&self) -> &jtree::Summ { self.sum.get_or_init(|| Box::new(summarize(&jtree::Lazy::force(self)))) }
 }
+pub(super) static DBGC: [std::sync::atomic::AtomicUsize; 4] = [std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0)];
 pub(super) static DEFERRED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 pub(super) struct TS { buf: CodeBuffer, fmt: CompactFormatter, res: Option<Value>, holder: Option<Arc<Holder>>, thr: u32, no_defer: u32, defer_next: bool }
@@ -82,6 +83,7 @@ impl StructSerializer for TStruct<'_> {
     type Formatter = CompactFormatter;
     fn serialize_field<T: ESTree + ?Sized>(&mut self, key: &'static str, value: &T) {
         // тело функции (Concat2: директивы + операторы): операторы можно отложить
+        if key == "body" && self.ts.holder.is_some() { DBGC[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed); if self.ty.as_deref() == Some("BlockStatement") { DBGC[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed); if std::env::var("JSVM_DEFER_LOG").as_deref() == Ok("2") { eprintln!("TN {}", std::any::type_name::<T>()); } } }
         if key == "body" && self.ts.holder.is_some() && self.ty.as_deref() == Some("BlockStatement") && std::any::type_name::<T>().contains("Concat2") { self.ts.defer_next = true; }
         value.serialize(&mut *self.ts);
         let v = self.ts.take(matches!(key, "type" | "name"));
@@ -104,6 +106,7 @@ impl StructSerializer for TStruct<'_> {
 pub(super) struct TSeq<'s> { ts: &'s mut TS, v: Vec<Value>, defer: bool }
 impl SequenceSerializer for TSeq<'_> {
     fn serialize_element<T: ESTree + ?Sized>(&mut self, value: &T) {
+        if self.defer { DBGC[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed); if std::env::var("JSVM_DEFER_LOG").as_deref() == Ok("2") { eprintln!("EL {}", std::any::type_name::<T>()); } }
         if self.defer && std::any::type_name::<T>().ends_with("::Statement") {
             use oxc::span::GetSpan;
             // SAFETY: T — это Statement (проверено по имени типа); указатель остаётся в арене

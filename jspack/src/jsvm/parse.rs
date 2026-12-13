@@ -174,7 +174,7 @@ fn parse_with(src: &str, text_in: std::borrow::Cow<str>, thr: u32, root: bool, c
     drop(ret); drop(alloc); drop(alloc2);
     let ndef = treeser::DEFERRED.swap(0, std::sync::atomic::Ordering::Relaxed);
     drop(keep);
-    if dmin.is_some() && std::env::var("JSVM_DEFER_LOG").is_ok() { eprintln!("DEFER отложено {}", ndef); }
+    if dmin.is_some() && std::env::var("JSVM_DEFER_LOG").is_ok() { eprintln!("DEFER отложено {} (тел {} {}, элементов {})", ndef, treeser::DBGC[0].load(std::sync::atomic::Ordering::Relaxed), treeser::DBGC[1].load(std::sync::atomic::Ordering::Relaxed), treeser::DBGC[2].load(std::sync::atomic::Ordering::Relaxed)); }
     if dbg && dmin.is_some() { eprintln!("MEM parse: отложено операторов {} (порог {} Б)", ndef, dmin.unwrap()); }
     if dbg { eprintln!("MEM parse: после освобождения арены: {}", mem_line()); }
     pt_add(1, t); pt_add(2, Instant::now());
