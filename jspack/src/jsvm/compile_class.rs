@@ -61,6 +61,11 @@ impl Comp {
             { let bd = f["body"]["body"].as_array_mut().unwrap(); let mut nv = bd.to_vec(); nv.insert(0, call); *bd = nv.into_boxed_slice(); }
         }
         let fid = self.func(&f, false); self.e(Op::Closure, fid); self.store(&cn, false);
+        // исходный текст класса для Function.prototype.toString
+        if let (Some(src), Some(s), Some(e)) = (&self.cur_src, c["start"].as_i64(), c["end"].as_i64()) {
+            let (s, e) = ((s + self.cur_shift) as usize, (e + self.cur_shift) as usize);
+            if s < e && e <= src.len() && src.is_char_boundary(s) && src.is_char_boundary(e) { let t: Rc<str> = Rc::from(&src[s..e]); self.class_src.push((fid, t)); }
+        }
         if let Some(nm) = &inner { let was = self.declaring; self.load(&cn); self.declaring = true; self.store(nm, false); self.declaring = was; self.tdz_done(&[nm.as_str()]); }
         if derived { self.load(&cn); self.load(&sn); self.e(Op::ClsExt, 0); }
         else { self.load(&cn); self.e(Op::ClsExt, 1); }

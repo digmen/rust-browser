@@ -428,7 +428,7 @@ impl VM {
                 self.define_own(&o, kn, V::S(nm.into()), true); self.define_own(&o, kl, V::F(ln), true);
                 o
             }
-            FToString => V::S("function () { [native code] }".into()),
+            FToString => V::S(self.fn_to_string(&this)),
             RetGlobal => self.global.clone(), Noop => V::U, RetThis | SpeciesGet => this,
             NToString | ToFixed | NToPrec | NToExp => {
                 let x = match &this { V::F(f) => *f, V::O(o) => match o.borrow().kind.prim() { Some(V::F(f)) => *f, _ => f64::NAN }, _ => return self.throw_err(1, "Number.prototype.toString requires that 'this' be a Number") };
