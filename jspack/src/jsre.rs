@@ -34,6 +34,20 @@ const SPACE: &[(u32, u32)] = &[(9, 13), (32, 32), (0xa0, 0xa0), (0x1680, 0x1680)
 const DIGIT: &[(u32, u32)] = &[(48, 57)];
 const WORD: &[(u32, u32)] = &[(48, 57), (65, 90), (95, 95), (97, 122)];
 
+fn normalize(r: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let mut r = r.to_vec(); r.sort();
+    let mut out: Vec<(u32, u32)> = Vec::new();
+    for (a, b) in r { if let Some(l) = out.last_mut() { if a <= l.1.saturating_add(1) { l.1 = l.1.max(b); continue; } } out.push((a, b)); }
+    out
+}
+fn intersect(a: &[(u32, u32)], b: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let (a, b) = (normalize(a), normalize(b)); let mut out = Vec::new();
+    for &(x, y) in &a { for &(p, q) in &b { let lo = x.max(p); let hi = y.min(q); if lo <= hi { out.push((lo, hi)); } } }
+    out
+}
+fn subtract(a: &[(u32, u32)], b: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    intersect(a, &negate(b))
+}
 fn negate(r: &[(u32, u32)]) -> Vec<(u32, u32)> {
     let mut r = r.to_vec(); r.sort();
     let mut out = Vec::new(); let mut lo = 0u32;
@@ -55,7 +69,9 @@ fn canon(c: u32, unicode: bool) -> u32 {
     match (u.next(), u.next()) { (Some(x), None) => { let x = x as u32; if c >= 128 && x < 128 { c } else { x } } _ => c }
 }
 
-struct P<'a> { s: &'a [char], i: usize, u: bool, wk: u8, ncap_total: usize, cap: usize, names: Vec<(String, usize)>, has_named: bool }
+enum CsOp { Ch(u32), Set(Vec<(u32, u32)>, Vec<Vec<u32>>) }
+
+struct P<'a> { s: &'a [char], i: usize, u: bool, v: bool, union_n: usize, wk: u8, ncap_total: usize, cap: usize, names: Vec<(String, usize)>, has_named: bool }
 
 impl<'a> P<'a> {
     fn peek(&self) -> Option<char> { self.s.get(self.i).copied() }
@@ -153,7 +169,7 @@ impl<'a> P<'a> {
                 n
             }
             ')' => return self.err("лишняя скобка"),
-            '[' => Node::Class(Box::new(self.class()?)),
+            '[' => if self.v { self.class_v()? } else { Node::Class(Box::new(self.class()?)) },
             '\\' => self.escape()?,
             '*' | '+' | '?' => return self.err("квантификатор без выражения"),
             '{' if self.u => return self.err("одинокая {"),
@@ -219,6 +235,7 @@ impl<'a> P<'a> {
         }))
     }
     fn escape(&mut self) -> Result<Node, String> {
+        if self.v { if let Some((r, strs)) = self.str_prop()? { return Ok(self.set_node(false, r, strs)); } }
         match self.peek() {
             Some('b') => { self.i += 1; return Ok(Node::WordB(true)) }
             Some('B') => { self.i += 1; return Ok(Node::WordB(false)) }
@@ -245,6 +262,138 @@ impl<'a> P<'a> {
         if !self.u || self.wk == 0 { return None; }
         let mut w = WORD.to_vec(); w.push((0x17f, 0x17f)); w.push((0x212a, 0x212a));
         Some(if self.wk == 1 { w } else { negate(&w) })
+    }
+
+    // класс с флагом v: вложенные классы, пересечение &&, вычитание --, строки \q{...}
+    fn class_v(&mut self) -> Result<Node, String> {
+        let neg = self.eat('^');
+        let (r, strs) = self.cs_body()?;
+        if neg && !strs.is_empty() { return self.err("отрицание класса со строками"); }
+        Ok(self.set_node(neg, r, strs))
+    }
+    fn set_node(&self, neg: bool, r: Vec<(u32, u32)>, strs: Vec<Vec<u32>>) -> Node {
+        let cl = Node::Class(Box::new(Class { neg, r, ri: None }));
+        if strs.is_empty() { return cl; }
+        let mut strs = strs; strs.sort_by(|a, b| b.len().cmp(&a.len()));
+        let mut alts: Vec<Node> = Vec::new();
+        let mut empty = false;
+        for st in strs { if st.is_empty() { empty = true; } else { alts.push(Node::Seq(st.iter().map(|&c| self.lit(c)).collect())); } }
+        alts.push(cl); if empty { alts.push(Node::Empty); }
+        Node::Group(Box::new(Node::Alt(alts)), None)
+    }
+    // \p{Имя} со свойством строк (v): Some((знаки, строки)); \P со свойством строк — ошибка
+    fn str_prop(&mut self) -> Result<Option<(Vec<(u32, u32)>, Vec<Vec<u32>>)>, String> {
+        let st = self.i;
+        let up = match self.peek() { Some('p') => false, Some('P') => true, _ => return Ok(None) };
+        if self.at(1) != Some('{') { return Ok(None); }
+        let mut j = self.i + 2; while j < self.s.len() && self.s[j] != '}' { j += 1; }
+        if j >= self.s.len() { return Ok(None); }
+        let name: String = self.s[self.i + 2..j].iter().collect();
+        let Some(mut all) = emoji_strings(&name) else { return Ok(None) };
+        if up { self.i = st; return self.err("\\P со свойством строк"); }
+        self.i = j + 1;
+        let mut r = Vec::new(); all.retain(|x| if x.len() == 1 { r.push((x[0], x[0])); false } else { true });
+        Ok(Some((r, all)))
+    }
+    // тело класса до закрывающей ]; возвращает знаки (диапазоны) и строки длиной не 1
+    fn cs_body(&mut self) -> Result<(Vec<(u32, u32)>, Vec<Vec<u32>>), String> {
+        let mut r: Vec<(u32, u32)> = Vec::new(); let mut strs: Vec<Vec<u32>> = Vec::new();
+        let mut op = 0u8; // 0 — объединение, 1 — &&, 2 — --
+        let mut first = true;
+        loop {
+            match self.peek() { None => return self.err("класс не закрыт"), Some(']') => { self.i += 1; break; } _ => {} }
+            if !first && self.peek() == Some('&') && self.at(1) == Some('&') {
+                if op == 2 || (op == 0 && !first && self.cs_count_ops_union()) { return self.err("смешаны операции класса"); }
+                if self.at(2) == Some('&') { return self.err("лишний &"); }
+                op = 1; self.i += 2;
+            } else if !first && self.peek() == Some('-') && self.at(1) == Some('-') {
+                if op == 1 || (op == 0 && self.cs_count_ops_union()) { return self.err("смешаны операции класса"); }
+                op = 2; self.i += 2;
+            } else if op != 0 { return self.err("ждали && или --"); }
+            let a = self.cs_operand()?;
+            if op == 0 && self.peek() == Some('-') && self.at(1) != Some('-') {
+                // диапазон a-b
+                let CsOp::Ch(x) = a else { return self.err("класс в диапазоне") };
+                self.i += 1;
+                let CsOp::Ch(y) = self.cs_operand()? else { return self.err("класс в диапазоне") };
+                if x > y { return self.err("диапазон не по порядку"); }
+                r.push((x, y)); first = false; self.union_n += 2; continue;
+            }
+            let (ar, astr) = match a { CsOp::Ch(c) => (vec![(c, c)], Vec::new()), CsOp::Set(r, s) => (r, s) };
+            if first || op == 0 { if first { self.union_n = 1; } else { self.union_n += 1; } r.extend(ar); for x in astr { if !strs.contains(&x) { strs.push(x); } } }
+            else if op == 1 {
+                r = intersect(&r, &ar);
+                strs.retain(|x| astr.contains(x));
+            } else {
+                r = subtract(&r, &ar);
+                strs.retain(|x| !astr.contains(x));
+            }
+            first = false;
+        }
+        // строки из одного знака — обычные знаки
+        let mut out = Vec::new();
+        for x in strs { if x.len() == 1 { r.push((x[0], x[0])); } else { out.push(x); } }
+        r.sort(); 
+        Ok((r, out))
+    }
+    fn cs_count_ops_union(&self) -> bool { self.union_n > 1 }
+    fn cs_operand(&mut self) -> Result<CsOp, String> {
+        let Some(c) = self.peek() else { return self.err("класс не закрыт") };
+        if c == '[' {
+            self.i += 1; let neg = self.eat('^');
+            let saved = self.union_n; self.union_n = 0;
+            let (r, strs) = self.cs_body()?; self.union_n = saved;
+            if neg { if !strs.is_empty() { return self.err("отрицание класса со строками"); } return Ok(CsOp::Set(negate(&r), Vec::new())); }
+            return Ok(CsOp::Set(r, strs));
+        }
+        if c == '\\' {
+            self.i += 1;
+            match self.peek() {
+                Some('p') | Some('P') if self.v => {
+                    if let Some((r, strs)) = self.str_prop()? { return Ok(CsOp::Set(r, strs)); }
+                    self.i -= 1;
+                    return match self.char_esc_at()? { Ok(c) => Ok(CsOp::Ch(c)), Err(rs) => Ok(CsOp::Set(rs, Vec::new())) };
+                }
+                Some('q') => {
+                    self.i += 1; if !self.eat('{') { return self.err("плохое \\q"); }
+                    let mut strs: Vec<Vec<u32>> = vec![Vec::new()];
+                    loop {
+                        match self.peek() {
+                            None => return self.err("\\q не закрыт"),
+                            Some('}') => { self.i += 1; break; }
+                            Some('|') => { self.i += 1; strs.push(Vec::new()); }
+                            _ => { let CsOp::Ch(ch) = self.cs_char()? else { unreachable!() }; strs.last_mut().unwrap().push(ch); }
+                        }
+                    }
+                    let mut r = Vec::new(); let mut out: Vec<Vec<u32>> = Vec::new();
+                    for x in strs { if x.len() == 1 { r.push((x[0], x[0])); } else if !out.contains(&x) { out.push(x); } }
+                    return Ok(CsOp::Set(r, out));
+                }
+                Some(e) if "&-!#%,:;<=>@`~".contains(e) => { self.i += 1; return Ok(CsOp::Ch(e as u32)); }
+                _ => { self.i -= 1; }
+            }
+            if self.at(1).map_or(false, |e| matches!(e, 'd' | 'D' | 'w' | 'W' | 's' | 'S' | 'p' | 'P')) {
+                return match self.char_esc_at()? { Ok(c) => Ok(CsOp::Ch(c)), Err(rs) => { let ri = self.walt(); let _ = ri; Ok(CsOp::Set(rs, Vec::new())) } };
+            }
+            return match self.char_esc_at()? { Ok(c) => Ok(CsOp::Ch(c)), Err(rs) => Ok(CsOp::Set(rs, Vec::new())) };
+        }
+        self.cs_char()
+    }
+    fn char_esc_at(&mut self) -> Result<Result<u32, Vec<(u32, u32)>>, String> {
+        self.i += 1; self.char_esc(true)
+    }
+    // одиночный знак внутри класса v (с экранированием)
+    fn cs_char(&mut self) -> Result<CsOp, String> {
+        let Some(c) = self.peek() else { return self.err("класс не закрыт") };
+        if c == '\\' {
+            self.i += 1;
+            if let Some(e) = self.peek() { if "&-!#%,:;<=>@`~".contains(e) { self.i += 1; return Ok(CsOp::Ch(e as u32)); } }
+            self.i -= 1;
+            return match self.char_esc_at()? { Ok(c) => Ok(CsOp::Ch(c)), Err(_) => self.err("класс в \\q") };
+        }
+        if "()[]{}/-|".contains(c) { return self.err("знак надо экранировать"); }
+        if self.at(1) == Some(c) && "&!#$%*+,.:;<=>?@^`~".contains(c) { return self.err("двойной знак препинания"); }
+        self.i += 1; Ok(CsOp::Ch(c as u32))
     }
     fn class_atom(&mut self) -> Result<Result<u32, Vec<(u32, u32)>>, String> {
         let c = self.peek().ok_or("класс не закрыт")?; self.i += 1;
@@ -274,6 +423,21 @@ impl<'a> P<'a> {
         let ri = if has_w { Some(r2) } else { None };
         Ok(Class { neg, r, ri })
     }
+}
+
+// последовательности эмодзи (tools/gen_emoji_seq.py): наборы подряд, у набора число строк, у строки длина и знаки
+static EMOJI_SEQ: &[u8] = include_bytes!("emoji_seq.bin");
+fn emoji_strings(name: &str) -> Option<Vec<Vec<u32>>> {
+    const NAMES: [&str; 6] = ["Basic_Emoji", "Emoji_Keycap_Sequence", "RGI_Emoji_Flag_Sequence", "RGI_Emoji_Modifier_Sequence", "RGI_Emoji_Tag_Sequence", "RGI_Emoji_ZWJ_Sequence"];
+    let want: Vec<usize> = if name == "RGI_Emoji" { (0..6).collect() } else { vec![NAMES.iter().position(|&n| n == name)?] };
+    let d = EMOJI_SEQ; let mut p = 0usize;
+    let mut vi = || { let mut v = 0u32; let mut sh = 0; loop { let b = d[p]; p += 1; v |= ((b & 127) as u32) << sh; if b < 128 { return v; } sh += 7; } };
+    let mut out = Vec::new();
+    for k in 0..6 {
+        let n = vi();
+        for _ in 0..n { let l = vi(); let s: Vec<u32> = (0..l).map(|_| vi()).collect(); if want.contains(&k) { out.push(s); } }
+    }
+    Some(out)
 }
 
 // таблицы Юникода (tools/gen_uniprops.js): записи «длина, ключи через \n, 0, число диапазонов, диапазоны (длина-1, зазор) в varint»
@@ -347,7 +511,7 @@ impl Regex {
         let s: Vec<char> = pattern.chars().collect();
         let (ncap_total, has_named) = count_caps(&s);
         let u = f[4] || f[7];
-        let mut p = P { s: &s, i: 0, u, wk: 0, ncap_total, cap: 0, names: Vec::new(), has_named };
+        let mut p = P { s: &s, i: 0, u, v: f[7], union_n: 0, wk: 0, ncap_total, cap: 0, names: Vec::new(), has_named };
         let mut root = p.alt()?;
         if p.i < s.len() { return p.err("лишняя скобка"); }
         let names = p.names;

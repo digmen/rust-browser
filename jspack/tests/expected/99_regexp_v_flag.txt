@@ -1,0 +1,24 @@
+true false true false
+true false true false
+true true false true abc
+true false true false
+true true true true false
+true true true false
+[a-z--b] SyntaxError
+[ab&&c] SyntaxError
+[a&&b--c] SyntaxError
+[(] SyntaxError
+[a&&&b] SyntaxError
+[a--b&&c] SyntaxError
+[^\q{ab}] SyntaxError
+[\q{ab] SyntaxError
+[a--] SyntaxError
+[a&&] SyntaxError
+[||] SyntaxError
+[a-] SyntaxError
+\P{RGI_Emoji} SyntaxError
+[\P{RGI_Emoji}] SyntaxError
+[a&b] ok
+[&&] SyntaxError
+[a!!b] SyntaxError
+[a-z-] SyntaxError
