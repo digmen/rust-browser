@@ -21,11 +21,17 @@ impl Comp {
                 _ => {}
             }
         }
-        let has_init = !fields.is_empty();
+        // приватные методы и аксессоры экземпляра: метка принадлежности ставится на объект при инициализации полей
+        let has_pm = meths.iter().any(|m| ty(&m["key"]) == "PrivateIdentifier" && !tru(&m["static"]));
+        let has_init = !fields.is_empty() || has_pm;
         if has_init { self.declare(&inm); }
         // приватные имена класса: у каждого класса свои, даже если написаны одинаково (#x во вложенном классе — другое имя)
         self.npriv += 1;
-        let pnames: FxHashSet<String> = c["body"]["body"].as_array().unwrap().iter().filter(|m| ty(&m["key"]) == "PrivateIdentifier").filter_map(|m| m["key"]["name"].as_str().map(String::from)).collect();
+        let mut pnames: FxHashSet<String> = c["body"]["body"].as_array().unwrap().iter().filter(|m| ty(&m["key"]) == "PrivateIdentifier").filter_map(|m| m["key"]["name"].as_str().map(String::from)).collect();
+        if has_pm {
+            pnames.insert("\u{3}brand".into());
+            for m in &meths { if ty(&m["key"]) == "PrivateIdentifier" && !tru(&m["static"]) { if let Some(n) = m["key"]["name"].as_str() { pnames.insert(format!("\u{4}{n}")); } } }
+        }
         self.privs.push((self.npriv, pnames));
         self.cls.push((if derived { Some(sn.clone()) } else { None }, if has_init { Some(inm.clone()) } else { None }, false));
         let mut f = ctor.unwrap_or_else(|| if derived {
@@ -68,7 +74,9 @@ impl Comp {
             "value":if m["value"].is_null() { json!({"type":"Identifier","name":"undefined"}) } else { m["value"].clone() }}});
         if has_init {
             self.cls.last_mut().unwrap().2 = false;
-            let body: Vec<Value> = fields.iter().map(|m| def(m)).collect();
+            let mut body: Vec<Value> = Vec::new();
+            if has_pm { body.push(def(&json!({"key":{"type":"PrivateIdentifier","name":"\u{3}brand"},"computed":false,"value":null}))); }
+            body.extend(fields.iter().map(|m| def(m)));
             let fe = json!({"type":"FunctionExpression","params":[]," field":true,"body":{"type":"BlockStatement","body":body}});
             let fid = self.func(&fe, false); self.e(Op::Closure, fid); self.store(&inm, false);
         }
@@ -81,6 +89,11 @@ impl Comp {
         }
         self.cls.pop(); self.privs.pop(); self.in_class -= 1;
         self.load(&cn);
+    }
+    // ключ метки класса, если приватное имя — метод/аксессор экземпляра: чтение до инициализации экземпляра — TypeError
+    pub(super) fn brand_key(&self, name: &str) -> Option<String> {
+        for (id, set) in self.privs.iter().rev() { if set.contains(name) { return if set.contains(&format!("\u{4}{name}")) { Some(format!("\u{1}#\u{3}brand\u{2}{}", id)) } else { None }; } }
+        None
     }
     // ключ приватного имени: с номером ближайшего класса, где оно объявлено
     pub(super) fn pk(&self, name: &str) -> String {

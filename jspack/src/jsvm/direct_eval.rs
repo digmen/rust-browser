@@ -76,7 +76,7 @@ impl VM {
         let ee = EVAL_EARLY.swap(true, std::sync::atomic::Ordering::Relaxed);
         let mut pt = parse_tree_opt(src, 0, false);
         if pt.is_none() && in_fn && (src.contains("new.target") || src.contains("super") || src.contains('#')) {
-            let names: Vec<String> = privs.iter().flat_map(|(_, s)| s.iter().cloned()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+            let names: Vec<String> = privs.iter().flat_map(|(_, s)| s.iter().filter(|n| !n.starts_with('\u{3}') && !n.starts_with('\u{4}')).cloned()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
             pt = parse_as_method(src, &names);
         }
         EVAL_EARLY.store(ee, std::sync::atomic::Ordering::Relaxed);

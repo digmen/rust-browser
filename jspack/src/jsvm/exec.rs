@@ -228,6 +228,7 @@ impl VM {
                 Op::Dup2 => { let (x, y) = unsafe { ((*top.sub(2)).clone(), (*top.sub(1)).clone()) }; push!(x); push!(y) }
                 Op::Pop => { drop_v(pop!()) }
                 Op::ToKey => { let bs = unsafe { &*top.sub(2) }; if matches!(bs, V::U | V::N) { let m = format!("Cannot read properties of {}", if matches!(bs, V::U) { "undefined" } else { "null" }); sync!(); self.throw_err(1, &m); check!(); } let x = last!(); if matches!(x, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) { let xv = x.clone(); sync!(); let s = self.to_str(&xv); check!(); *last!() = V::S(s.into()); } }
+                Op::PrivChk => { let o = last!().clone(); sync!(); if !self.own_has(&o, a) { self.throw_err(1, "Receiver must be an instance of the class that declares this private member"); check!(); } }
                 Op::Nip => { let v = pop!(); drop_v(pop!()); push!(v) }
                 Op::MethodGet => { let o = last!().clone(); sync!(); let v = self.get_prop(&o, a); check!(); if matches!(v, V::U) { self.priv_brand(&o, a); check!(); } push!(v) }
                 Op::MethodGetE => { let k = pop!(); let o = last!().clone(); sync!(); let v = self.get_elem(&o, &k); check!(); push!(v) }

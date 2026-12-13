@@ -6,7 +6,11 @@ impl Comp {
         if ty(&m["object"]) == "Super" { if !self.super_home() { self.e(Op::Undef, 0); self.unsup("super"); } } else { self.expr(&m["object"]); }
         if tru(&m["optional"]) { let l = *self.chain.last().unwrap(); self.e(Op::OptJ, l); }
         if tru(&m["computed"]) { self.expr(&m["property"]); None }
-        else if ty(&m["property"]) == "PrivateIdentifier" { { let nm = self.pk(m["property"]["name"].as_str().unwrap_or("?")); Some(self.name(&nm)) } }
+        else if ty(&m["property"]) == "PrivateIdentifier" {
+            let pn = m["property"]["name"].as_str().unwrap_or("?");
+            if let Some(bk) = self.brand_key(pn) { let k = self.name(&bk); self.e(Op::PrivChk, k); }
+            let nm = self.pk(pn); Some(self.name(&nm))
+        }
         else { Some(self.name(m["property"]["name"].as_str().unwrap_or("?"))) }
     }
     // ToPropertyKey один раз для составного присваивания и ++/--: ключ-объект превращается в строку до чтения
