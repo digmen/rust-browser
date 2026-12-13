@@ -18,7 +18,7 @@ impl VM {
         { let k = self.ks("__proto__"); let po = pr.object.clone(); self.define_own(&po, k, V::Acc(Rc::new((V::Nat(ProtoGet), V::Nat(ProtoSet)))), true); }
         meths(self, &pr.object, &[("hasOwnProperty", HasOwn), ("toString", OToString), ("toLocaleString", OToLocale), ("valueOf", ValueOf), ("__defineGetter__", ODefAcc(true)), ("__defineSetter__", ODefAcc(false)), ("__lookupGetter__", OLookupAcc(true)), ("__lookupSetter__", OLookupAcc(false)), ("isPrototypeOf", IsProtoOf), ("propertyIsEnumerable", PropIsEnum)]);
         meths(self, &pr.function, &[("call", FCall), ("apply", FApply), ("bind", FBind), ("toString", FToString)]);
-        meths(self, &pr.array, &[("push", Push), ("pop", Pop), ("shift", Shift), ("unshift", Unshift), ("slice", Slice), ("splice", Splice), ("concat", Concat), ("join", Join),
+        meths(self, &pr.array, &[("push", Push), ("pop", Pop), ("shift", Shift), ("unshift", Unshift), ("slice", Slice), ("splice", Splice), ("concat", ACat), ("join", Join),
             ("reverse", Reverse), ("sort", Sort), ("indexOf", IndexOf), ("lastIndexOf", LastIndexOf), ("includes", Includes), ("forEach", ForEach), ("map", Map), ("filter", Filter),
             ("reduce", Reduce), ("reduceRight", ReduceRight), ("some", ASome), ("every", Every), ("find", Find), ("findIndex", FindIndex), ("findLast", FindLast), ("findLastIndex", FindLastIndex),
             ("fill", Fill), ("keys", Keys), ("values", Values), ("entries", Entries), ("flat", Flat), ("flatMap", FlatMap), ("at", At), ("toString", ArrToString),

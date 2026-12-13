@@ -52,7 +52,7 @@ impl VM {
                 let dc = match args.len() { 0 => 0, 1 => len - st, _ => { let f = self.num(&args[1]); if f.is_nan() || f < 0.0 { 0 } else { (f as usize).min(len - st) } } };
                 let removed: Vec<V> = arc.borrow_mut().splice(st..st + dc, args.iter().skip(2).cloned()).collect(); arr(removed)
             }
-            Concat => {
+            ACat => {
                 let mut v = arc.borrow().clone();
                 let cs = self.ks("\u{1}Symbol.isConcatSpreadable");
                 for x in args {
@@ -440,7 +440,61 @@ impl VM {
         self.define_by_desc(o, k, &d); self.exc.is_none()
     }
     // ArraySpeciesCreate для массива this: None — обычный массив, Some(объект) — результат Construct(C, [len])
+    // IsArray со сквозным разбором прокси; None — отозванный прокси (брошен TypeError)
+    pub(super) fn is_array_v(&mut self, v: &V) -> Option<bool> {
+        let mut cur = v.clone();
+        for _ in 0..64 {
+            let nx = match &cur { V::O(o) => match &o.borrow().kind { Kind::Proxy(p) => Some((p.0.clone(), matches!(p.1, V::N))), _ => None }, _ => None };
+            match nx { Some((t, rev)) => { if rev { self.throw_err(1, "Cannot perform 'IsArray' on a proxy that has been revoked"); return None; } cur = t } None => break }
+        }
+        Some(matches!(cur, V::A(_)))
+    }
+    // Array.prototype.concat по спецификации: любой this, Symbol.isConcatSpreadable, прокси, array-like, species
+    pub(super) fn concat_generic(&mut self, this: &V, args: &[V]) -> V {
+        const MAXL: f64 = 9007199254740991.0;
+        if matches!(this, V::U | V::N) { return self.throw_err(1, "Array.prototype.concat called on null or undefined"); }
+        let o = if matches!(this, V::O(_) | V::A(_) | V::C(_) | V::Nat(_) | V::Re(_)) { this.clone() } else { let p = self.proto_of(this); new_o(&p, Kind::Prim(this.clone())) };
+        let sp = match self.species_create(&o, 0.0) { Ok(x) => x, Err(()) => return V::U };
+        let cs = self.ks("\u{1}Symbol.isConcatSpreadable"); let kl = self.k_length;
+        let mut res: Vec<V> = Vec::new(); let mut n = 0.0f64;
+        let items: Vec<V> = std::iter::once(o.clone()).chain(args.iter().cloned()).collect();
+        for e in items {
+            let mut spread = false;
+            if matches!(e, V::O(_) | V::A(_) | V::C(_) | V::Nat(_) | V::Re(_)) {
+                let f = self.get_prop(&e, cs); if self.exc.is_some() { return V::U; }
+                spread = if matches!(f, V::U) { match self.is_array_v(&e) { Some(b) => b, None => return V::U } } else { truthy(&f) };
+            }
+            if spread {
+                let l = self.get_prop(&e, kl); if self.exc.is_some() { return V::U; }
+                let l = self.toi(&l); if self.exc.is_some() { return V::U; }
+                let len = l.clamp(0.0, MAXL);
+                if n + len > MAXL { return self.throw_err(1, "Invalid array length"); }
+                let mut k = 0.0;
+                while k < len {
+                    let key = self.ks(&format!("{}", k as u64));
+                    if self.has_prop(&e, key) {
+                        let v = self.get_prop(&e, key); if self.exc.is_some() { return V::U; }
+                        if let Some(c) = &sp { let ck = self.ks(&format!("{}", (n + k) as u64)); if !self.create_data(c, ck, v) { return V::U; } }
+                        else { let at = (n + k) as usize; if at >= super::object::MAX_DENSE { return self.throw_err(2, "Invalid array length"); } while res.len() < at { res.push(V::H); } res.push(v); }
+                    }
+                    if self.exc.is_some() { return V::U; }
+                    k += 1.0;
+                }
+                n += len;
+            } else {
+                if n >= MAXL { return self.throw_err(1, "Invalid array length"); }
+                if let Some(c) = &sp { let ck = self.ks(&format!("{}", n as u64)); if !self.create_data(c, ck, e) { return V::U; } }
+                else { let at = n as usize; if at >= super::object::MAX_DENSE { return self.throw_err(2, "Invalid array length"); } while res.len() < at { res.push(V::H); } res.push(e); }
+                n += 1.0;
+            }
+        }
+        match sp {
+            Some(c) => { self.set_prop(&c, kl, V::F(n)); if self.ro_fail.is_some() { let m = self.ro_fail.take().unwrap(); return self.throw_err(1, &m); } if self.exc.is_some() { return V::U; } c }
+            None => { if n > super::object::MAX_DENSE as f64 { return self.throw_err(2, "Invalid array length"); } while (res.len() as f64) < n { res.push(V::H); } arr(res) }
+        }
+    }
     pub(super) fn species_create(&mut self, this: &V, len: f64) -> Result<Option<V>, ()> {
+        match self.is_array_v(this) { None => return Err(()), Some(false) => return Ok(None), _ => {} }
         let kc = self.kk.constructor;
         let mut c = self.get_prop(this, kc); if self.exc.is_some() { return Err(()); }
         let is_arr = |c: &V| matches!(c, V::O(o) if matches!(o.borrow().kind, Kind::Fn(Nat::ArrayCtor)));

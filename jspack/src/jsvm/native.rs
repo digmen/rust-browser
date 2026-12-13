@@ -32,11 +32,21 @@ impl VM {
         if let GSlotSet(s, i) = n { unsafe { (&mut *self.scripts[s as usize].s.get())[i as usize] = a(0); } return V::U; }
         if matches!(n, ABufCtor | ABufLen | ABufSlice | ABufIsView | TACtor(_) | TAFrom(_) | TAOf(_) | TALen | TAByteLen | TAByteOff | TABuf | TASet | TASub | DVCtor | DVGet(_) | DVSet(_)
             | TEncCtor | TDecCtor | TEncode | TDecode | Btoa | Atob) { return self.typed_native(n, this, args, nt); }
+        if n == ACat && (!(matches!(this, V::A(_)) && args.iter().all(|x| matches!(x, V::A(_)) || !matches!(x, V::O(_) | V::C(_) | V::Nat(_) | V::Re(_)))) || matches!(&this, V::A(a) if self.arr_extra(a).is_some()) || self.proto_idx()) { return self.concat_generic(&this, args); }
         if let V::A(arc) = &this {
             if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | IndexOf | LastIndexOf) && self.proto_idx() && arc.borrow().iter().any(|x| matches!(x, V::H)) { return self.arr_generic(n, &this, args); }
+            let sp = if matches!(n, Map | Filter | Slice | Splice | ACat | Flat | FlatMap) {
+                let len = arc.borrow().len();
+                let cl = match n {
+                    Map => len as f64, Filter | ACat | Flat | FlatMap => 0.0,
+                    Slice => { let (b, e) = (rel(args.first(), len, 0), rel(args.get(1), len, len)); e.saturating_sub(b) as f64 }
+                    _ => { let st = rel(args.first(), len, 0); match args.len() { 0 => 0.0, 1 => (len - st) as f64, _ => { let f = to_n(&args[1]); if f.is_nan() || f < 0.0 { 0.0 } else { f.min((len - st) as f64).trunc() } } } }
+                };
+                match self.species_create(&this, cl) { Ok(x) => x, Err(()) => return V::U }
+            } else { None };
             if self.guard_arrs != 0 && self.arr_special(arc) {
                 if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | IndexOf | LastIndexOf) { return self.arr_generic(n, &this, args); }
-                if !matches!(n, Push | Pop | Shift | Unshift | Splice | Reverse | Sort | Fill) { let vs = self.arr_values(arc); let t = arr(vs); if let Some(v) = self.arr_native(n, &t, args) { return v; } }
+                if !matches!(n, Push | Pop | Shift | Unshift | Splice | Reverse | Sort | Fill) { let vs = self.arr_values(arc); let t = arr(vs); if let Some(v) = self.arr_native(n, &t, args) { if let (Some(c), V::A(r)) = (&sp, &v) { let res = r.borrow().clone(); return self.species_fill(c, &res, matches!(n, Slice | ACat)); } return v; } }
             }
             if self.guard_arrs != 0 && matches!(n, Push | Pop | Shift | Unshift | Splice | Reverse | Sort | Fill) {
                 let st = self.arr_st(arc);
@@ -45,17 +55,8 @@ impl VM {
                     return self.throw_err(1, &m);
                 }
             }
-            let sp = if matches!(n, Map | Filter | Slice | Splice | Concat | Flat | FlatMap) {
-                let len = arc.borrow().len();
-                let cl = match n {
-                    Map => len as f64, Filter | Concat | Flat | FlatMap => 0.0,
-                    Slice => { let (b, e) = (rel(args.first(), len, 0), rel(args.get(1), len, len)); e.saturating_sub(b) as f64 }
-                    _ => { let st = rel(args.first(), len, 0); match args.len() { 0 => 0.0, 1 => (len - st) as f64, _ => { let f = to_n(&args[1]); if f.is_nan() || f < 0.0 { 0.0 } else { f.min((len - st) as f64).trunc() } } } }
-                };
-                match self.species_create(&this, cl) { Ok(x) => x, Err(()) => return V::U }
-            } else { None };
             if let Some(v) = self.arr_native(n, &this, args) {
-                if let (Some(c), V::A(r)) = (&sp, &v) { let res = r.borrow().clone(); return self.species_fill(c, &res, matches!(n, Slice | Splice | Concat)); }
+                if let (Some(c), V::A(r)) = (&sp, &v) { let res = r.borrow().clone(); return self.species_fill(c, &res, matches!(n, Slice | Splice | ACat)); }
                 return v;
             }
         }

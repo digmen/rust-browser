@@ -296,7 +296,7 @@ impl VM {
     pub(super) fn own_has(&mut self, o: &V, k: u32) -> bool {
         if let Some(t) = self.fn_obj(o, k) { return self.own_has(&t, k); }
         match o {
-            V::O(m) => { let mb = m.borrow(); if mb.props.pos(k).is_some() { return true; } if let Kind::Prim(V::S(s)) = &mb.kind { if k == self.k_length { return true; } let t = &self.keys[k as usize]; if is_index(t) && t.parse::<usize>().unwrap() < s.encode_utf16().count() { return true; } } if let Kind::Proxy(p) = &mb.kind { let t = p.0.clone(); drop(mb); return self.own_has(&t, k); } false }
+            V::O(m) => { let mb = m.borrow(); if mb.props.pos(k).is_some() { return true; } if let Kind::Prim(V::S(s)) = &mb.kind { if k == self.k_length { return true; } let t = &self.keys[k as usize]; if is_index(t) && t.parse::<usize>().unwrap() < s.encode_utf16().count() { return true; } } if let Kind::Typed(t) = &mb.kind { let ks = &self.keys[k as usize]; if is_index(ks) { return ks.parse::<usize>().map_or(false, |i| !matches!(t.get(i), V::U)); } } if let Kind::Proxy(p) = &mb.kind { let t = p.0.clone(); drop(mb); return self.own_has(&t, k); } false }
             V::C(c) => k == self.kk.prototype || c.obj.get().map_or(false, |m| m.borrow().props.pos(k).is_some()),
             V::Re(r) => &*self.keys[k as usize] == "lastIndex" || r.obj.get().map_or(false, |m| m.borrow().props.pos(k).is_some()),
             V::A(a) => k == self.k_length || { let s = &self.keys[k as usize]; is_index(s) && s.parse::<usize>().ok().and_then(|i| a.borrow().get(i).map(|x| !matches!(x, V::H))).unwrap_or(false) } || self.arr_extra(a).map_or(false, |ps| ps.iter().any(|(x, _)| *x == k)),
