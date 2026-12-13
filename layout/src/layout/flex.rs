@@ -13,6 +13,8 @@ struct It {
     cross: f32,
     frozen: bool,
     text: bool,
+    gr: f32,
+    sh: f32,
 }
 
 /// Разбивает элементы на строки: без переноса строка одна, с переносом — по доступной ширине.
@@ -41,7 +43,7 @@ fn flex_lines(its: &[It], avail: Option<f32>, gm: f32, row: bool) -> Vec<(usize,
 }
 
 /// Распределяет свободное место строки между элементами: растягивает или сжимает их с учётом границ min/max.
-fn resolve_flexible(its: &mut [It], lines: &[(usize, usize)], a: f32, gm: f32, row: bool, st: &[Style]) {
+fn resolve_flexible(its: &mut [It], lines: &[(usize, usize)], a: f32, gm: f32, row: bool, _st: &[Style]) {
     let mm = |it: &It| if row { it.m[1] + it.m[3] } else { it.m[0] + it.m[2] };
     for &(l0, l1) in lines {
         let line = &mut its[l0..l1];
@@ -49,7 +51,7 @@ fn resolve_flexible(its: &mut [It], lines: &[(usize, usize)], a: f32, gm: f32, r
         let hyp: f32 = line.iter().map(|it| it.main + mm(it)).sum::<f32>() + gaps;
         let grow = hyp < a;
         for it in line.iter_mut() {
-            let f = if grow { st[it.k].grow } else { st[it.k].shrink };
+            let f = if grow { it.gr } else { it.sh };
             let f = if it.text {
                 if grow {
                     0.0
@@ -79,9 +81,9 @@ fn resolve_flexible(its: &mut [It], lines: &[(usize, usize)], a: f32, gm: f32, r
                         it.basis
                     }
                 } else if grow {
-                    st[it.k].grow
+                    it.gr
                 } else {
-                    st[it.k].shrink * it.basis
+                    it.sh * it.basis
                 }
             };
             let total: f32 = line.iter().filter(|it| !it.frozen).map(|it| fac(it)).sum();
@@ -228,6 +230,24 @@ impl<'a> L<'a> {
                 };
                 (mn, ks.max_h.resolve(ch).map(|v| self.bh(k, v, cw)).unwrap_or(f32::INFINITY))
             };
+            let (mut basis, mut min, mut gr, mut sh) = (basis, min, ks.grow, ks.shrink);
+            if row && !text && self.dom[n].tag == "tr" && matches!(self.dom[k].tag.as_str(), "td" | "th") {
+                // ячейка таблицы: ширина по содержимому, лишнее место делится пропорционально ширине содержимого
+                let mx = self.intrinsic(k, true);
+                let mn = self.intrinsic(k, false).min(mx);
+                min = mn;
+                sh = 1.0;
+                match self.spec_w(k, Some(cw)) {
+                    Some(w) => {
+                        basis = w.max(mn);
+                        gr = 0.0;
+                    }
+                    None => {
+                        basis = mx;
+                        gr = mx.max(0.5);
+                    }
+                }
+            }
             its.push(It {
                 k,
                 m,
@@ -239,6 +259,8 @@ impl<'a> L<'a> {
                 cross: 0.0,
                 frozen: false,
                 text,
+                gr,
+                sh,
             });
         }
         let mm = |it: &It| if row { it.m[1] + it.m[3] } else { it.m[0] + it.m[2] };
