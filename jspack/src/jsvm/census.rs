@@ -12,6 +12,7 @@ fn bin(n: usize) -> usize {
 }
 fn hm<K, T>(cap: usize) -> usize { if cap == 0 { return 0; } let b = if cap < 4 { 4 } else if cap < 8 { 8 } else { (cap * 8 / 7).next_power_of_two() }; b * size_of::<(K, T)>() + b + 16 }
 
+static GEN_RESERVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 #[derive(Default, Clone, Copy)]
 struct Cat { n: usize, req: usize, bin: usize }
 impl Cat { fn add(&mut self, req: usize) { self.n += 1; self.req += req; self.bin += bin(req); } fn addq(&mut self, req: usize) { self.add(req) } fn addp(&mut self, p: &[usize]) { self.n += 1; let r: usize = p.iter().sum(); self.req += r; self.bin += p.iter().map(|&x| bin(x)).sum::<usize>(); } fn add_n(&mut self, n: usize, req: usize) { self.n += n; self.req += req; self.bin += bin(req); } }
@@ -101,7 +102,9 @@ impl VM {
                             Kind::Gen(g) => {
                                 if c.new_ptr(Rc::as_ptr(g) as *const u8 as usize) {
                                     let g = g.borrow();
-                                    c.cat("Obj: Gen/async (состояние)").addp(&[16 + size_of::<RefCell<GenSt>>(), g.stack.capacity() * size_of::<V>()]);
+                                    // стек значений генератора резервируется целиком (4 МиБ виртуально), физически занят только до длины: в LIVE он есть, в RSS нет
+                                    c.cat("Obj: Gen/async (состояние)").addp(&[16 + size_of::<RefCell<GenSt>>(), g.stack.len() * size_of::<V>()]);
+                                    GEN_RESERVE.fetch_add((g.stack.capacity() - g.stack.len()) * size_of::<V>(), std::sync::atomic::Ordering::Relaxed);
                                     if g.co.is_some() { c.cat("Корутины: живых стеков").add_n(1, 0); }
                                     work.push(Item::V(g.promise.clone()));
                                     for x in g.stack.iter() { work.push(Item::V(x.clone())); }
@@ -210,10 +213,12 @@ impl VM {
         let mut cats: Vec<(&'static str, Cat)> = c.cats.clone(); cats.sort_by(|a, b| b.1.req.cmp(&a.1.req));
         for (n, k) in &cats { if k.req == 0 && k.n == 0 { continue; } eprintln!("CENSUS куча JS | {:<44} {:>8.1} {:>8.1} {:>10}", n, mb(k.req), mb(k.bin), k.n); sum_req += k.req; sum_bin += k.bin; }
         let heap_req = sum_req;
+        let gen_res = GEN_RESERVE.swap(0, std::sync::atomic::Ordering::Relaxed);
+        eprintln!("CENSUS Gen/async: резерв стеков значений {:.1} МБ (в LIVE, физически не занят: 4 МиБ виртуально на генератор)", mb(gen_res));
         t.sort_by(|a, b| b.1.cmp(&a.1));
         for (n, b, k) in &t { eprintln!("CENSUS таблицы | {:<60} {:>8.1} {:>10}", n, mb(*b), k); if !n.starts_with("Стек значений") { sum_req += b; sum_bin += bin(*b); } }
         eprintln!("CENSUS итого: куча JS {:.1} + таблицы {:.1} = {:.1} МБ (запрошено), по классам {:.1}; LIVE по счётчику {:.1}; стек-резерв {:.1} (в LIVE, физически не занят); не объяснено {:.1}",
-            mb(heap_req), mb(sum_req - heap_req), mb(sum_req), mb(sum_bin), mb(live0), mb(self.st.capacity() * size_of::<V>()), mb(live0) - mb(sum_req) - mb(self.st.capacity() * size_of::<V>()));
+            mb(heap_req), mb(sum_req - heap_req), mb(sum_req), mb(sum_bin), mb(live0), mb(self.st.capacity() * size_of::<V>() + gen_res), mb(live0) - mb(sum_req) - mb(self.st.capacity() * size_of::<V>() + gen_res));
         // массивы по содержимому
         for (i, nm) in ["пустые", "только числа", "только строки", "только объекты/массивы/функции", "смешанные"].iter().enumerate() {
             let k = c.arr_kinds[i]; eprintln!("CENSUS массивы {:<32} штук {:>9} элементов {:>10} объём {:>7.1} МБ", nm, k.n, c.arr_elems[i], mb(k.req));
