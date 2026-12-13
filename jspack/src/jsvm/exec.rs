@@ -309,7 +309,7 @@ impl VM {
                     let cell = self.re_lit[a as usize].get_or_insert_with(|| Rc::new(std::cell::OnceCell::new())).clone();
                     let V::S(raw) = &self.consts[a as usize] else { unreachable!() };
                     let li = raw.rfind('/').unwrap();
-                    push!(V::Re(Rc::new(ReObj { pat: raw[1..li].into(), flags: raw[li + 1..].into(), comp: cell, last: std::cell::Cell::new(0), obj: Default::default() })))
+                    push!(V::Re(Rc::new(ReObj { pat: raw[1..li].into(), flags: raw[li + 1..].into(), comp: cell, last: std::cell::Cell::new(0), lraw: Default::default(), lro: Default::default(), obj: Default::default() })))
                 }
                 Op::NewObj => push!(V::O(Rc::new(RefCell::new(Obj { props: Props { v: Vec::with_capacity(a as usize), idx: None }, proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Hidden::new() })))),
                 Op::InitProp => { let v = pop!(); let o = last!().clone(); if a == self.kk.proto { if let V::O(m) = &o { if matches!(v, V::O(_) | V::N | V::C(_)) { m.borrow_mut().proto = v; } } } else if a == self.kk.prototype && matches!(o, V::C(_)) { sync!(); self.throw_err(1, "Cannot redefine property: prototype"); check!(); } else { self.define_own(&o, a, v, false) } }

@@ -8,6 +8,9 @@ pub(super) struct ReObj {
     pub(super) flags: Rc<str>,
     pub(super) comp: ReCell,
     pub(super) last: std::cell::Cell<usize>,
+    // lastIndex, если там не целое неотрицательное число (объект с valueOf, строка и т.п.), и признак «нельзя записывать»
+    pub(super) lraw: RefCell<Option<V>>,
+    pub(super) lro: std::cell::Cell<bool>,
     pub(super) obj: std::cell::OnceCell<Rc<RefCell<Obj>>>,
 }
 pub(super) enum Txt { A(Rc<str>), W(Vec<u16>) }
@@ -36,15 +39,33 @@ impl VM {
             Err(e) => { let m = format!("Invalid regular expression: /{}/: {}", r.pat, e); self.throw_err(3, &m); None }
         }
     }
-    pub(super) fn new_re(&mut self, pat: Rc<str>, flags: Rc<str>) -> Rc<ReObj> { Rc::new(ReObj { pat, flags, comp: Rc::new(std::cell::OnceCell::new()), last: std::cell::Cell::new(0), obj: Default::default() }) }
+    pub(super) fn new_re(&mut self, pat: Rc<str>, flags: Rc<str>) -> Rc<ReObj> { Rc::new(ReObj { pat, flags, comp: Rc::new(std::cell::OnceCell::new()), last: std::cell::Cell::new(0), lraw: Default::default(), lro: Default::default(), obj: Default::default() }) }
+    pub(super) fn re_last_get(r: &ReObj) -> V { match &*r.lraw.borrow() { Some(v) => v.clone(), None => V::F(r.last.get() as f64) } }
+    pub(super) fn re_last_ro(r: &ReObj) -> bool { r.lro.get() || r.obj.get().map_or(false, |m| m.borrow().hidden.contains(&FROZEN)) }
+    pub(super) fn re_last_store(r: &ReObj, v: V) {
+        match v { V::F(f) if f >= 0.0 && f.fract() == 0.0 && f < 9.0e15 => { r.last.set(f as usize); *r.lraw.borrow_mut() = None; } v => { r.last.set(0); *r.lraw.borrow_mut() = Some(v); } }
+    }
+    // Set(lastIndex, n, true): у нельзя-записываемого свойства TypeError
+    pub(super) fn re_last_put(&mut self, r: &ReObj, n: usize) -> bool {
+        if Self::re_last_ro(r) { self.throw_err(1, "Cannot assign to read only property 'lastIndex' of object '[object RegExp]'"); return false; }
+        Self::re_last_store(r, V::F(n as f64)); true
+    }
+    // ToLength(lastIndex): valueOf и toString вызываются, их ошибки видны
+    pub(super) fn re_last_len(&mut self, r: &ReObj) -> Option<usize> {
+        let raw = r.lraw.borrow().clone();
+        let Some(v) = raw else { return Some(r.last.get()) };
+        let n = self.num(&v); if self.exc.is_some() { return None; }
+        Some(if n.is_nan() || n <= 0.0 { 0 } else { n.trunc().min(9007199254740991.0) as usize })
+    }
     // exec с учётом lastIndex (для g и y)
     pub(super) fn re_exec(&mut self, r: &ReObj, s: &Txt) -> Option<Caps> {
         let re = self.compiled(r)?;
         let gy = re.global || re.sticky;
-        let st = if gy { r.last.get() } else { 0 };
-        if st > s.len() { r.last.set(0); return None; }
+        let li = self.re_last_len(r)?;
+        let st = if gy { li } else { 0 };
+        if st > s.len() { if gy { self.re_last_put(r, 0); } return None; }
         let m = s.exec(re, st);
-        if gy { r.last.set(m.as_ref().map_or(0, |m| m[0].unwrap().1)); }
+        if gy && !self.re_last_put(r, m.as_ref().map_or(0, |m| m[0].unwrap().1)) { return None; }
         m
     }
     pub(super) fn match_val(&mut self, s: &Txt, m: &Caps, names: &[(String, usize)]) -> V {
@@ -71,7 +92,7 @@ impl VM {
             out.push(m);
             if re.sticky && at != b { break; }
         }
-        r.last.set(0);
+        if !self.re_last_put(r, 0) { return None; }
         Some(out)
     }
     pub(super) fn to_re(&mut self, v: &V) -> Rc<ReObj> {
@@ -157,7 +178,7 @@ impl VM {
                 let r = self.new_re(p, f); if self.compiled(&r).is_none() { return V::U; } V::Re(r)
             }
             Nat::ReTest => {
-                if let Some(r) = self.re_fast(&this) { let s = Txt::of(&a(0)); return V::B(self.re_exec(&r, &s).is_some()); }
+                if let Some(r) = self.re_fast(&this) { let sv = self.to_str(&a(0)); if self.exc.is_some() { return V::U; } let s = Txt::of(&V::S(sv)); return V::B(self.re_exec(&r, &s).is_some()); }
                 if !matches!(this, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { return self.throw_err(1, "RegExp.prototype.test called on incompatible receiver"); }
                 let sv = self.to_str(&a(0)); if self.exc.is_some() { return V::U; }
                 match self.re_exec_gen(&this, &V::S(sv)) { Some(r) => V::B(!matches!(r, V::N)), None => V::U }

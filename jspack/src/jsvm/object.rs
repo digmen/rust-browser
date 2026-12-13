@@ -56,7 +56,7 @@ impl VM {
                 r
             }
             V::Re(r) => match &*self.keys[k as usize] {
-                "lastIndex" => V::F(r.last.get() as f64),
+                "lastIndex" => Self::re_last_get(r),
                 _ => { let p = match r.obj.get() { Some(m) => V::O(m.clone()), None => self.pr.regexp.clone() }; self.lookup(p, k, o) }
             },
             V::Nat(n) if self.nat_objs.contains_key(n) => { let m = self.nat_objs[n].clone(); self.get_prop(&V::O(m), k) }
@@ -129,7 +129,7 @@ impl VM {
                 let a = a.clone(); self.arr_set_extra(&a, k, v);
             }
             V::C(c) => { if k == self.kk.prototype { self.define_own(o, k, v, true); return; } let m = self.fobj(c); let mo = V::O(m); self.set_prop(&mo, k, v) }
-            V::Re(r) if &*self.keys[k as usize] == "lastIndex" => r.last.set(to_n(&v).max(0.0) as usize),
+            V::Re(r) if &*self.keys[k as usize] == "lastIndex" => { if Self::re_last_ro(r) { self.set_fail(o, k, 0); } else { Self::re_last_store(r, v); } }
             V::Re(r) => { let m = self.reobj(r); let mo = V::O(m); self.set_prop(&mo, k, v) }
             V::U | V::N => {
                 let msg = format!("Cannot set properties of {} (setting '{}')", if matches!(o, V::U) { "undefined" } else { "null" }, self.key_disp(k));
@@ -455,7 +455,7 @@ impl VM {
                 if k == self.kk.prototype && self.fn_has_proto(c) { let pv = self.fn_prototype(c); let m = self.fobj(c); let (w, cf) = { let mb = m.borrow(); (!mb.is_ro(k), !mb.is_nc(k)) }; found = Some((pv, false, w, cf && false)); }
                 else { found = c.obj.get().and_then(|m| from_obj(m)); if found.is_none() && (k == self.kk.name || k == self.k_length) { let v = self.get_prop(o, k); found = Some((v, false, false, true)); } }
             }
-            V::Re(r) => { found = r.obj.get().and_then(|m| from_obj(m)); if found.is_none() && &*self.keys[k as usize] == "lastIndex" { found = Some((V::F(r.last.get() as f64), false, true, false)); } }
+            V::Re(r) => { found = r.obj.get().and_then(|m| from_obj(m)); if found.is_none() && &*self.keys[k as usize] == "lastIndex" { found = Some((Self::re_last_get(r), false, !Self::re_last_ro(r), false)); } }
             V::A(a) => if self.own_has(o, k) {
                 let st = self.arr_st(a);
                 let ks = self.keys[k as usize].clone();
@@ -612,6 +612,7 @@ impl VM {
         } else {
             let wr = if hw { wv } else if matches!(cur_v, Some(V::Acc(_))) { false } else { cwr };
             let v = if hv { vv } else if let Some(V::Acc(_)) = cur_v { V::U } else if let Some(c) = cur_v { c } else { V::U };
+            if let V::Re(r) = o { if &*self.keys[k as usize] == "lastIndex" { Self::re_last_store(r, v); r.lro.set(!wr); return; } }
             if !wr { self.n_setters += 1; }
             self.define_own(o, k, v, !en);
             if let Some(m) = &cell { let mut mb = m.borrow_mut(); mb.set_flag(k, RO_BIT, !wr); mb.set_flag(k, NC_BIT, !cf); }
