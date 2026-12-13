@@ -13,6 +13,13 @@ impl VM {
     pub(super) fn map_iter_step(&mut self, it: &Rc<RefCell<Obj>>) -> Option<V> {
         let (src, pos, mode) = match &it.borrow().kind { Kind::MapIter(s, p, m) => (s.clone(), p.clone(), *m), _ => return None };
         let i0 = pos.get(); if i0 == usize::MAX { return None; }
+        if let V::A(a) = &src {
+            let len = a.borrow().len(); if i0 >= len { pos.set(usize::MAX); return None; }
+            pos.set(i0 + 1);
+            let x = a.borrow()[i0].clone();
+            let x = match x { V::H => self.arr_hole(&src, i0).unwrap_or(V::U), V::Acc(g) => self.call_getter(g.0.clone(), &src), x => x };
+            return Some(match mode { 0 => V::F(i0 as f64), 1 => x, _ => arr(vec![V::F(i0 as f64), x]) });
+        }
         let V::O(so) = &src else { return None };
         let sb = so.borrow();
         let (d, set) = match &sb.kind { Kind::Map(d) => (d, false), Kind::Set(d) => (d, true), _ => return None };
@@ -75,7 +82,7 @@ impl VM {
     }
     pub(super) fn iterate(&mut self, v: &V) -> Option<Vec<V>> {
         match v {
-            V::A(a) if self.arr_iter_ok() => { if self.guard_arrs != 0 && self.arr_special(a) { let a = a.clone(); return Some(self.arr_values(&a)); } return Some(a.borrow().iter().map(unh).collect()) }
+            V::A(a) if self.arr_iter_ok() => { if self.guard_arrs != 0 && self.arr_special(a) { let a = a.clone(); return Some(self.arr_values(&a)); } if self.proto_idx() && a.borrow().iter().any(|x| matches!(x, V::H)) { let t = V::A(a.clone()); let n = a.borrow().len(); let mut out = Vec::with_capacity(n); for i in 0..n { let x = a.borrow()[i].clone(); out.push(if matches!(x, V::H) { self.arr_hole(&t, i).unwrap_or(V::U) } else { x }); if self.exc.is_some() { return None; } } return Some(out); } return Some(a.borrow().iter().map(unh).collect()) }
             V::S(s) => return Some(s.chars().map(|c| V::S(c.to_string().into())).collect()),
             V::O(o) => {
                 let mut ob = o.borrow_mut();
@@ -108,7 +115,7 @@ impl VM {
     }
     pub(super) fn arr_like(&mut self, v: &V) -> Option<Vec<V>> {
         match v {
-            V::A(a) => { if self.guard_arrs != 0 && self.arr_special(a) { let a = a.clone(); return Some(self.arr_values(&a)); } Some(a.borrow().clone()) }
+            V::A(a) => { if self.guard_arrs != 0 && self.arr_special(a) { let a = a.clone(); return Some(self.arr_values(&a)); } if self.proto_idx() && a.borrow().iter().any(|x| matches!(x, V::H)) { let t = V::A(a.clone()); let n = a.borrow().len(); let mut out = Vec::with_capacity(n); for i in 0..n { let x = a.borrow()[i].clone(); out.push(if matches!(x, V::H) { self.arr_hole(&t, i).unwrap_or(V::H) } else { x }); if self.exc.is_some() { return None; } } return Some(out); } Some(a.borrow().clone()) }
             V::O(_) if ta_of(v).is_some() => Some(ta_of(v).unwrap().vals_v()),
             V::O(_) | V::C(_) | V::Re(_) | V::Nat(_) => {
                 let l = self.get_prop(v, self.k_length); let n = self.num(&l); let n = if n.is_nan() { 0 } else { n as usize };

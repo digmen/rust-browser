@@ -73,9 +73,9 @@ impl VM {
         // у array-like объекта сначала читается length, потом приводятся аргументы: порядок шагов спецификации важен
         let empty_arr = matches!(&this, V::A(a) if a.borrow().is_empty()) && matches!(n, IndexOf | LastIndexOf | Includes);
         let arrlike = empty_arr || matches!(&this, V::O(m) if !matches!(m.borrow().kind, Kind::Prim(_))) && matches!(n, Slice | Splice | At | IndexOf | LastIndexOf | Includes | Fill | CopyWithin | ArrWith);
-        if !arrlike && !numpos.is_empty() && numpos.iter().any(|&i| matches!(args.get(i), Some(V::O(_)))) {
+        if !arrlike && !numpos.is_empty() && numpos.iter().any(|&i| matches!(args.get(i), Some(V::O(_) | V::Sym(_)))) {
             let mut v2 = args.to_vec();
-            for &i in numpos { if let Some(V::O(_)) = args.get(i) { let x = self.num(&args[i]); if self.exc.is_some() { return V::U; } v2[i] = V::F(x); } }
+            for &i in numpos { if let Some(V::O(_) | V::Sym(_)) = args.get(i) { let x = self.num(&args[i]); if self.exc.is_some() { return V::U; } v2[i] = V::F(x); } }
             return self.native_inner(n, this, &v2, nt);
         }
         let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
@@ -91,7 +91,12 @@ impl VM {
             | TEncCtor | TDecCtor | TEncode | TDecode | Btoa | Atob) { return self.typed_native(n, this, args, nt); }
         if n == ACat && (!(matches!(this, V::A(_)) && args.iter().all(|x| matches!(x, V::A(_)) || !matches!(x, V::O(_) | V::C(_) | V::Nat(_) | V::Re(_)))) || matches!(&this, V::A(a) if self.arr_extra(a).is_some()) || self.proto_idx()) { return self.concat_generic(&this, args); }
         if let V::A(arc) = &this {
-            if n == Sort && self.proto_idx() && arc.borrow().iter().any(|x| matches!(x, V::H)) { return self.arr_generic_mut(n, &this, args); }
+            if matches!(n, Sort | Pop | Shift | Reverse | Unshift | Splice | CopyWithin | Fill) && self.proto_idx() && arc.borrow().iter().any(|x| matches!(x, V::H)) { return self.arr_generic_mut(n, &this, args); }
+            if matches!(n, Join | Slice | Includes | ToReversed | ToSorted | ArrWith | Flat | FlatMap | ArrToString | ToSpliced) && self.proto_idx() && arc.borrow().iter().any(|x| matches!(x, V::H)) {
+                let n_ = arc.borrow().len(); let mut vs = Vec::with_capacity(n_);
+                for i in 0..n_ { let x = arc.borrow()[i].clone(); vs.push(if matches!(x, V::H) { self.arr_hole(&this, i).unwrap_or(V::H) } else { x }); if self.exc.is_some() { return V::U; } }
+                let t = arr(vs); if let Some(v) = self.arr_native(n, &t, args) { return v; }
+            }
             if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | IndexOf | LastIndexOf) && self.proto_idx() && arc.borrow().iter().any(|x| matches!(x, V::H)) { return self.arr_generic(n, &this, args); }
             let sp = if matches!(n, Map | Filter | Slice | Splice | ACat | Flat | FlatMap) {
                 let len = arc.borrow().len();
@@ -103,13 +108,14 @@ impl VM {
                 match self.species_create(&this, cl) { Ok(x) => x, Err(()) => return V::U }
             } else { None };
             if self.guard_arrs != 0 && !matches!(n, HasOwn | PropIsEnum | IsProtoOf | OToString | OToLocale | ValueOf | ODefAcc(_) | OLookupAcc(_)) && self.arr_special(arc) {
-                if n == Sort { return self.arr_generic_mut(n, &this, args); }
+                if matches!(n, Sort | Fill | CopyWithin | Reverse) { return self.arr_generic_mut(n, &this, args); }
                 if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | IndexOf | LastIndexOf) { return self.arr_generic(n, &this, args); }
                 if !matches!(n, Push | Pop | Shift | Unshift | Splice | Reverse | Sort | Fill) { let vs = self.arr_values(arc); let t = arr(vs); if let Some(v) = self.arr_native(n, &t, args) { if let (Some(c), V::A(r)) = (&sp, &v) { let res = r.borrow().clone(); return self.species_fill(c, &res, matches!(n, Slice | ACat)); } return v; } }
             }
-            if self.guard_arrs != 0 && matches!(n, Push | Pop | Shift | Unshift | Splice | Reverse | Sort | Fill) {
+            if self.guard_arrs != 0 && matches!(n, Push | Pop | Shift | Unshift | Splice) && self.arr_flags(arc, usize::MAX - self.k_length as usize) & 1 != 0 { return self.arr_generic_mut(n, &this, args); }
+            if self.guard_arrs != 0 && matches!(n, Push | Pop | Shift | Unshift | Splice | Reverse | Sort | Fill | CopyWithin) {
                 let st = self.arr_st(arc);
-                if st >= 3 || (st >= 1 && matches!(n, Push | Unshift) && !args.is_empty()) || (st >= 2 && matches!(n, Pop | Shift | Splice) && arc.borrow().len() > 0) {
+                if (st >= 3 && !(matches!(n, Reverse | Sort | CopyWithin) && arc.borrow().len() < 2) && !(n == Fill && arc.borrow().is_empty())) || (st >= 1 && matches!(n, Push | Unshift) && !args.is_empty()) || (st >= 2 && matches!(n, Pop | Shift | Splice) && arc.borrow().len() > 0) {
                     let m = match n { Push | Unshift => format!("Cannot add property {}, object is not extensible", arc.borrow().len()), Pop | Shift => "Cannot delete property of [object Array]".to_string(), _ => "Cannot assign to read only property '0' of object '[object Array]'".to_string() };
                     return self.throw_err(1, &m);
                 }
@@ -121,7 +127,8 @@ impl VM {
         }
         else if n == Push && is_proxy(&this) { return self.px_push(&this, args); }
         if let Some(t) = ta_of(&this) { if let Some(v) = self.ta_arr_method(n, &this, t, args) { return v; } }
-        if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight) && matches!(this, V::S(_) | V::B(_) | V::F(_)) {
+        if (matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight) && matches!(this, V::S(_) | V::B(_) | V::F(_)))
+            || (matches!(n, Find | FindIndex | FindLast | FindLastIndex | Join | Slice | IndexOf | LastIndexOf | Includes | At | Keys | Values | Entries | Flat | FlatMap | Fill | Reverse | Pop | Push | Shift | Unshift | Splice | CopyWithin | Sort | ToSorted | ToReversed | ToSpliced | ArrWith | ArrToString) && matches!(this, V::B(_) | V::F(_) | V::Sym(_) | V::Big(_))) {
             let p = self.proto_of(&this); let bx = new_o(&p, Kind::Prim(this.clone())); return self.native_inner(n, bx, args, nt);
         }
         if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | IndexOf | LastIndexOf) && !matches!(this, V::A(_) | V::S(_)) && ta_of(&this).is_none() && !matches!(&this, V::O(o) if match o.borrow().kind { Kind::Map(_) | Kind::Set(_) => n == ForEach, Kind::Prim(V::S(_)) => matches!(n, IndexOf | LastIndexOf), _ => false }) { return self.arr_generic(n, &this, args); }
@@ -329,7 +336,7 @@ impl VM {
             ObjHasOwn => { let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } let k = self.prop_key(&a(1)); V::B(self.own_has(&o, k)) }
             HasOwn => { let k = self.prop_key(&a(0)); V::B(self.own_has(&this, k)) }
             OToString => {
-                if let V::O(_) = &this { let t = self.get_prop(&this, self.kk.tostringtag); if let V::S(s) = t { return V::S(format!("[object {}]", s).into()); } }
+                if let V::O(_) | V::C(_) | V::Nat(_) | V::A(_) | V::Re(_) = &this { let t = self.get_prop(&this, self.kk.tostringtag); if let V::S(s) = t { return V::S(format!("[object {}]", s).into()); } }
                 V::S(format!("[object {}]", self.obj_tag(&this)).into())
             }
             OToLocale => { if matches!(this, V::U | V::N) { return self.throw_err(1, "Object.prototype.toLocaleString called on null or undefined"); } let f = self.get_prop(&this, self.kk.tostring); if self.exc.is_some() { return V::U; } self.call_fn(&f, this, vec![]).unwrap_or(V::U) }

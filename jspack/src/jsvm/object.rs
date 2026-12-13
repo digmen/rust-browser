@@ -517,6 +517,7 @@ impl VM {
         raw.into_iter().map(|x| match x { V::H => V::U, V::Acc(g) => self.call_getter(g.0.clone(), &o), x => x }).collect()
     }
     pub(super) fn arr_write_blocked(&mut self, a: &Rc<RefCell<Vec<V>>>, i: usize, cur: usize, v: &V) -> bool {
+        if i >= cur && self.arr_flags(a, usize::MAX - self.k_length as usize) & 1 != 0 { let m = format!("Cannot add property {}, object is not extensible", i); if self.ro_fail.is_none() { self.ro_fail = Some(Box::new(m)); } return true; }
         if self.arr_special(a) {
             let cell = a.borrow().get(i).cloned();
             if let Some(V::Acc(acc)) = &cell {

@@ -108,12 +108,18 @@ impl VM {
         // прототипы функций особых видов: у них свой constructor (GeneratorFunction, AsyncFunction, AsyncGeneratorFunction)
         { let mut ks = Vec::new(); for nm in ["GeneratorFunction", "AsyncFunction", "AsyncGeneratorFunction"] {
             let p = new_o(&fp, Kind::Plain); let c = ctor(self, FunctionCtor, &p); let kn = self.kk.name; self.define_own(&c, kn, V::S(nm.into()), true); ks.push(p);
-        } self.pr.fkind = ks; }
+        } let tt = self.ks("\u{1}Symbol.toStringTag"); for (p, nm) in ks.iter().zip(["GeneratorFunction", "AsyncFunction", "AsyncGeneratorFunction"]) { self.define_own(p, tt, V::S(nm.into()), true); if let V::O(m) = p { m.borrow_mut().set_flag(tt, RO_BIT, true); } } self.pr.fkind = ks; }
         let regexp = ctor(self, RegExpCtor, &pr.regexp); self.re_ctor = regexp.clone();
         let symbol = ctor(self, SymbolCtor, &pr.symbol); meths(self, &symbol, &[("for", SymFor), ("keyFor", SymKeyFor)]);
         for s in ["iterator", "asyncIterator", "toStringTag", "hasInstance", "toPrimitive", "species", "dispose", "asyncDispose", "isConcatSpreadable", "unscopables", "match", "matchAll", "replace", "search", "split"] {
             let k = self.ks(&format!("\u{1}Symbol.{}", s)); val(self, &symbol, s, V::Sym(k));
             let pk = self.ks(s); if let V::O(m) = &symbol { let mut mb = m.borrow_mut(); mb.set_flag(pk, RO_BIT, true); mb.set_flag(pk, NC_BIT, true); }
+        }
+        { // Array.prototype: length 0 и @@unscopables (объект без прототипа, свойства перечислимые)
+            let un = new_o(&V::N, Kind::Plain);
+            for nm in ["at", "copyWithin", "entries", "fill", "find", "findIndex", "findLast", "findLastIndex", "flat", "flatMap", "includes", "keys", "toReversed", "toSorted", "toSpliced", "values"] { let kk = self.ks(nm); self.define_own(&un, kk, V::B(true), false); }
+            let uk = self.ks("\u{1}Symbol.unscopables"); self.define_own(&pr.array, uk, un, true); if let V::O(m) = &pr.array { m.borrow_mut().set_flag(uk, RO_BIT, true); }
+            let lk = self.ks("length"); self.define_own(&pr.array, lk, V::F(0.0), true); if let V::O(m) = &pr.array { m.borrow_mut().set_flag(lk, NC_BIT, true); }
         }
         let map = ctor(self, MapCtor(false), &pr.map); let set = ctor(self, MapCtor(true), &pr.set); meths(self, &map, &[("groupBy", MGroupBy)]);
         let wmap = { let p = new_o(&pr.object, Kind::Plain); let c = ctor(self, WMapCtor(false), &p);
@@ -131,6 +137,7 @@ impl VM {
             ("LOG10E", std::f64::consts::LOG10_E), ("SQRT2", std::f64::consts::SQRT_2), ("SQRT1_2", std::f64::consts::FRAC_1_SQRT_2)] { val(self, &math, k, V::F(v)); if let V::O(m) = &math { let kid = self.ks(k); let mut mb = m.borrow_mut(); mb.set_flag(kid, RO_BIT, true); mb.set_flag(kid, NC_BIT, true); } }
         { let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&math, tt, V::S("Math".into()), true); if let V::O(m) = &math { let mut mb = m.borrow_mut(); mb.set_flag(tt, RO_BIT, true); } }
         let json = new_o(&pr.object, Kind::Plain); meths(self, &json, &[("parse", JParse), ("stringify", JStringify)]);
+        { let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&json, tt, V::S("JSON".into()), true); if let V::O(m) = &json { m.borrow_mut().set_flag(tt, RO_BIT, true); } }
         let promise = ctor(self, PromiseCtor, &pr.promise);
         { // Symbol.species: геттер, возвращающий this
             let sp = self.ks("\u{1}Symbol.species"); let nm = self.ks("get [Symbol.species]"); self.nat_names.entry(SpeciesGet).or_insert(nm);
@@ -141,6 +148,7 @@ impl VM {
         let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&pr.promise, tt, V::S("Promise".into()), true);
         let perf = new_o(&pr.object, Kind::Plain); meths(self, &perf, &[("now", PerfNow)]);
         let console = new_o(&pr.object, Kind::Plain); meths(self, &console, &[("log", Log), ("info", Log), ("warn", LogErr), ("error", LogErr), ("debug", Log)]);
+        { let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&console, tt, V::S("console".into()), true); if let V::O(m) = &console { m.borrow_mut().set_flag(tt, RO_BIT, true); } }
         let mut g: Vec<(String, V)> = vec![
             ("Object".into(), object), ("Array".into(), array), ("String".into(), string), ("Number".into(), number), ("Boolean".into(), boolean), ("BigInt".into(), bigint), ("Proxy".into(), proxy), ("Function".into(), function),
             ("RegExp".into(), regexp), ("Symbol".into(), symbol), ("Map".into(), map), ("Set".into(), set), ("WeakMap".into(), wmap), ("WeakSet".into(), wset), ("Date".into(), date),

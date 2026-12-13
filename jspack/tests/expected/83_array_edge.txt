@@ -1,0 +1,45 @@
+proto-length 0
+iter-push 1,2,3,10,20,30
+iter-values-live 2,3,4
+iter-keys-shrink true
+iter-done-sticky true
+iter-entries 0a
+iter-tag [object Array Iterator]
+copy-holes-reversed true
+copy-holes-sorted true
+copy-holes-with true
+copy-holes-spliced true
+at-hole true
+proto-index-pop p
+proto-index-join 0,p
+proto-index-spread 0,p
+proto-index-slice true
+frozen-push ERR TypeError
+frozen-pop ERR TypeError
+frozen-reverse-one 1
+frozen-reverse-two ERR TypeError
+frozen-copyWithin ERR TypeError
+ro-length-push ERR TypeError
+ro-length-pop ERR TypeError
+ro-length-unshift ERR TypeError
+ro-length-index ERR TypeError
+ro-elem-fill ERR TypeError
+lastIndexOf-NaN -1
+lastIndexOf-undefined -1
+lastIndexOf-neg 0
+lastIndexOf-str -1
+indexOf-undefined 0
+symbol-at ERR TypeError
+symbol-slice ERR TypeError
+symbol-copyWithin ERR TypeError
+bool-find undefined
+bool-join 
+num-slice 0
+unscopables 16
+unscopables-proto null
+tag-json [object JSON]
+tag-console [object console]
+tag-genfn [object GeneratorFunction]
+tag-asyncfn [object AsyncFunction]
+tag-array-own [object X]
+tag-class-static [object KK]

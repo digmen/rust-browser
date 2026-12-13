@@ -84,16 +84,16 @@ impl VM {
             }
             Reverse => { arc.borrow_mut().reverse(); this.clone() }
             // «копирующие» варианты (ES2023): работают над копией, исходный массив не меняется
-            ToReversed => { let mut v = arc.borrow().clone(); v.reverse(); arr(v) }
+            ToReversed => { let mut v: Vec<V> = arc.borrow().iter().map(unh).collect(); v.reverse(); arr(v) }
             ToSorted | ToSpliced => {
-                let c = arr(arc.borrow().clone());
+                let c = arr(arc.borrow().iter().map(unh).collect());
                 self.arr_native(if n == ToSorted { Sort } else { Splice }, &c, args);
                 c
             }
             ArrWith => {
                 let i = self.num(&a(0)); let i = if i < 0.0 { i + len as f64 } else { i };
                 if !(i >= 0.0 && (i as usize) < len) { return Some(self.throw_err(2, "Invalid index : out of range")); }
-                let mut v = arc.borrow().clone(); v[i as usize] = a(1); arr(v)
+                let mut v: Vec<V> = arc.borrow().iter().map(unh).collect(); v[i as usize] = a(1); arr(v)
             }
             CopyWithin => {
                 let t = rel(args.first(), len, 0); let s = rel(args.get(1), len, 0); let e = rel(args.get(2), len, len);
@@ -109,16 +109,14 @@ impl VM {
             IndexOf => { let from = rel(args.get(1), len, 0); V::F(arc.borrow().iter().skip(from).position(|x| !matches!(x, V::H) && seq_eq(x, &a(0))).map_or(-1.0, |i| (i + from) as f64)) }
             LastIndexOf => {
                 if len == 0 { return Some(V::F(-1.0)); }
-                let from = match args.get(1) { None => len as f64 - 1.0, Some(v) => { let f = to_n(v).trunc(); if f < 0.0 { len as f64 + f } else { f.min(len as f64 - 1.0) } } };
+                let from = match args.get(1) { None => len as f64 - 1.0, Some(v) => { let f = to_n(v); let f = if f.is_nan() { 0.0 } else { f.trunc() }; if f < 0.0 { len as f64 + f } else { f.min(len as f64 - 1.0) } } };
                 if from < 0.0 { return Some(V::F(-1.0)); }
                 V::F(arc.borrow()[..=from as usize].iter().rposition(|x| seq_eq(x, &a(0))).map_or(-1.0, |i| i as f64))
             }
             Includes => { let from = rel(args.get(1), len, 0); let t = a(0); V::B(arc.borrow().iter().skip(from).map(unh).any(|x| seq_eq(&x, &t) || matches!((x, &t), (V::F(p), V::F(q)) if p.is_nan() && q.is_nan()))) }
-            At => { let i = to_n(&a(0)); let i = if i.is_nan() { 0.0 } else { i.trunc() }; let i = if i < 0.0 { i + len as f64 } else { i }; if i >= 0.0 && (i as usize) < len { arc.borrow()[i as usize].clone() } else { V::U } }
+            At => { let i = to_n(&a(0)); let i = if i.is_nan() { 0.0 } else { i.trunc() }; let i = if i < 0.0 { i + len as f64 } else { i }; if i >= 0.0 && (i as usize) < len { let v = arc.borrow()[i as usize].clone(); if matches!(v, V::H) { self.arr_hole(this, i as usize).unwrap_or(V::U) } else { v } } else { V::U } }
             Fill => { let (b, e) = (rel(args.get(1), len, 0), rel(args.get(2), len, len)); let v = a(0); for x in arc.borrow_mut()[b.min(e)..e].iter_mut() { *x = v.clone(); } this.clone() }
-            Keys => self.mk_iter((0..len).map(|i| V::F(i as f64)).collect()),
-            Values => self.mk_iter(arc.borrow().iter().map(unh).collect()),
-            Entries => self.mk_iter(arc.borrow().iter().enumerate().map(|(i, x)| arr(vec![V::F(i as f64), unh(x)])).collect()),
+            Keys | Values | Entries => { let mode = match n { Keys => 0u8, Values => 1, _ => 2 }; new_o(&self.pr.iter, Kind::MapIter(this.clone(), Rc::new(std::cell::Cell::new(0usize)), mode)) }
             Flat => { let d = match a(0) { V::U => 1.0, v => to_n(&v) }; let items = arc.borrow().clone(); let mut out = Vec::new(); self.flat_into(&items, d, &mut out); arr(out) }
             ForEach | Map | Filter | ASome | Every | Find | FindIndex | FindLast | FindLastIndex | FlatMap => {
                 let f = a(0); if !callable(&f) { return Some(self.throw_err(1, &format!("{} is not a function", to_s(&f)))); }
