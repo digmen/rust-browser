@@ -85,6 +85,24 @@ jobs:
           TMO: 10
           JOBS: 4
         run: bash jspack/tests/t262/run.sh || true
+      # то же с отложенными операторами: список упавших тестов обязан совпасть с обычным прогоном
+      - name: test262 с отложенными операторами (сверка)
+        if: github.event_name == 'schedule' || inputs.full == true || github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          JSVM: ${{ github.workspace }}/jspack/target/release/jsvm
+          TMO: 10
+          JOBS: 4
+          JSVM_DEFER_STRESS: "1"
+          JSVM_DEFER: "1"
+          JSVM_DEFER_SRC: "0"
+          JSVM_LAZY: "1000000000"
+        run: |
+          cp jspack/tests/t262/last.txt /tmp/t262_base_last.txt; cp jspack/tests/t262/fails.txt /tmp/t262_base_fails.txt
+          bash jspack/tests/t262/run.sh || true
+          grep "ИТОГО" /tmp/t262_base_last.txt jspack/tests/t262/last.txt
+          if diff /tmp/t262_base_fails.txt jspack/tests/t262/fails.txt > /tmp/t262_diff.txt; then echo "T262 СВЕРКА: РАВНО"; else echo "T262 СВЕРКА: РАЗНО"; head -40 /tmp/t262_diff.txt; fi
+          cp /tmp/t262_base_last.txt jspack/tests/t262/last.txt; cp /tmp/t262_base_fails.txt jspack/tests/t262/fails.txt
       - name: test262 результат (артефакт)
         if: always() && (github.event_name == 'schedule' || inputs.full == true || github.ref == 'refs/heads/main')
         uses: actions/upload-artifact@v4
