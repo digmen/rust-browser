@@ -13,7 +13,10 @@ impl VM {
         use Nat::*;
         // числовые аргументы-объекты: ToPrimitive один раз, до работы метода (valueOf/toString, TypeError)
         let numpos: &[usize] = match n { Slice | Substring | Substr | Splice | At | CharAt | CharCodeAt | CodePointAt | Repeat | PadStart | PadEnd | ToSpliced | ArrWith => &[0, 1], IndexOf | LastIndexOf | Includes | StartsWith | EndsWith => &[1], Fill => &[1, 2], CopyWithin => &[0, 1, 2], _ => &[] };
-        if !numpos.is_empty() && numpos.iter().any(|&i| matches!(args.get(i), Some(V::O(_)))) {
+        // у array-like объекта сначала читается length, потом приводятся аргументы: порядок шагов спецификации важен
+        let empty_arr = matches!(&this, V::A(a) if a.borrow().is_empty()) && matches!(n, IndexOf | LastIndexOf | Includes);
+        let arrlike = empty_arr || matches!(&this, V::O(m) if !matches!(m.borrow().kind, Kind::Prim(_))) && matches!(n, Slice | Splice | At | IndexOf | LastIndexOf | Includes | Fill | CopyWithin | ArrWith);
+        if !arrlike && !numpos.is_empty() && numpos.iter().any(|&i| matches!(args.get(i), Some(V::O(_)))) {
             let mut v2 = args.to_vec();
             for &i in numpos { if let Some(V::O(_)) = args.get(i) { let x = self.num(&args[i]); if self.exc.is_some() { return V::U; } v2[i] = V::F(x); } }
             return self.native_inner(n, this, &v2, nt);
@@ -30,6 +33,7 @@ impl VM {
         if matches!(n, ABufCtor | ABufLen | ABufSlice | ABufIsView | TACtor(_) | TAFrom(_) | TAOf(_) | TALen | TAByteLen | TAByteOff | TABuf | TASet | TASub | DVCtor | DVGet(_) | DVSet(_)
             | TEncCtor | TDecCtor | TEncode | TDecode | Btoa | Atob) { return self.typed_native(n, this, args, nt); }
         if let V::A(arc) = &this {
+            if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | IndexOf | LastIndexOf) && self.proto_idx() && arc.borrow().iter().any(|x| matches!(x, V::H)) { return self.arr_generic(n, &this, args); }
             if self.guard_arrs != 0 && self.arr_special(arc) {
                 if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | IndexOf | LastIndexOf) { return self.arr_generic(n, &this, args); }
                 if !matches!(n, Push | Pop | Shift | Unshift | Splice | Reverse | Sort | Fill) { let vs = self.arr_values(arc); let t = arr(vs); if let Some(v) = self.arr_native(n, &t, args) { return v; } }
@@ -65,7 +69,10 @@ impl VM {
             let plain = match o.borrow().kind { Kind::Map(_) | Kind::Set(_) => false, Kind::Prim(V::S(_)) => !matches!(n, Slice | IndexOf | LastIndexOf | Includes | At), _ => true };
             if plain && matches!(n, Slice | Join | IndexOf | LastIndexOf | Includes | ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | Find | FindIndex | At | Keys | Values | Entries) {
                 let Some(xs) = self.arr_like(&this) else { return V::U };
-                let t = arr(xs); if let Some(v) = self.arr_native(n, &t, args) { return v; }
+                let mut a2 = args.to_vec();
+                let pos: &[usize] = if xs.is_empty() && matches!(n, IndexOf | LastIndexOf | Includes) { &[] } else { match n { Slice => &[0, 1], At => &[0], _ => &[1] } };
+                for &i in pos { if let Some(V::O(_)) = a2.get(i) { let x = self.num(&a2[i]); if self.exc.is_some() { return V::U; } a2[i] = V::F(x); } }
+                let t = arr(xs); if let Some(v) = self.arr_native(n, &t, &a2) { return v; }
             }
         }
         if matches!(n, Push | Pop | Shift | Unshift | Splice | Reverse | Fill | CopyWithin | FindLast | FindLastIndex | Sort | Flat | FlatMap | ToSorted | ToReversed | ToSpliced | ArrWith | ArrToString)

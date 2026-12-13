@@ -33,7 +33,7 @@ impl VM {
             V::A(a) => {
                 if k == self.k_length { return V::F(a.borrow().len() as f64); }
                 let t = &self.keys[k as usize];
-                if t.as_bytes().first().map_or(false, |b| b.is_ascii_digit()) && is_index(t) { let i: usize = t.parse().unwrap(); let r = a.borrow().get(i).map_or(V::U, unh); if let V::Acc(g) = &r { return self.call_getter(g.0.clone(), o); } return r; }
+                if t.as_bytes().first().map_or(false, |b| b.is_ascii_digit()) && is_index(t) { let i: usize = t.parse().unwrap(); let r = a.borrow().get(i).map_or(V::U, unh); if let V::Acc(g) = &r { return self.call_getter(g.0.clone(), o); } if matches!(r, V::U) && !matches!(a.borrow().get(i), Some(x) if !matches!(x, V::H)) && self.proto_idx() { let p = self.arr_proto(a); return self.lookup(p, k, o); } return r; }
                 if let Some(ps) = self.arr_extra(a) { if let Some((_, v)) = ps.iter().find(|(x, _)| *x == k) { let v = v.clone(); return if let V::Acc(acc) = v { self.call_getter(acc.0.clone(), o) } else { v }; } }
                 let p = self.arr_proto(a); self.lookup(p, k, o)
             }
@@ -165,7 +165,7 @@ impl VM {
     }
     pub(super) fn get_elem(&mut self, o: &V, k: &V) -> V {
         match (o, self.elem_key(k)) {
-            (V::A(a), Ok(i)) => { let r = a.borrow().get(i).map_or(V::U, unh); if let V::Acc(g) = &r { return self.call_getter(g.0.clone(), o); } r }
+            (V::A(a), Ok(i)) => { let r = a.borrow().get(i).map_or(V::U, unh); if let V::Acc(g) = &r { return self.call_getter(g.0.clone(), o); } if matches!(r, V::U) && self.proto_idx() && !matches!(a.borrow().get(i), Some(x) if !matches!(x, V::H)) { let k = self.key(i.to_string().into()); return self.get_prop(o, k); } r }
             (V::S(s), Ok(i)) => s.encode_utf16().nth(i).map_or(V::U, |u| V::S(String::from_utf16_lossy(&[u]).into())),
             (V::O(m), Ok(i)) if matches!(m.borrow().kind, Kind::Typed(_)) => { if let Kind::Typed(t) = &m.borrow().kind { t.get(i) } else { V::U } }
             (_, Ok(i)) => { let k = self.key(i.to_string().into()); self.get_prop(o, k) }
@@ -175,7 +175,7 @@ impl VM {
     #[inline(always)]
     pub(super) fn get_elem_fast(&mut self, o: &V, k: &V) -> V {
         match (o, k) {
-            (V::A(arr), V::F(x)) if *x >= 0.0 && *x == x.trunc() && *x < 4.0e9 => { let r = arr.borrow().get(*x as usize).map_or(V::U, unh); if let V::Acc(g) = &r { let g = g.0.clone(); return self.call_getter(g, o); } r }
+            (V::A(arr), V::F(x)) if *x >= 0.0 && *x == x.trunc() && *x < 4.0e9 => { let r = arr.borrow().get(*x as usize).map_or(V::U, unh); if let V::Acc(g) = &r { let g = g.0.clone(); return self.call_getter(g, o); } if matches!(r, V::U) { return self.get_elem(o, k); } r }
             _ => self.get_elem(o, k),
         }
     }
@@ -306,7 +306,7 @@ impl VM {
     }
     pub(super) fn op_in(&mut self, k: &V, o: &V) -> V {
         if !matches!(o, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) { return self.throw_err(1, "Cannot use 'in' operator to search for a key in a non-object"); }
-        let kid = match self.elem_key(k) { Ok(i) => { if let V::A(a) = o { return V::B(a.borrow().get(i).map_or(false, |x| !matches!(x, V::H))); } self.ks(&i.to_string()) } Err(k) => k };
+        let kid = match self.elem_key(k) { Ok(i) => { if let V::A(a) = o { if a.borrow().get(i).map_or(false, |x| !matches!(x, V::H)) { return V::B(true); } if !self.proto_idx() { return V::B(false); } } self.ks(&i.to_string()) } Err(k) => k };
         V::B(self.has_prop(o, kid))
     }
     // прототип массива: обычно Array.prototype, у экземпляров подкласса Array — свой
@@ -476,6 +476,16 @@ impl VM {
     pub(super) fn arr_flags(&self, a: &Rc<RefCell<Vec<V>>>, i: usize) -> u8 {
         if self.arr_attr.is_empty() { return 0; }
         match self.arr_attr.get(&(Rc::as_ptr(a) as usize)) { Some((w, v)) if w.strong_count() > 0 => v.iter().find(|x| x.0 == i).map_or(0, |x| x.1), _ => 0 }
+    }
+    // есть ли у Array.prototype или Object.prototype числовые свойства: тогда дыры массива читаются с прототипа
+    // (пересчёт только когда число свойств изменилось)
+    pub(super) fn proto_idx(&mut self) -> bool {
+        let (la, lo) = match (&self.pr.array, &self.pr.object) { (V::O(a), V::O(o)) => (a.borrow().props.v.len(), o.borrow().props.v.len()), _ => return false };
+        if (la, lo) != (self.pidx.0, self.pidx.1) {
+            let has = [&self.pr.array, &self.pr.object].iter().any(|p| matches!(p, V::O(m) if m.borrow().props.v.iter().any(|x| { let t = &self.keys[x.0 as usize]; t.as_bytes().first().map_or(false, |b| b.is_ascii_digit()) && is_index(t) })));
+            self.pidx = (la, lo, has);
+        }
+        self.pidx.2
     }
     pub(super) fn arr_special(&self, a: &Rc<RefCell<Vec<V>>>) -> bool {
         !self.arr_attr.is_empty() && matches!(self.arr_attr.get(&(Rc::as_ptr(a) as usize)), Some((w, v)) if w.strong_count() > 0 && !v.is_empty())

@@ -128,7 +128,7 @@ impl VM {
                     let i = if rev { len - 1 - j } else { j };
                     let got = arc.borrow().get(i).cloned();
                     let fnd = matches!(n, Find | FindIndex | FindLast | FindLastIndex);
-                    let got = match got { Some(V::H) if fnd => Some(V::U), Some(V::H) => { if n == Map { out.push(V::H); } continue } g => g };
+                    let got = match got { Some(V::H) => match self.arr_hole(this, i) { Some(v) => Some(v), None if fnd => Some(V::U), None => { if n == Map { out.push(V::H); } continue } }, g => g };
                     let Some(x) = got.or_else(|| if matches!(n, Find | FindIndex | FindLast | FindLastIndex) { Option::Some(V::U) } else { None }) else { continue };
                     let Some(r) = self.call_fn(&f, th.clone(), vec![x.clone(), V::F(i as f64), this.clone()]) else { return Some(V::U) };
                     match n {
@@ -146,12 +146,19 @@ impl VM {
             }
             Reduce | ReduceRight => {
                 let f = a(0); if !callable(&f) { return Some(self.throw_err(1, "reduce callback is not a function")); }
-                let idx: Vec<usize> = if n == Reduce { (0..len).collect() } else { (0..len).rev().collect() };
-                let it = idx.into_iter();
-                let mut it = it.filter(|&i| !matches!(arc.borrow().get(i), Some(V::H))).collect::<Vec<_>>().into_iter();
-                let mut acc = if args.len() > 1 { a(1) } else { match it.next() { Some(i) => arc.borrow()[i].clone(), None => return Some(self.throw_err(1, "Reduce of empty array with no initial value")) } };
-                for i in it {
-                    let Some(x) = arc.borrow().get(i).cloned() else { continue };
+                // элементы читаются по ходу работы: функция может менять массив
+                let fwd = n == Reduce;
+                let mut j = 0usize;
+                let mut next = |vm: &mut VM, j: &mut usize| -> Option<(usize, V)> {
+                    while *j < len {
+                        let i = if fwd { *j } else { len - 1 - *j }; *j += 1;
+                        let got = arc.borrow().get(i).cloned();
+                        match got { Some(V::H) | None => { if let Some(v) = vm.arr_hole(this, i) { return Some((i, v)); } } Some(x) => return Some((i, x)) }
+                    }
+                    None
+                };
+                let mut acc = if args.len() > 1 { a(1) } else { match next(self, &mut j) { Some((_, x)) => x, None => return Some(self.throw_err(1, "Reduce of empty array with no initial value")) } };
+                while let Some((i, x)) = next(self, &mut j) {
                     let Some(r) = self.call_fn(&f, V::U, vec![acc, x, V::F(i as f64), this.clone()]) else { return Some(V::U) };
                     acc = r;
                 }
@@ -161,6 +168,13 @@ impl VM {
         })
     }
 
+    // дыра массива: значение берётся с Array.prototype / Object.prototype, если там есть такой индекс
+    pub(super) fn arr_hole(&mut self, this: &V, i: usize) -> Option<V> {
+        if !self.proto_idx() { return None; }
+        let key = self.ks(&i.to_string());
+        if !self.has_prop(this, key) { return None; }
+        Some(self.get_prop(this, key))
+    }
     // Методы перебора по правилам спецификации для любых объектов (не плотных массивов): наличие, значение и this берутся у самого объекта
     pub(super) fn arr_generic(&mut self, n: Nat, this: &V, args: &[V]) -> V {
         use Nat::*;
