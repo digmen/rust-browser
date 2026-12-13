@@ -777,7 +777,7 @@ htmlClass('HTMLFieldSetElement', ['fieldset']); htmlClass('HTMLLegendElement', [
 htmlClass('HTMLTableRowElement', ['tr']); htmlClass('HTMLTableCellElement', ['td', 'th']); htmlClass('HTMLTableColElement', ['col', 'colgroup']); htmlClass('HTMLTableCaptionElement', ['caption']);
 htmlClass('HTMLIFrameElement', ['iframe'], { get contentWindow() { return null; }, get contentDocument() { return null; } });
 reflect(G.HTMLIFrameElement.prototype, ['name', 'allow', 'width', 'height', 'srcdoc', 'loading', ['referrerPolicy', 'referrerpolicy']]); reflect(G.HTMLIFrameElement.prototype, ['src'], 'url'); reflect(G.HTMLIFrameElement.prototype, [['allowFullscreen', 'allowfullscreen']], 'bool');
-def(G.HTMLIFrameElement.prototype, { get sandbox() { return mkTokens(this, 'sandbox'); } });
+def(G.HTMLIFrameElement.prototype, { get sandbox() { return mkTokens(this, 'sandbox'); }, set sandbox(v) { attrSet(this, 'sandbox', v); } }); // [PutForwards=value]
 htmlClass('HTMLCanvasElement', ['canvas'], { getContext(t) { if (t !== '2d') return null; if (!this.__ctx2d) this.__ctx2d = new G.CanvasRenderingContext2D(this); return this.__ctx2d; }, toDataURL() { return 'data:,'; }, toBlob(cb) { setTimeout(() => cb(null), 0); }, get width() { return parseInt(attrGet(this, 'width'), 10) || 300; }, set width(v) { attrSet(this, 'width', String(v)); }, get height() { return parseInt(attrGet(this, 'height'), 10) || 150; }, set height(v) { attrSet(this, 'height', String(v)); }, captureStream() { return null; }, transferControlToOffscreen() { throw domErr('', 'InvalidStateError'); } });
 const TimeRanges = iface('TimeRanges', null);
 function mkRanges(r) { const o = Object.create(TimeRanges.prototype); hide(o, '_r', r); return o; }
