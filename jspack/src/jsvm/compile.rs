@@ -3,7 +3,7 @@ use super::*;
 
 // область имён функции: общая, чтобы лениво переводимые вложенные функции видели её имена и после выхода из объемлющей
 pub(super) const SELF_BIT: u32 = 1 << 31;
-pub(super) struct Scope { pub(super) names: RefCell<FxHashMap<u32, u32>>, pub(super) consts: RefCell<FxHashSet<u32>>, pub(super) strict: bool, pub(super) arrow: bool, pub(super) parent: Option<Rc<Scope>> }
+pub(super) struct Scope { pub(super) names: RefCell<FxHashMap<u32, u32>>, pub(super) consts: RefCell<FxHashSet<u32>>, pub(super) strict: bool, pub(super) arrow: bool, pub(super) params: std::cell::Cell<bool>, pub(super) parent: Option<Rc<Scope>> }
 // отложенная функция: где её текст и в каких областях имён он переводится
 pub(super) struct LazyInfo {
     pub(super) src: Rc<str>,
@@ -267,7 +267,7 @@ impl Comp {
         let body = if program { node } else { &node["body"] };
         let arrow = ty(node) == "ArrowFunctionExpression";
         let strict = self.in_class > 0 || self.fs.last().map_or(false, |f| f.strict) || (!tru(&node["expression"]) && has_use_strict(body));
-        self.fs.push(FnC { sc: Rc::new(Scope { names: RefCell::new(FxHashMap::default()), consts: RefCell::new(FxHashSet::default()), strict, arrow, parent: self.fs.last().map(|f| f.sc.clone()) }), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false, kind: if program { 0 } else { (tru(&node["generator"]) as u8) | ((tru(&node["async"]) as u8) << 1) } });
+        self.fs.push(FnC { sc: Rc::new(Scope { names: RefCell::new(FxHashMap::default()), consts: RefCell::new(FxHashSet::default()), strict, arrow, params: std::cell::Cell::new(false), parent: self.fs.last().map(|f| f.sc.clone()) }), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false, kind: if program { 0 } else { (tru(&node["generator"]) as u8) | ((tru(&node["async"]) as u8) << 1) } });
         let exprbody = tru(&node["expression"]);
         let empty: Vec<Value> = Vec::new();
         let stmts: &[Value] = if exprbody { &empty } else { body["body"].as_array().unwrap() };
@@ -293,11 +293,13 @@ impl Comp {
         if pats.iter().any(|(_, p)| ty(p) == "AssignmentPattern") {
             for (_, p) in &pats { let mut ns = Vec::new(); pat_names(p, &mut ns); for n in ns { let id = self.name(n); self.tdz.insert((plvl, id)); } }
         }
+        self.f().sc.params.set(true);
         for (i, p) in pats {
             if ty(p) == "RestElement" { self.load(&format!(" p{}", i)); self.bind(&p["argument"]); }
             else { self.load(&format!(" p{}", i)); self.bind(p); }
             if !self.tdz.is_empty() { let mut ns = Vec::new(); pat_names(p, &mut ns); self.tdz_done(&ns); }
         }
+        self.f().sc.params.set(false);
         if tru(&node["generator"]) && !program && node["params"].as_array().unwrap().iter().any(|p| ty(p) != "Identifier") { self.e(Op::GenStart, 0); }
         let mut fd = Vec::new();
         if !exprbody { self.hoist(body, &mut fd); }

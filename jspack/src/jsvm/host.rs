@@ -155,7 +155,8 @@ impl VM {
         // большие скрипты переводятся лениво: тела функций разбираются при первом вызове (память и время загрузки)
         let thr = lazy_thr(src.len());
         if thr > 0 { self.host.lazy_thr = thr; cp.cur_src = Some(Rc::from(src)); cp.cur_shift = 0; cp.slice = true; }
-        let Some(mut tree) = parse_tree_opt(src, thr, false) else {
+        let ee = EVAL_EARLY.swap(with_value || _name == "Function", std::sync::atomic::Ordering::Relaxed); let pt = parse_tree_opt(src, thr, false); EVAL_EARLY.store(ee, std::sync::atomic::Ordering::Relaxed);
+        let Some(mut tree) = pt else {
             self.host.comp = Some(cp);
             if with_value { self.throw_err(3, "Invalid or unexpected token"); }
             return Err("SyntaxError: не разобрался".into());

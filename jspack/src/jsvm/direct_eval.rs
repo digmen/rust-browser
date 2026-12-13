@@ -34,13 +34,16 @@ impl VM {
         let first = args.into_iter().next().unwrap_or(V::U);
         let V::S(src) = &first else { return first };
         let Some(mut cp) = self.host.comp.take() else { return self.throw_err(3, "eval is not available") };
-        let Some(mut tree) = parse_tree_opt(src, 0, false) else { self.host.comp = Some(cp); return self.throw_err(3, "Invalid or unexpected token") };
+        let ee = EVAL_EARLY.swap(true, std::sync::atomic::Ordering::Relaxed); let pt = parse_tree_opt(src, 0, false); EVAL_EARLY.store(ee, std::sync::atomic::Ordering::Relaxed);
+        let Some(mut tree) = pt else { self.host.comp = Some(cp); return self.throw_err(3, "Invalid or unexpected token") };
         let scope = cp.eval_sites[site as usize].clone();
         let mut stmts: Vec<Value> = tree.get_mut("body").and_then(|b| b.as_array_mut()).map(|b| std::mem::take(b).into_vec()).unwrap_or_default();
         let body_probe = json!({"body": stmts.clone()});
         let strict = scope.strict || has_use_strict(&body_probe);
         let mut names: Vec<String> = Vec::new();
         if !strict { for s in &stmts { names.extend(eval_names(s)); } }
+        // eval в выражениях параметров обычной функции не может объявлять arguments
+        if !strict && scope.params.get() && !scope.arrow && names.iter().any(|n| n == "arguments") { self.host.comp = Some(cp); return self.throw_err(3, "Invalid or unexpected token"); }
         let mut arr = Value::from(std::mem::take(&mut stmts));
         keep_completion(&mut arr, true);
         let mut v = arr.as_array_mut().map(|b| std::mem::take(b).into_vec()).unwrap_or_default();

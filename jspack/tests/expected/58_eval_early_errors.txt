@@ -1,0 +1,17 @@
+SyntaxError:'use strict';function f(arguments){}
+SyntaxError:function h(){'use strict'; var eval;}
+SyntaxError:function h2(){'use strict'; eval = 3;}
+SyntaxError:function h3(eval){'use strict';}
+SyntaxError:function eval(){'use strict';}
+SyntaxError:function h4(a,a){'use strict';}
+SyntaxError:function h5(a=1){'use strict';}
+SyntaxError:let z; var z
+SyntaxError:let z2; let z2
+ok:var q; var q; 5
+ok:function ok(a,a){ return a }
+SyntaxError:'use strict'; with (a) {}
+ok:function g(){ return arguments.length } g(1,2)
+NF SyntaxError
+NF2 SyntaxError
+3
+8

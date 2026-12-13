@@ -123,7 +123,7 @@ impl Comp {
     pub(super) fn snap_scope(&self) -> Rc<Scope> {
         let mut prev: Option<Rc<Scope>> = None;
         for f in &self.fs {
-            prev = Some(Rc::new(Scope { names: RefCell::new(f.sc.names.borrow().clone()), consts: RefCell::new(f.sc.consts.borrow().clone()), strict: f.sc.strict, arrow: f.sc.arrow, parent: prev }));
+            prev = Some(Rc::new(Scope { names: RefCell::new(f.sc.names.borrow().clone()), consts: RefCell::new(f.sc.consts.borrow().clone()), strict: f.sc.strict, arrow: f.sc.arrow, params: std::cell::Cell::new(f.sc.params.get()), parent: prev }));
         }
         prev.unwrap()
     }

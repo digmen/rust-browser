@@ -74,6 +74,7 @@ fn first_diff(a: &Value, b: &Value, path: &mut String) -> bool {
 }
 // text — исходник для oxc (с вырезанными телами, длина та же), cuts — вырезанные тела (начало, флаги)
 pub(super) static EARLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(super) static EVAL_EARLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub(super) static LAST_ERR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 fn parse_with(src: &str, text: &str, thr: u32, root: bool, cuts: &[(u32, u8)]) -> Option<Value> {
     let t = Instant::now();
@@ -87,6 +88,12 @@ fn parse_with(src: &str, text: &str, thr: u32, root: bool, cuts: &[(u32, u8)]) -
         let mut errs: Vec<String> = ret.diagnostics.iter().map(|d| d.to_string()).collect();
         if errs.is_empty() { let sem = oxc::semantic::SemanticBuilder::new().with_check_syntax_error(true).build(&ret.program); errs = sem.diagnostics.iter().map(|d| d.to_string()).collect(); }
         if let Some(e) = errs.first() { *LAST_ERR.lock().unwrap() = e.clone(); return None; }
+    }
+    if !early && text.len() < 200_000 && EVAL_EARLY.load(std::sync::atomic::Ordering::Relaxed) && !ret.diagnostics.has_errors() {
+        // eval и Function: короткие тексты, ранние ошибки (строгий режим, повторные объявления) проверяем семантическим проходом; контекстные (new.target, super, await) пропускаем
+        let sem = oxc::semantic::SemanticBuilder::new().with_check_syntax_error(true).build(&ret.program);
+        let bad = sem.diagnostics.iter().map(|d| d.to_string()).find(|m| { let l = m.to_lowercase(); !(l.contains("new.target") || l.contains("super") || l.contains("await") || l.contains("yield") || l.contains("'return'") || l.contains("import.meta") || (l.contains("arguments") && (l.contains("class") || l.contains("initializer")))) });
+        if let Some(e) = bad { *LAST_ERR.lock().unwrap() = e; return None; }
     }
     if ret.diagnostics.has_errors() {
         ret = Parser::new(&alloc2, text, SourceType::mjs()).parse();
