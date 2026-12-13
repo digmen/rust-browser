@@ -109,7 +109,7 @@ impl VM {
         { let mut ks = Vec::new(); for nm in ["GeneratorFunction", "AsyncFunction", "AsyncGeneratorFunction"] {
             let p = new_o(&fp, Kind::Plain); let c = ctor(self, FunctionCtor, &p); let kn = self.kk.name; self.define_own(&c, kn, V::S(nm.into()), true); ks.push(p);
         } let tt = self.ks("\u{1}Symbol.toStringTag"); for (p, nm) in ks.iter().zip(["GeneratorFunction", "AsyncFunction", "AsyncGeneratorFunction"]) { self.define_own(p, tt, V::S(nm.into()), true); if let V::O(m) = p { m.borrow_mut().set_flag(tt, RO_BIT, true); } } self.pr.fkind = ks; }
-        let regexp = ctor(self, RegExpCtor, &pr.regexp); self.re_ctor = regexp.clone();
+        let regexp = ctor(self, RegExpCtor, &pr.regexp); self.re_ctor = regexp.clone(); meths(self, &regexp, &[("escape", ReEscape)]);
         let symbol = ctor(self, SymbolCtor, &pr.symbol); meths(self, &symbol, &[("for", SymFor), ("keyFor", SymKeyFor)]);
         for s in ["iterator", "asyncIterator", "toStringTag", "hasInstance", "toPrimitive", "species", "dispose", "asyncDispose", "isConcatSpreadable", "unscopables", "match", "matchAll", "replace", "search", "split"] {
             let k = self.ks(&format!("\u{1}Symbol.{}", s)); val(self, &symbol, s, V::Sym(k));

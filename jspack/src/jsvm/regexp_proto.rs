@@ -97,6 +97,22 @@ impl VM {
         let r = self.re_native(Nat::ReExec, rx.clone(), &[s.clone()]); if self.exc.is_some() { None } else { Some(r) }
     }
     pub(super) fn re_proto_native(&mut self, n: Nat, this: V, args: &[V]) -> V {
+        if n == Nat::ReEscape {
+            // RegExp.escape: первый знак-цифра/буква становится \xHH; синтаксические знаки и «/» — с обратной чертой; пробелы и знаки препинания — \xHH или \uHHHH
+            let V::S(s) = args.first().cloned().unwrap_or(V::U) else { return self.throw_err(1, "RegExp.escape requires a string") };
+            let mut out = String::new();
+            for (i, c) in s.chars().enumerate() {
+                if i == 0 && c.is_ascii_alphanumeric() { out.push_str(&format!("\\x{:02x}", c as u32)); continue; }
+                match c {
+                    '^' | '$' | '\\' | '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '/' => { out.push('\\'); out.push(c); }
+                    '\t' => out.push_str("\\t"), '\n' => out.push_str("\\n"), '\u{b}' => out.push_str("\\v"), '\u{c}' => out.push_str("\\f"), '\r' => out.push_str("\\r"),
+                    ',' | '-' | '=' | '<' | '>' | '#' | '&' | '!' | '%' | ':' | ';' | '@' | '~' | '\'' | '`' | '"' => out.push_str(&format!("\\x{:02x}", c as u32)),
+                    c if c.is_whitespace() || c == '\u{feff}' || c == '\u{2028}' || c == '\u{2029}' => { let k = c as u32; if k <= 0xff { out.push_str(&format!("\\x{:02x}", k)); } else { let mut b = [0u16; 2]; for u in c.encode_utf16(&mut b) { out.push_str(&format!("\\u{:04x}", u)); } } }
+                    c => out.push(c),
+                }
+            }
+            return V::S(out.into());
+        }
         let r = match n {
             Nat::ReToString => self.re_to_string(&this),
             Nat::ReFlagGet(i) => self.re_flag_get(i, &this),

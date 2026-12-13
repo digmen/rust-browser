@@ -231,6 +231,7 @@ Promise	1
 Promise.all	1
 Promise.allSettled	1
 Promise.allKeyed	1
+RegExp.escape	1
 Promise.allSettledKeyed	1
 Promise.any	1
 Promise.race	1
