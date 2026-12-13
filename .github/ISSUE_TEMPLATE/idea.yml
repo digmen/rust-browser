@@ -1,0 +1,10 @@
+name: Идея или замечание / Idea or remark
+description: Предложение по устройству или возможностям / A suggestion about design or features
+labels: ["idea"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Что предлагаете и зачем / What and why
+    validations:
+      required: true

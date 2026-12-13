@@ -1,0 +1,34 @@
+name: Страница отображается не так, как в Chrome / Page differs from Chrome
+description: Страница выглядит или работает иначе, чем в Chrome, или браузер падает / A page looks or behaves differently from Chrome, or the browser crashes
+labels: ["page"]
+body:
+  - type: input
+    id: url
+    attributes:
+      label: Адрес страницы / Page URL
+      placeholder: https://example.com/
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Что ожидали (как в Chrome) / Expected (as in Chrome)
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Что получили / What you got
+      description: Пустая страница, сломанная вёрстка, падение, зависание, большой расход памяти. / Blank page, broken layout, crash, hang, high memory use.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия / Version
+      placeholder: 0.1.0-alpha.2
+  - type: input
+    id: system
+    attributes:
+      label: Система / OS
+      placeholder: macOS 15, Linux
