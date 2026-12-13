@@ -1,0 +1,7 @@
+1 6 b c undefined false false true 1
+true true 0 [1,9,3] 1
+object true
+object true
+object true
+TypeError
+1,3,P true

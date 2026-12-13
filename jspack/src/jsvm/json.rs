@@ -139,6 +139,7 @@ impl VM {
                 let inner = format!("{}{}", cur, ind); out.push('[');
                 for (i, x) in items.into_iter().enumerate() {
                     if i > 0 { out.push(',') } if !ind.is_empty() { out.push('\n'); out.push_str(&inner); }
+                    let x = if matches!(x, V::Acc(_) | V::H) { let r = self.get_elem(&v, &V::F(i as f64)); if self.exc.is_some() { return false; } r } else { x };
                     if !self.json_str(x, &V::S(i.to_string().into()), &v, rep, ind, &inner, out, depth + 1) { if self.exc.is_some() { return false; } out.push_str("null"); }
                 }
                 if !ind.is_empty() { out.push('\n'); out.push_str(cur); } out.push(']');

@@ -280,6 +280,9 @@ impl VM {
         use Nat::*;
         const MAXL: f64 = 9007199254740991.0;
         if matches!(this, V::U | V::N) { return self.throw_err(1, "Array.prototype method called on null or undefined"); }
+        if n == Sort { let f = args.first().cloned().unwrap_or(V::U); if !matches!(f, V::U) && !callable(&f) { return self.throw_err(1, "The comparison function must be either a function or undefined"); } }
+        let boxed;
+        let this = if matches!(this, V::B(_) | V::F(_) | V::Sym(_) | V::Big(_) | V::S(_)) && n == Sort || matches!(this, V::B(_) | V::F(_) | V::Sym(_) | V::Big(_)) { let p = self.proto_of(this); boxed = new_o(&p, Kind::Prim(this.clone())); &boxed } else { this };
         let kl = self.k_length; let l = self.get_prop(this, kl); if self.exc.is_some() { return V::U; }
         let l = self.toi(&l); if self.exc.is_some() { return V::U; }
         let len = l.clamp(0.0, MAXL);

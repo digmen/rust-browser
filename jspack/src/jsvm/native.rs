@@ -34,6 +34,7 @@ impl VM {
             | TEncCtor | TDecCtor | TEncode | TDecode | Btoa | Atob) { return self.typed_native(n, this, args, nt); }
         if n == ACat && (!(matches!(this, V::A(_)) && args.iter().all(|x| matches!(x, V::A(_)) || !matches!(x, V::O(_) | V::C(_) | V::Nat(_) | V::Re(_)))) || matches!(&this, V::A(a) if self.arr_extra(a).is_some()) || self.proto_idx()) { return self.concat_generic(&this, args); }
         if let V::A(arc) = &this {
+            if n == Sort && self.proto_idx() && arc.borrow().iter().any(|x| matches!(x, V::H)) { return self.arr_generic_mut(n, &this, args); }
             if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | IndexOf | LastIndexOf) && self.proto_idx() && arc.borrow().iter().any(|x| matches!(x, V::H)) { return self.arr_generic(n, &this, args); }
             let sp = if matches!(n, Map | Filter | Slice | Splice | ACat | Flat | FlatMap) {
                 let len = arc.borrow().len();
@@ -44,7 +45,8 @@ impl VM {
                 };
                 match self.species_create(&this, cl) { Ok(x) => x, Err(()) => return V::U }
             } else { None };
-            if self.guard_arrs != 0 && self.arr_special(arc) {
+            if self.guard_arrs != 0 && !matches!(n, HasOwn | PropIsEnum | IsProtoOf | OToString | OToLocale | ValueOf | ODefAcc(_) | OLookupAcc(_)) && self.arr_special(arc) {
+                if n == Sort { return self.arr_generic_mut(n, &this, args); }
                 if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | IndexOf | LastIndexOf) { return self.arr_generic(n, &this, args); }
                 if !matches!(n, Push | Pop | Shift | Unshift | Splice | Reverse | Sort | Fill) { let vs = self.arr_values(arc); let t = arr(vs); if let Some(v) = self.arr_native(n, &t, args) { if let (Some(c), V::A(r)) = (&sp, &v) { let res = r.borrow().clone(); return self.species_fill(c, &res, matches!(n, Slice | ACat)); } return v; } }
             }
@@ -77,7 +79,7 @@ impl VM {
             }
         }
         if matches!(n, Push | Pop | Shift | Unshift | Splice | Reverse | Fill | CopyWithin | FindLast | FindLastIndex | Sort | Flat | FlatMap | ToSorted | ToReversed | ToSpliced | ArrWith | ArrToString)
-            && !matches!(this, V::A(_) | V::S(_)) && ta_of(&this).is_none() && !is_proxy(&this) && !matches!(&this, V::O(o) if matches!(o.borrow().kind, Kind::Map(_) | Kind::Set(_))) { return self.arr_generic_mut(n, &this, args); }
+            && (!matches!(this, V::A(_) | V::S(_)) || (n == Sort && matches!(this, V::S(_)))) && ta_of(&this).is_none() && !is_proxy(&this) && !matches!(&this, V::O(o) if matches!(o.borrow().kind, Kind::Map(_) | Kind::Set(_))) { return self.arr_generic_mut(n, &this, args); }
         match n {
             CharCodeAt | IndexOf | LastIndexOf | Slice | Substring | Substr | ToLower | ToUpper | Trim | TrimStart | TrimEnd | CharAt | StartsWith | EndsWith | Includes
             | PadStart | PadEnd | Repeat | CodePointAt | At | LocaleCompare | Concat | Normalize | StrValue => {
