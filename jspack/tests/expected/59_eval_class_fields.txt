@@ -6,3 +6,9 @@ undefined
 8 A undefined
 5
 undefined function
+SyntaxError false
+SyntaxError false
+SyntaxError false
+SyntaxError
+undefined
+SyntaxError false

@@ -17,3 +17,12 @@ class H extends A { constructor() { eval('super()'); this.v = 5 } }
 console.log(new H().v);
 function f() { return eval('new.target') }
 console.log(f(), typeof new f());
+// косвенный eval и Function: super и new.target вне функции — ранняя ошибка, код не выполняется
+var ex = false;
+try { (0, eval)('ex = true; super.x;') } catch (e) { console.log(e.name, ex) }
+try { (0, eval)('ex = true; super();') } catch (e) { console.log(e.name, ex) }
+try { (0, eval)('ex = true; new.target;') } catch (e) { console.log(e.name, ex) }
+try { new Function('super.x') } catch (e) { console.log(e.name) }
+console.log(typeof new Function('return new.target')());
+class K extends A { x = (0, eval)('ex = true; super()["x"];') }
+try { new K } catch (e) { console.log(e.name, ex) }

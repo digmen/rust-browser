@@ -108,7 +108,8 @@ impl VM {
                 };
                 if let Some(st) = acc { if matches!(st, V::U) { self.set_fail(o, k, 1); } else { self.call_setter(st, o, v); } return; }
                 if px { self.px_set(m, k, v, o); return; }
-                if self.keys[k as usize].starts_with("\u{1}#") { let mut cur = m.borrow().proto.clone(); let mut n = 0; while let V::O(pm) = cur { let (hit, ro, nx) = { let pb = pm.borrow(); (pb.props.pos(k).is_some(), pb.is_ro(k), pb.proto.clone()) }; if hit { if ro { self.set_fail(o, k, 0); return; } break; } cur = nx; n += 1; if n > 64 { break; } } }
+                if self.keys[k as usize].starts_with("\u{1}#") { let mut found = false; let mut cur = m.borrow().proto.clone(); let mut n = 0; while let V::O(pm) = cur { let (hit, ro, nx) = { let pb = pm.borrow(); (pb.props.pos(k).is_some(), pb.is_ro(k), pb.proto.clone()) }; if hit { found = true; if ro { self.set_fail(o, k, 0); return; } break; } cur = nx; n += 1; if n > 64 { break; } }
+                    if !found { let nm = self.keys[k as usize].clone(); self.throw_err(1, &format!("Cannot write private member {} to an object whose class did not declare it", &nm[1..])); return; } }
                 if self.n_setters > 0 || k == self.kk.proto { if let Some(st) = self.find_setter(o, k) { if matches!(st, V::U) { self.set_fail(o, k, 1); } else { self.call_setter(st, o, v); } return; } }
                 let mut mb = m.borrow_mut(); if mb.no_ext() { drop(mb); self.set_fail(o, k, 2); return; } mb.props.push((k, v));
             }
