@@ -115,11 +115,11 @@ fn prep_module(tree: &mut Value) -> ModInfo {
             _ => out.push(s),
         }
     }
-    // export { x }, где x — привязка импорта: косвенный экспорт (кроме пространства имён: там x — обычная локальная привязка)
+    // export { x }, где x — привязка импорта: косвенный экспорт (для import * as x это пространство имён того модуля, ECMA-262 ParseModule)
     for (e, l) in raw {
         let f = mi.imports.iter().find(|i| i.0 == l).cloned();
         match f {
-            Some((_, ri, Some(nm))) => mi.indirect.push((e, ri, Some(nm))),
+            Some((_, ri, nm)) => mi.indirect.push((e, ri, nm)),
             _ => mi.locals.push((e, l)),
         }
     }
