@@ -1,0 +1,1 @@
+1|2|5|10|7|7|true|number|undefined|function|true|false||8|100|6|3||outer|0|w|5|3|3|t|true|8|ReferenceError

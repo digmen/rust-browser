@@ -124,7 +124,7 @@ impl Comp {
         match ty(s) {
             "ExpressionStatement" => self.expr_drop(&s["expression"]),
             "VariableDeclaration" => for d in s["declarations"].as_array().unwrap() {
-                if !d["init"].is_null() { if let Some(n) = d["id"]["name"].as_str() { self.name_next(&d["init"], n) } self.expr(&d["init"]); self.declaring = true; self.bind(&d["id"]); self.declaring = false; }
+                if !d["init"].is_null() { if let Some(n) = d["id"]["name"].as_str() { self.name_next(&d["init"], n) } self.expr(&d["init"]); self.declaring = s["kind"] != "var" || self.withs.is_empty(); self.bind(&d["id"]); self.declaring = false; }
                 else if s["kind"] != "var" && ty(&d["id"]) == "Identifier" { self.e(Op::Undef, 0); self.declaring = true; self.bind(&d["id"]); self.declaring = false; }
                 if s["kind"] != "var" { let mut ns = Vec::new(); pat_names(&d["id"], &mut ns); self.tdz_done(&ns); }
             },
@@ -263,6 +263,12 @@ impl Comp {
                     self.e(Op::Jmp, t)
                 } _ => self.bad(s, false) }
             }
+            "WithStatement" => {
+                self.expr(&json!({"type":"CallExpression","callee":{"type":"Identifier","name":" wto"},"arguments":[s["object"].clone()],"optional":false}));
+                let t = self.temp(); self.declare(&t); self.store(&t, false);
+                let lvl = self.fs.len() - 1;
+                self.withs.push((lvl, t)); self.stmt(&s["body"]); self.withs.pop();
+            }
             "ClassDeclaration" => { self.class(s); let n = s["id"]["name"].as_str().unwrap_or(" ").to_string(); self.declaring = true; self.store(&n, false); self.declaring = false; self.tdz_done(&[&n]); }
             "FunctionDeclaration" | "EmptyStatement" | "DebuggerStatement" => {}
             _ => self.bad(s, false),
@@ -270,10 +276,10 @@ impl Comp {
     }
     pub(super) fn expr_drop(&mut self, e: &Value) {
         match ty(e) {
-            "AssignmentExpression" if ty(&e["left"]) == "Identifier" && e["operator"] == "=" => {
+            "AssignmentExpression" if ty(&e["left"]) == "Identifier" && e["operator"] == "=" && self.with_objs(e["left"]["name"].as_str().unwrap()).is_empty() => {
                 self.name_next(&e["right"], e["left"]["name"].as_str().unwrap()); self.expr(&e["right"]); self.store(e["left"]["name"].as_str().unwrap(), false);
             }
-            "UpdateExpression" if ty(&e["argument"]) == "Identifier" => {
+            "UpdateExpression" if ty(&e["argument"]) == "Identifier" && self.with_objs(e["argument"]["name"].as_str().unwrap()).is_empty() => {
                 let n = e["argument"]["name"].as_str().unwrap();
                 self.load(n); self.e(if e["operator"] == "++" { Op::Inc } else { Op::Dec }, 0); self.store(n, false);
             }

@@ -332,6 +332,30 @@ impl VM {
             ROwnKeys => { let o = a(0); if !self.r_obj(&o) { return V::U; } if let V::O(m) = &o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); let ks = self.px_own_keys_all(&m); return arr(ks.into_iter().map(|k| self.key_v(k)).collect()); } } let ks = self.own_keys(&o, false); let mut v: Vec<V> = ks.into_iter().map(|k| V::S(self.keys[k as usize].clone())).collect(); if let V::O(m) = &o { let syms: Vec<u32> = m.borrow().props.iter().map(|x| x.0).filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).collect(); for k in syms { v.push(V::Sym(k)); } } arr(v) }
             RDefProp => { let o = a(0); if !matches!(o, V::O(_) | V::C(_) | V::A(_) | V::Nat(_) | V::Re(_)) { return self.throw_err(1, "Reflect.defineProperty called on non-object"); } let k = self.prop_key(&a(1)); if self.exc.is_some() { return V::U; } if !matches!(a(2), V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { return self.throw_err(1, "Property description must be an object"); } if let V::O(m) = &o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return V::B(self.px_define(&m, k, &a(2))); } if m.borrow().hidden.iter().any(|&h| h == FROZEN || h == NOEXT) && (m.borrow().hidden.contains(&FROZEN) || m.borrow().props.pos(k).is_none()) { return V::B(false); } } self.define_by_desc(&o, k, &a(2)); if let Some(e) = self.exc.clone() { let msg = self.get_prop(&e, self.kk.message); let ms = if let V::S(m) = msg { m.to_string() } else { String::new() }; if ms.starts_with("Cannot redefine property") || ms.starts_with("Cannot define property") || ms.contains("is not extensible") { self.exc = None; return V::B(false); } return V::U; } V::B(true) }
             StructClone => { let mut seen = FxHashMap::default(); match self.sclone(&a(0), &mut seen) { Some(v) => v, None => V::U } }
+            WithObj => match a(0) { V::U | V::N => self.throw_err(1, "Cannot convert undefined or null to object"), v @ (V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) => v, v => { let p = self.proto_of(&v); new_o(&p, Kind::Prim(v)) } },
+            // чтение и запись найденной привязки with: сначала повторная проверка наличия (в строгом режиме пропажа — ReferenceError)
+            WithGet | WithSet => {
+                let name = self.to_str(&a(1)); let k = self.ks(&name); let strict = truthy(&a(if n == WithGet { 2 } else { 3 }));
+                let h = self.has_prop(&a(0), k); if self.exc.is_some() { return V::U; }
+                if !h && strict { return self.throw_err(4, &format!("{} is not defined", name)); }
+                if n == WithGet { if !h { return V::U; } self.get_prop(&a(0), k) }
+                else { let v = a(2); self.set_prop(&a(0), k, v.clone()); if self.ro_fail.is_some() { let m = self.ro_fail.take().unwrap(); if strict { return self.throw_err(1, &m); } } v }
+            }
+            // with: первый объект списка, в котором есть имя и оно не закрыто @@unscopables; нет — undefined
+            WithFind => {
+                let name = self.to_str(&a(0)); let k = self.ks(&name); let uk = self.ks("\u{1}Symbol.unscopables");
+                for w in args.iter().skip(1) {
+                    let h = self.has_prop(w, k); if self.exc.is_some() { return V::U; }
+                    if !h { continue; }
+                    let u = self.get_prop(w, uk); if self.exc.is_some() { return V::U; }
+                    if matches!(u, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) {
+                        let b = self.get_prop(&u, k); if self.exc.is_some() { return V::U; }
+                        if truthy(&b) { continue; }
+                    }
+                    return w.clone();
+                }
+                V::U
+            }
             TplStr => match a(0) { V::Sym(_) => self.throw_err(1, "Cannot convert a Symbol value to a string"), v => V::S(self.to_str(&v)) },
             ObjHasOwn => { let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } let k = self.prop_key(&a(1)); V::B(self.own_has(&o, k)) }
             HasOwn => { let k = self.prop_key(&a(0)); V::B(self.own_has(&this, k)) }

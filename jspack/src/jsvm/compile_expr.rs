@@ -116,6 +116,8 @@ impl Comp {
                     }
                     if ty(t) != "Identifier" { self.expr(&e["right"]); self.unsup("logical-assign-member"); return; }
                     let n = t["name"].as_str().unwrap(); let l = self.label();
+                    let ws = self.with_objs(n);
+                    if !ws.is_empty() { let r = self.with_ref(n, &ws); self.with_load(n, &r); self.e(jop, l); self.expr(&e["right"]); self.with_store(n, true, &r); self.place(l); return; }
                     self.load(n); self.e(jop, l);
                     self.name_next(&e["right"], n); self.expr(&e["right"]); self.store(n, true); self.place(l); return;
                 }
@@ -123,6 +125,12 @@ impl Comp {
                 match ty(t) {
                     "Identifier" => {
                         let n = t["name"].as_str().unwrap();
+                        let ws = self.with_objs(n);
+                        if !ws.is_empty() {
+                            let r = self.with_ref(n, &ws);
+                            if let Some(b) = bin { self.with_load(n, &r); self.expr(&e["right"]); self.e(Op::Bin, b); } else { self.name_next(&e["right"], n); self.expr(&e["right"]); }
+                            self.with_store(n, true, &r); return;
+                        }
                         if let Some(b) = bin { self.load(n); self.expr(&e["right"]); self.e(Op::Bin, b); } else { self.name_next(&e["right"], n); self.expr(&e["right"]); }
                         self.store(n, true);
                     }
@@ -147,6 +155,12 @@ impl Comp {
                 match ty(t) {
                     "Identifier" => {
                         let n = t["name"].as_str().unwrap();
+                        let ws = self.with_objs(n);
+                        if !ws.is_empty() {
+                            let r = self.with_ref(n, &ws); self.with_load(n, &r);
+                            if post == 1 { self.e(Op::ToNum, 0); self.e(Op::Dup, 0); }
+                            self.e(if inc == 1 { Op::Inc } else { Op::Dec }, 0); self.with_store(n, post == 0, &r); return;
+                        }
                         self.load(n);
                         if post == 1 { self.e(Op::ToNum, 0); self.e(Op::Dup, 0); }
                         self.e(if inc == 1 { Op::Inc } else { Op::Dec }, 0); self.store(n, post == 0);
@@ -169,8 +183,22 @@ impl Comp {
                         self.e(Op::False, 0); self.e(Op::Bin, 12);
                     }
                     else if ty(a) == "MemberExpression" { match self.member_obj_key(a) { Some(k) => self.e(Op::DelProp, k), None => self.e(Op::DelElem, 0) } }
+                    else if ty(a) == "Identifier" && !self.with_objs(a["name"].as_str().unwrap()).is_empty() {
+                        let n = a["name"].as_str().unwrap(); let ws = self.with_objs(n); let r = self.with_ref(n, &ws); let k = self.name(n);
+                        let (l1, l2) = (self.label(), self.label());
+                        self.load(&r); self.e(Op::JF, l1); self.load(&r); self.e(Op::DelProp, k); self.e(Op::Jmp, l2);
+                        self.place(l1); if self.resolve(n).is_some() { self.e(Op::False, 0); } else { self.e(Op::True, 0); } self.place(l2);
+                    }
                     else if ty(a) == "Identifier" && self.resolve(a["name"].as_str().unwrap()).is_some() { self.e(Op::False, 0); }
                     else { self.expr(a); self.e(Op::Pop, 0); self.e(Op::True, 0); }
+                }
+                "typeof" if ty(&e["argument"]) == "Identifier" && !self.with_objs(e["argument"]["name"].as_str().unwrap()).is_empty() => {
+                    let n = e["argument"]["name"].as_str().unwrap(); let ws = self.with_objs(n); let r = self.with_ref(n, &ws); let k = self.name(n);
+                    let (l1, l2) = (self.label(), self.label());
+                    self.load(&r); self.e(Op::JF, l1); self.with_get(n, &r); self.e(Op::Jmp, l2);
+                    self.place(l1);
+                    if self.resolve(n).is_none() && n != "undefined" { self.f().code.push(Ins { op: Op::GGet, a: k, b: 1 }); } else if n == "undefined" { self.e(Op::Undef, 0); } else { self.load_plain(n); }
+                    self.place(l2); self.e(Op::Un, 36)
                 }
                 "typeof" if ty(&e["argument"]) == "Identifier" && self.resolve(e["argument"]["name"].as_str().unwrap()).is_none() && e["argument"]["name"] != "undefined" => {
                     let k = self.name(e["argument"]["name"].as_str().unwrap()); self.f().code.push(Ins { op: Op::GGet, a: k, b: 1 }); self.e(Op::Un, 36)
@@ -221,10 +249,16 @@ impl Comp {
                     self.f().code.push(Ins { op: Op::EvalCall, a: args.len() as u32, b: site });
                     return;
                 }
-                let method = ty(e) == "CallExpression" && ty(c) == "MemberExpression";
+                let wsc = if ty(e) == "CallExpression" && ty(c) == "Identifier" { self.with_objs(c["name"].as_str().unwrap()) } else { Vec::new() };
+                let method = ty(e) == "CallExpression" && (ty(c) == "MemberExpression" || !wsc.is_empty());
                 if method && ty(&c["object"]) == "Super" {
                     self.expr(&json!({"type": "ThisExpression"}));
                     match self.member_obj_key(c) { Some(k) => self.e(Op::GetProp, k), None => self.e(Op::GetElem, 0) }
+                } else if !wsc.is_empty() {
+                    // функция, найденная в объекте with, вызывается с этим объектом как this
+                    let n = c["name"].as_str().unwrap(); let r = self.with_ref(n, &wsc); let k = self.name(n); let (l1, l2) = (self.label(), self.label());
+                    self.load(&r); self.e(Op::JF, l1); self.load(&r); self.with_get(n, &r); self.e(Op::Jmp, l2);
+                    self.place(l1); self.e(Op::Undef, 0); self.load_plain(n); self.place(l2);
                 } else if method {
                     match self.member_obj_key(c) { Some(k) => self.e(Op::MethodGet, k), None => self.e(Op::MethodGetE, 0) }
                 } else { self.expr(c); }

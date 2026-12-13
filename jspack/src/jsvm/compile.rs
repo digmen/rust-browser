@@ -69,7 +69,7 @@ pub(super) const NOC: u32 = u32::MAX;
 // константа в таблице переводчика: строки делят память с таблицей исполнителя (V::S), своей копии нет
 pub(super) enum KC { F(f64), S(Rc<str>), Big(i128) }
 #[derive(Default)]
-pub(super) struct Comp { pub(super) strs: Vec<Rc<str>>, pub(super) str_id: FxHashMap<Rc<str>, u32>, pub(super) consts: Vec<KC>, pub(super) const_s: FxHashMap<Rc<str>, u32>, pub(super) const_n: FxHashMap<(bool, u64, i128), u32>,
+pub(super) struct Comp { pub(super) withs: Vec<(usize, String)>, pub(super) strs: Vec<Rc<str>>, pub(super) str_id: FxHashMap<Rc<str>, u32>, pub(super) consts: Vec<KC>, pub(super) const_s: FxHashMap<Rc<str>, u32>, pub(super) const_n: FxHashMap<(bool, u64, i128), u32>,
     pub(super) fns: Vec<FnOut>, pub(super) fs: Vec<FnC>, pub(super) lazies: Vec<(u32, LazyInfo)>, pub(super) cur_src: Option<Rc<str>>, pub(super) cur_shift: i64, pub(super) slice: bool, pub(super) fn_base: usize, pub(super) bad: FxHashMap<String, usize>, pub(super) bad_nodes: usize, pub(super) last_top: Vec<(u32, u32)>,
     pub(super) unsup: FxHashMap<String, usize>, pub(super) unsup_nodes: usize, pub(super) chain: Vec<u32>, pub(super) tmp: u32, pub(super) regexes: Vec<String>,
     pub(super) cls: Vec<(Option<String>, Option<String>, bool)>, pub(super) privs: Vec<(u32, FxHashSet<String>)>, pub(super) npriv: u32, pub(super) ncls: u32, pub(super) fn_name: Option<String>, pub(super) meth_next: bool,
@@ -123,7 +123,51 @@ impl Comp {
         for d in 0..n { if let Some(&x) = self.fs[n - 1 - d].sc.names.borrow().get(&id) { return Some((d as u32, x)); } }
         None
     }
+    // имена внутри with: объекты with, которые могут перекрыть имя (от внутреннего к внешнему); пусто — обычный доступ
+    pub(super) fn with_objs(&mut self, s: &str) -> Vec<String> {
+        if self.withs.is_empty() || self.declaring || s.starts_with(' ') { return Vec::new(); }
+        let lvl = self.resolve(s).map(|(d, _)| self.fs.len() - 1 - d as usize);
+        self.withs.iter().rev().filter(|(k, _)| lvl.map_or(true, |l| l <= *k)).map(|(_, t)| t.clone()).collect()
+    }
+    // ссылка на имя: объект with, где оно найдено, или undefined; результат кладётся во временную ячейку
+    pub(super) fn with_ref(&mut self, s: &str, ws: &[String]) -> String {
+        let mut args = vec![lit_s(s)];
+        for w in ws { args.push(json!({"type":"Identifier","name":w})); }
+        self.expr(&json!({"type":"CallExpression","callee":{"type":"Identifier","name":" wfind"},"arguments":args,"optional":false}));
+        let t = self.temp(); self.declare(&t); self.store(&t, false); t
+    }
+    pub(super) fn with_call(&mut self, f: &str, args: Vec<Value>) {
+        self.expr(&json!({"type":"CallExpression","callee":{"type":"Identifier","name":f},"arguments":args,"optional":false}));
+    }
+    pub(super) fn with_get(&mut self, s: &str, t: &str) {
+        let st = self.f().strict;
+        self.with_call(" wget", vec![json!({"type":"Identifier","name":t}), lit_s(s), json!({"type":"Literal","value":st,"raw":st.to_string()})]);
+    }
+    pub(super) fn with_load(&mut self, s: &str, t: &str) {
+        let (l1, l2) = (self.label(), self.label());
+        self.load(t); self.e(Op::JF, l1); self.with_get(s, t); self.e(Op::Jmp, l2);
+        self.place(l1); self.load_plain(s); self.place(l2);
+    }
+    // значение на стеке записывается в найденный объект with или в обычную переменную; значение остаётся на стеке, если keep
+    pub(super) fn with_store(&mut self, s: &str, keep: bool, t: &str) {
+        let (l1, l2) = (self.label(), self.label()); let st = self.f().strict;
+        let tv = self.temp(); self.declare(&tv); self.store(&tv, false);
+        self.load(t); self.e(Op::JF, l1);
+        self.with_call(" wset", vec![json!({"type":"Identifier","name":t}), lit_s(s), json!({"type":"Identifier","name":tv}), json!({"type":"Literal","value":st,"raw":st.to_string()})]);
+        if !keep { self.e(Op::Pop, 0); } self.e(Op::Jmp, l2);
+        self.place(l1); self.load(&tv); self.store_plain(s, keep); self.place(l2);
+    }
     pub(super) fn load(&mut self, s: &str) {
+        let ws = self.with_objs(s);
+        if !ws.is_empty() { let t = self.with_ref(s, &ws); self.with_load(s, &t); return; }
+        self.load_plain(s)
+    }
+    pub(super) fn store(&mut self, s: &str, keep: bool) {
+        let ws = self.with_objs(s);
+        if !ws.is_empty() { let t = self.with_ref(s, &ws); self.with_store(s, keep, &t); return; }
+        self.store_plain(s, keep)
+    }
+    pub(super) fn load_plain(&mut self, s: &str) {
         let r = self.resolve(s);
         if let Some((d, x)) = r {
             if !self.tdz.is_empty() {
@@ -152,7 +196,7 @@ impl Comp {
             if l == lvl { let k = self.konst(K::S(TDZ_MARK.to_string())); self.e(Op::Const, k); self.e(Op::Store, x); } else { self.tdz_hits.push((l, x)); }
         }
     }
-    pub(super) fn store(&mut self, s: &str, keep: bool) {
+    pub(super) fn store_plain(&mut self, s: &str, keep: bool) {
         let Some((d, x)) = self.resolve(s) else { let k = self.name(s); let st = self.f().strict as u32; self.f().code.push(Ins { op: Op::GSet, a: k, b: keep as u32 | st << 1 }); return };
         if !self.declaring && d > 0 {
             // имя функции-выражения внутри неё неизменяемо: в обычном режиме запись молча игнорируется
@@ -258,7 +302,7 @@ impl Comp {
         fid
     }
     pub(super) fn func(&mut self, node: &Value, program: bool) -> u32 {
-        if !program && lz_mark(node).is_some() { return self.func_lazy(node); }
+        if !program && self.withs.is_empty() && lz_mark(node).is_some() { return self.func_lazy(node); }
         let meth = std::mem::take(&mut self.meth_next);
         let split;
         let node = if !program { match split_param_scope(node) { Some(n) => { split = n; &split } None => node } } else { node };
