@@ -398,7 +398,11 @@ impl Comp {
             "MetaProperty" if e["meta"]["name"] == "new" => { let id = self.name(" nt"); if self.fs.iter().any(|f| f.sc.names.borrow().contains_key(&id)) { self.load(" nt") } else { self.e(Op::Undef, 0) } }
             // в модуле вторым словом идёт номер модуля: от него считаются import.meta и адреса для import()
             "MetaProperty" if e["meta"]["name"] == "import" => { let a: Vec<Value> = self.mod_id.map(|id| vec![lit_n(id)]).unwrap_or_default(); self.expr(&json!({"type":"CallExpression","callee":ident(" impmeta"),"arguments":a,"optional":false})) }
-            "ImportExpression" => { let mut a = vec![e["source"].clone()]; if let Some(id) = self.mod_id { a.push(lit_n(id)); } self.expr(&json!({"type":"CallExpression","callee":ident(" impdyn"),"arguments":a,"optional":false})) }
+            "ImportExpression" => { let mut a = vec![e["source"].clone()];
+                let opt = !e["options"].is_null();
+                // второе слово — номер модуля (в скрипте void 0), третье — параметры import(x, { with: { type: 'json' } })
+                if let Some(id) = self.mod_id { a.push(lit_n(id)); } else if opt { a.push(json!({"type":"UnaryExpression","operator":"void","prefix":true,"argument":lit_n(0)})); }
+                if opt { a.push(e["options"].clone()); } self.expr(&json!({"type":"CallExpression","callee":ident(" impdyn"),"arguments":a,"optional":false})) }
             "MetaProperty" | "Super" => { self.e(Op::Undef, 0); self.unsup(ty(e).to_string().as_str()); }
             _ => self.bad(e, true),
         }

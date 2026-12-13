@@ -67,6 +67,19 @@ fn has_tla(v: &Value) -> bool {
     }
 }
 
+// запрос JSON-модуля хранится как «адрес + метка»; тот же адрес с меткой — отдельный модуль в реестре
+const JSON_MARK: &str = "\0json";
+
+// import ... with { type: 'json' }
+fn import_json(s: &Value) -> bool {
+    for f in ["attributes", "assertions", "with"] {
+        if let Some(xs) = s[f].as_array() {
+            if xs.iter().any(|a| name_of(&a["key"]) == "type" && a["value"]["value"].as_str() == Some("json")) { return true; }
+        }
+    }
+    false
+}
+
 fn name_of(v: &Value) -> String { v["name"].as_str().or_else(|| v["value"].as_str()).unwrap_or("").to_string() }
 fn req_idx(mi: &mut ModInfo, r: &str) -> usize {
     match mi.reqs.iter().position(|x| x == r) { Some(i) => i, None => { mi.reqs.push(r.to_string()); mi.reqs.len() - 1 } }
@@ -85,7 +98,8 @@ fn prep_module(tree: &mut Value) -> ModInfo {
         let t = ty(&s).to_string();
         match t.as_str() {
             "ImportDeclaration" => {
-                let r = s["source"]["value"].as_str().unwrap_or("").to_string();
+                let mut r = s["source"]["value"].as_str().unwrap_or("").to_string();
+                if import_json(&s) { r.push_str(JSON_MARK); }
                 let ri = req_idx(&mut mi, &r);
                 if let Some(sps) = s["specifiers"].as_array() {
                     for sp in sps {
@@ -186,6 +200,11 @@ pub(super) fn mod_key(base: &str, spec: &str) -> Result<String, String> {
     Ok(norm_path(&p))
 }
 
+// ключ по запросу, который может нести метку JSON
+fn mod_req_key(base: &str, r: &str) -> Result<String, String> {
+    match r.strip_suffix(JSON_MARK) { Some(sp) => mod_key(base, sp).map(|k| k + JSON_MARK), None => mod_key(base, r) }
+}
+
 impl VM {
     // ---------- загрузка ----------
     fn mod_source(&mut self, key: &str) -> Result<String, String> {
@@ -231,14 +250,21 @@ impl VM {
     // загрузить модуль и всё, что он запрашивает (с циклами: модуль заносится в реестр до загрузки зависимостей)
     pub(super) fn mod_load(&mut self, key: &str, text: Option<String>) -> Result<usize, V> {
         if let Some(&i) = self.host.mods.by_key.get(key) { return Ok(i); }
-        let src = match text { Some(t) => t, None => match self.mod_source(key) { Ok(s) => s, Err(m) => return Err(self.make_err(1, &m)) } };
+        let src = match text { Some(t) => t, None => {
+            // JSON-модуль: файл остаётся как есть, а модуль — «export default JSON.parse(текст)»
+            let (real, json) = match key.strip_suffix(JSON_MARK) { Some(k) => (k, true), None => (key, false) };
+            match self.mod_source(real) {
+                Ok(s) => if json { format!("export default JSON.parse({});", serde_json::to_string(s.trim_start_matches('\u{feff}')).unwrap_or_default()) } else { s },
+                Err(m) => return Err(self.make_err(1, &m)),
+            }
+        } };
         let id = self.host.mods.list.len();
         let rec = self.mod_compile(key, &src, id)?;
         self.host.mods.list.push(rec);
         self.host.mods.by_key.insert(key.to_string(), id);
         let reqs = self.host.mods.list[id].reqs.clone();
         for r in reqs {
-            let step = match mod_key(key, &r) { Ok(k) => self.mod_load(&k, None), Err(m) => Err(self.make_err(1, &m)) };
+            let step = match mod_req_key(key, &r) { Ok(k) => self.mod_load(&k, None), Err(m) => Err(self.make_err(1, &m)) };
             match step {
                 Ok(d) => self.host.mods.list[id].deps.push(d),
                 Err(e) => {
@@ -459,7 +485,7 @@ impl VM {
 
     // import(): загрузить, связать, выполнить; результат — пространство имён
     pub(super) fn mod_import(&mut self, base: &str, spec: &str) -> Result<V, V> {
-        let key = match mod_key(base, spec) { Ok(k) => k, Err(m) => return Err(self.make_err(1, &m)) };
+        let key = match mod_req_key(base, spec) { Ok(k) => k, Err(m) => return Err(self.make_err(1, &m)) };
         let m = self.mod_load(&key, None)?;
         self.mod_link(m)?;
         self.mod_evaluate(m)?;

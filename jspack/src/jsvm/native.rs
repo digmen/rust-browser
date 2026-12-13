@@ -480,6 +480,13 @@ impl VM {
                         match href { V::S(h) if h.starts_with("http") => h.to_string(), _ => String::new() }
                     }
                 };
+                // import(x, { with: { type: 'json' } }): тип запроса дописывается к адресу меткой, как у статического import
+                let mut s = s;
+                if matches!(a(2), V::O(_)) {
+                    let kw = self.ks("with"); let w = self.get_prop(&a(2), kw); let kt = self.ks("type");
+                    if matches!(w, V::O(_)) { let t = self.get_prop(&w, kt); if matches!(&t, V::S(x) if &**x == "json") { s.push_str("\0json"); } }
+                    if let Some(e) = self.exc.take() { self.settle(&p, false, e); return p; }
+                }
                 let f = self.natd(ImportRun, vec![p.clone(), V::S(s.as_str().into()), V::S(base.as_str().into())]);
                 self.lp.micro.push_back(Job::Call { f, args: vec![] });
                 p
