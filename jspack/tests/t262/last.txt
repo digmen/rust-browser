@@ -1,18 +1,33 @@
-built-ins/Array               2401 / 3073    78.1%
-ИТОГО 2401 / 3073  78.1%
+built-ins/Array               2551 / 3073    83.0%
+built-ins/Map                  145 / 202     71.8%
+built-ins/Set                  209 / 381     54.9%
+ИТОГО 2905 / 3656  79.5%
 
 По подкаталогам (больше всего падающих):
-  built-ins/Array/prototype                     упало  613 из 2804
+  built-ins/Array/prototype                     упало  467 из 2804
+  built-ins/Set/prototype                       упало  168 из 357 
+  built-ins/Map/prototype                       упало   49 из 156 
   built-ins/Array/fromAsync                     упало   20 из 95  
   built-ins/Array/from                          упало   12 из 46  
   built-ins/Array/length                        упало   10 из 33  
   built-ins/Array/of                            упало    6 из 15  
-  built-ins/Array/Symbol.species                упало    4 из 4   
   built-ins/Array/isArray                       упало    3 из 29  
   built-ins/Array/S15.4.5.1_A1.2_T2.js          упало    1 из 1   
   built-ins/Array/S15.4.5.2_A1_T1.js            упало    1 из 1   
   built-ins/Array/S15.4.5.2_A3_T3.js            упало    1 из 1   
   built-ins/Array/S15.4_A1.1_T10.js             упало    1 из 1   
+  built-ins/Map/get-set-method-failure.js       упало    1 из 1   
+  built-ins/Map/iterable-calls-set.js           упало    1 из 1   
+  built-ins/Map/iterator-close-after-set-failure.js упало    1 из 1   
+  built-ins/Map/iterator-close-failure-after-set-failure.js упало    1 из 1   
+  built-ins/Map/iterator-item-first-entry-returns-abrupt.js упало    1 из 1   
+  built-ins/Map/iterator-item-second-entry-returns-abrupt.js упало    1 из 1   
+  built-ins/Map/iterator-items-are-not-object-close-iterator.js упало    1 из 1   
+  built-ins/Map/map-iterable-throws-when-set-is-not-callable.js упало    1 из 1   
+  built-ins/Set/set-get-add-method-failure.js   упало    1 из 1   
+  built-ins/Set/set-iterable-calls-add.js       упало    1 из 1   
+  built-ins/Set/set-iterable-throws-when-add-is-not-callable.js упало    1 из 1   
+  built-ins/Set/set-iterator-close-after-add-failure.js упало    1 из 1   
   built-ins/Array/15.4.5-1.js                   упало    0 из 1   
   built-ins/Array/15.4.5.1-5-1.js               упало    0 из 1   
   built-ins/Array/15.4.5.1-5-2.js               упало    0 из 1   
@@ -39,58 +54,45 @@ built-ins/Array               2401 / 3073    78.1%
   built-ins/Array/S15.4.5.1_A2.3_T1.js          упало    0 из 1   
   built-ins/Array/S15.4.5.2_A1_T2.js            упало    0 из 1   
   built-ins/Array/S15.4.5.2_A2_T1.js            упало    0 из 1   
-  built-ins/Array/S15.4.5.2_A3_T1.js            упало    0 из 1   
-  built-ins/Array/S15.4.5.2_A3_T2.js            упало    0 из 1   
-  built-ins/Array/S15.4_A1.1_T4.js              упало    0 из 1   
-  built-ins/Array/S15.4_A1.1_T5.js              упало    0 из 1   
-  built-ins/Array/S15.4_A1.1_T6.js              упало    0 из 1   
-  built-ins/Array/S15.4_A1.1_T7.js              упало    0 из 1   
-  built-ins/Array/S15.4_A1.1_T8.js              упало    0 из 1   
-  built-ins/Array/S15.4_A1.1_T9.js              упало    0 из 1   
-  built-ins/Array/constructor.js                упало    0 из 1   
-  built-ins/Array/is-a-constructor.js           упало    0 из 1   
-  built-ins/Array/length.js                     упало    0 из 1   
-  built-ins/Array/name.js                       упало    0 из 1   
-  built-ins/Array/prop-desc.js                  упало    0 из 1   
 
 Самые массовые причины падения:
-     61  необработанное исключение: TypeError: undefined is not a function
-     36  необработанное исключение: Test#Error: Expected a TypeError to be thrown but no exception was thrown at all
+    181  необработанное исключение: TypeError: undefined is not a function
+     62  необработанное исключение: Test#Error: Expected a TypeError to be thrown but no exception was thrown at all
      33  необработанное исключение: Test#Error: testResult !== true
-     18  необработанное исключение: Test#Error: Expected a Test#Error to be thrown but no exception was thrown at all
-     14  необработанное исключение: TypeError: Splice called on incompatible receiver
-     13  необработанное исключение: RangeError: Invalid array length
-     13  необработанное исключение: Test#Error: Expected a Test#Error but got a TypeError
-     10  таймаут
-     10  необработанное исключение: TypeError: Pop called on incompatible receiver
-     10  необработанное исключение: TypeError: Push called on incompatible receiver
-      9  необработанное исключение: Test#Error: Expected SameValue(«"undefined"», «"function"») to be true
-      8  необработанное исключение: TypeError: Cannot read properties of undefined (reading #)
+     30  необработанное исключение: Test#Error: Expected SameValue(«"undefined"», «"function"») to be true
+     17  таймаут
+     14  необработанное исключение: RangeError: Invalid array length
+      9  необработанное исключение: Test#Error: isConstructor invoked with a non-function value
       8  необработанное исключение: Test#Error: testResult[#] Expected SameValue(«false», «true») to be true
+      7  необработанное исключение: Test#Error: Expected a Test#Error to be thrown but no exception was thrown at all
       7  необработанное исключение: Test#Error: newArr.length Expected SameValue(«#», «#») to be true
       7  необработанное исключение: Test#Error: result !== true
       7  необработанное исключение: Test#Error: Expected SameValue(«#», «#») to be true
       7  необработанное исключение: TypeError: Reduce called on incompatible receiver
       7  необработанное исключение: TypeError: ReduceRight called on incompatible receiver
-      7  необработанное исключение: TypeError: Shift called on incompatible receiver
-      7  необработанное исключение: TypeError: ToSpliced called on incompatible receiver
-      6  необработанное исключение: Test#Error: Expected a RangeError but got a TypeError
-      6  необработанное исключение: TypeError: Unshift called on incompatible receiver
+      7  необработанное исключение: Test#Error: Built-in objects must be extensible. Expected SameValue(«false», «true») to be true
+      7  необработанное исключение: Test#Error: GetSetRecord coerces size Expected SameValue(«#», «#») to be true
       5  необработанное исключение: TypeError: Every called on incompatible receiver
       5  необработанное исключение: TypeError: Filter called on incompatible receiver
-      5  необработанное исключение: Test#Error: null value Expected a TypeError to be thrown but no exception was thrown at all
-      5  необработанное исключение: TypeError: FlatMap called on incompatible receiver
       5  необработанное исключение: TypeError: ForEach called on incompatible receiver
       5  необработанное исключение: TypeError: Map called on incompatible receiver
-      5  необработанное исключение: TypeError: Reverse called on incompatible receiver
       5  необработанное исключение: TypeError: ASome called on incompatible receiver
-      5  необработанное исключение: TypeError: Sort called on incompatible receiver
-      5  необработанное исключение: TypeError: ToReversed called on incompatible receiver
-      4  необработанное исключение: Test#Error: Expected SameValue(«undefined», «#») to be true
       4  необработанное исключение: Test#Error: arr.every(callbackfn) Expected SameValue(«true», «false») to be true
       4  необработанное исключение: Test#Error: newArr[#] Expected SameValue(«undefined», «#») to be true
-      4  необработанное исключение: Test#Error: Constructor invoked exactly once Expected SameValue(«#», «#») to be true
       4  необработанное исключение: TypeError: Reduce of empty array with no initial value
       4  необработанное исключение: Test#Error: arr.some(callbackfn) !== true
       4  необработанное исключение: Test#Error: Expected SameValue(«undefined», «"c"») to be true
-      4  необработанное исключение: TypeError: ToSorted called on incompatible receiver
+      3  async: нет вывода
+      3  необработанное исключение: Test#Error: Expected SameValue(«undefined», «#») to be true
+      3  необработанное исключение: Test#Error: Expected a Test#Error but got a TypeError
+      3  необработанное исключение: Test#Error: First result `done` flag Expected SameValue(«true», «false») to be true
+      3  необработанное исключение: Test#Error: func(#, #) !== true
+      3  необработанное исключение: Test#Error: Expected SameValue(«», «[object Object]») to be true
+      3  необработанное исключение: Test#Error: testResult[#] Expected SameValue(«true», «false») to be true
+      3  необработанное исключение: Test#Error: Expected SameValue(«"b"», «"c"») to be true
+      2  необработанное исключение: TypeError: Cannot read properties of undefined (reading #)
+      2  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Actual [get items[Symbol.asyncIterator], get items[Symbol.asyncIterator]] and expected [get items
+      2  async: Test#:AsyncTestFailure:Test#Error: Test#Error: Actual [get items[Symbol.asyncIterator], get items[Symbol.iterator], get items[Symbol.iterator]] 
+      2  необработанное исключение: Test#Error: Array.of.call(T) throws a Test#Error exception Expected a Test#Error to be thrown but no exception was thrown at all
+      2  необработанное исключение: Test#Error: prototype descriptor should not be writable; prototype descriptor should not be configurable
+      2  необработанное исключение: TypeError: Cannot convert undefined or null to object

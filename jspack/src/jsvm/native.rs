@@ -33,9 +33,17 @@ impl VM {
                     return self.throw_err(1, &m);
                 }
             }
+            let sp = if matches!(n, Map | Filter | Slice | Splice | Concat | Flat | FlatMap) {
+                let len = arc.borrow().len();
+                let cl = match n {
+                    Map => len as f64, Filter | Concat | Flat | FlatMap => 0.0,
+                    Slice => { let (b, e) = (rel(args.first(), len, 0), rel(args.get(1), len, len)); e.saturating_sub(b) as f64 }
+                    _ => { let st = rel(args.first(), len, 0); match args.len() { 0 => 0.0, 1 => (len - st) as f64, _ => { let f = to_n(&args[1]); if f.is_nan() || f < 0.0 { 0.0 } else { f.min((len - st) as f64).trunc() } } } }
+                };
+                match self.species_create(&this, cl) { Ok(x) => x, Err(()) => return V::U }
+            } else { None };
             if let Some(v) = self.arr_native(n, &this, args) {
-                // подкласс Array: map/filter/slice… возвращают экземпляр того же подкласса
-                if !self.arr_protos.is_empty() && matches!(n, Map | Filter | Slice | Splice | Concat | Flat | FlatMap) { if let V::A(r) = &v { let p = self.arr_proto(arc); self.set_arr_proto(r, p); } }
+                if let (Some(c), V::A(r)) = (&sp, &v) { let res = r.borrow().clone(); return self.species_fill(c, &res, matches!(n, Slice | Splice | Concat)); }
                 return v;
             }
         }
@@ -280,7 +288,7 @@ impl VM {
                 o
             }
             FToString => V::S("function () { [native code] }".into()),
-            RetGlobal => self.global.clone(), Noop => V::U, RetThis => this,
+            RetGlobal => self.global.clone(), Noop => V::U, RetThis | SpeciesGet => this,
             NToString | ToFixed | NToPrec | NToExp => {
                 let x = match &this { V::F(f) => *f, V::O(o) => match &o.borrow().kind { Kind::Prim(V::F(f)) => *f, _ => f64::NAN }, _ => return self.throw_err(1, "Number.prototype.toString requires that 'this' be a Number") };
                 if n == NToString {

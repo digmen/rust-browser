@@ -1,0 +1,18 @@
+map true true [1,2,3]
+filter true true [1,2,3]
+slice true true [1,2,3]
+splice true true [1,2,3]
+concat true true [1,2,3,null]
+flat true true [1,2,3]
+flatMap true true [1,2,3]
+false true [2,4]
+3 2 4 undefined
+0 2 3 undefined
+2 2 2
+0 9 4
+true
+true
+true
+true
+RangeError
+true get [Symbol.species]

@@ -418,4 +418,36 @@ impl VM {
             _ => V::U,
         }
     }
+
+    // CreateDataPropertyOrThrow
+    pub(super) fn create_data(&mut self, o: &V, k: u32, v: V) -> bool {
+        let d = new_o(&self.pr.object, Kind::Plain);
+        for (kk, vv) in [(self.kk.value, v), (self.kk.writable, V::B(true)), (self.kk.enumerable, V::B(true)), (self.kk.configurable, V::B(true))] { self.define_own(&d, kk, vv, false); }
+        self.define_by_desc(o, k, &d); self.exc.is_none()
+    }
+    // ArraySpeciesCreate для массива this: None — обычный массив, Some(объект) — результат Construct(C, [len])
+    pub(super) fn species_create(&mut self, this: &V, len: f64) -> Result<Option<V>, ()> {
+        let kc = self.kk.constructor;
+        let mut c = self.get_prop(this, kc); if self.exc.is_some() { return Err(()); }
+        let is_arr = |c: &V| matches!(c, V::O(o) if matches!(o.borrow().kind, Kind::Fn(Nat::ArrayCtor)));
+        if is_arr(&c) { return Ok(None); }
+        if matches!(c, V::O(_) | V::C(_) | V::Nat(_)) {
+            let sp = self.ks("\u{1}Symbol.species"); c = self.get_prop(&c, sp); if self.exc.is_some() { return Err(()); }
+            if matches!(c, V::N) { c = V::U; }
+        }
+        if matches!(c, V::U) || is_arr(&c) { return Ok(None); }
+        if !self.is_ctor(&c) { self.throw_err(1, "object.constructor[Symbol.species] is not a constructor"); return Err(()); }
+        let r = self.construct_with(c.clone(), vec![V::F(len)], c);
+        if self.exc.is_some() { return Err(()); }
+        Ok(Some(r))
+    }
+    // Заполнить результат species-конструктора готовым вектором (дыры пропускаются); set_len — записать length в конце
+    pub(super) fn species_fill(&mut self, a: &V, res: &[V], set_len: bool) -> V {
+        for (i, v) in res.iter().enumerate() {
+            if matches!(v, V::H) { continue; }
+            let k = self.ks(&format!("{}", i)); if !self.create_data(a, k, v.clone()) { return V::U; }
+        }
+        if set_len { let kl = self.k_length; self.set_prop(a, kl, V::F(res.len() as f64)); if self.ro_fail.is_some() { let m = self.ro_fail.take().unwrap(); return self.throw_err(1, &m); } if self.exc.is_some() { return V::U; } }
+        a.clone()
+    }
 }

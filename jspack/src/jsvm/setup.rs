@@ -98,6 +98,10 @@ impl VM {
         { let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&math, tt, V::S("Math".into()), true); if let V::O(m) = &math { let mut mb = m.borrow_mut(); mb.set_flag(tt, RO_BIT, true); } }
         let json = new_o(&pr.object, Kind::Plain); meths(self, &json, &[("parse", JParse), ("stringify", JStringify)]);
         let promise = ctor(self, PromiseCtor, &pr.promise);
+        { // Symbol.species: геттер, возвращающий this
+            let sp = self.ks("\u{1}Symbol.species"); let nm = self.ks("get [Symbol.species]"); self.nat_names.entry(SpeciesGet).or_insert(nm);
+            for c in [&array, &regexp, &promise, &map, &set] { self.define_own(c, sp, V::Acc(Rc::new((V::Nat(SpeciesGet), V::U))), true); }
+        }
         meths(self, &pr.promise, &[("then", PThen), ("catch", PCatch), ("finally", PFinally)]);
         meths(self, &promise, &[("resolve", PResolveS), ("reject", PRejectS), ("all", PAll(0)), ("allSettled", PAll(1)), ("race", PAll(2)), ("any", PAll(3)), ("withResolvers", PWithResolvers)]);
         let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&pr.promise, tt, V::S("Promise".into()), true);
