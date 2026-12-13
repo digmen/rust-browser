@@ -79,6 +79,16 @@ fn paint_report(s: &Scene, scroll: f32, faces: &mut Typefaces, loaded: &Images) 
     let start = Instant::now();
     let (boxes, glyphs) = paint_into(&mut bare, s, scroll, faces, &none);
     paint_into(&mut with, s, scroll, faces, loaded);
+    if let Some(path) = std::env::var_os("PIX_OUT") {
+        // PIX_OUT=файл.png: сохранить нарисованный кадр (с картинками), чтобы посмотреть глазами
+        let mut raw = Vec::with_capacity(with.len() * 3);
+        for &c in &with {
+            raw.extend_from_slice(&[(c >> 16) as u8, (c >> 8) as u8, c as u8]);
+        }
+        if let Err(e) = image::save_buffer(&path, &raw, VIEWPORT.0 as u32, VIEWPORT.1 as u32, image::ColorType::Rgb8) {
+            println!("  PIX_OUT: не записать кадр: {e}");
+        }
+    }
     let first_ms = start.elapsed().as_secs_f64() * 1000.0;
     // повторные рисования: стоимость кадра, когда кэш букв уже прогрет
     let mut again = f64::MAX;
