@@ -3,7 +3,8 @@
 // (ResolveExport, GetExportedNames), связывания и выполнения по ECMA-262 §16.2.1.5–16.2.1.6.
 // Устройство своё: у каждого модуля кадр верхней функции живёт в vm.scripts, привязка импорта — ячейка со ссылкой
 // на ячейку экспортёра (живая привязка, читается командой ImpGet), пространство имён — объект с геттерами ModGet.
-// Верхнего await и циклов с поднятием функций пока нет (см. журнал модуля).
+// Верхний await: тело модуля идёт сопрограммой, ожидание — прогоном цикла событий (последовательно, не по спецификации).
+// JSON-модули, importmap и скрипты type=module страницы — здесь же (mod_rkey, mod_importmap, mod_run_page).
 use super::*;
 
 // запись о модуле в реестре
@@ -33,7 +34,11 @@ pub(super) struct ModRec {
     pub(super) tla: bool,
 }
 #[derive(Default)]
-pub(super) struct Mods { pub(super) list: Vec<ModRec>, pub(super) by_key: FxHashMap<String, usize> }
+pub(super) struct Mods {
+    pub(super) list: Vec<ModRec>, pub(super) by_key: FxHashMap<String, usize>,
+    // importmap страницы: imports и scopes (префикс области, список «имя → адрес»); адреса уже приведены к ключам
+    pub(super) imports: Vec<(String, String)>, pub(super) scopes: Vec<(String, Vec<(String, String)>)>,
+}
 
 // результат ResolveExport
 #[derive(Clone, PartialEq)]
@@ -205,7 +210,64 @@ fn mod_req_key(base: &str, r: &str) -> Result<String, String> {
     match r.strip_suffix(JSON_MARK) { Some(sp) => mod_key(base, sp).map(|k| k + JSON_MARK), None => mod_key(base, r) }
 }
 
+// подстановка по таблице importmap: точное имя или префикс с «/» на конце
+fn imap_find(tab: &[(String, String)], spec: &str) -> Option<String> {
+    let mut best: Option<(&str, &str)> = None;
+    for (k, v) in tab {
+        if k == spec { return Some(v.clone()); }
+        if k.ends_with('/') && spec.starts_with(k.as_str()) && best.map_or(true, |b| k.len() > b.0.len()) { best = Some((k.as_str(), v.as_str())); }
+    }
+    best.filter(|b| b.1.ends_with('/')).map(|b| format!("{}{}", b.1, &spec[b.0.len()..]))
+}
+
 impl VM {
+    // запрос из base → ключ модуля с учётом importmap (сначала подходящая область scopes, потом imports) и метки JSON
+    fn mod_rkey(&self, base: &str, r: &str) -> Result<String, String> {
+        let (sp, mark) = match r.strip_suffix(JSON_MARK) { Some(x) => (x, JSON_MARK), None => (r, "") };
+        let m = &self.host.mods;
+        if !m.imports.is_empty() || !m.scopes.is_empty() {
+            let mut sc: Vec<&(String, Vec<(String, String)>)> = m.scopes.iter().filter(|s| base.starts_with(s.0.as_str())).collect();
+            sc.sort_by_key(|s| std::cmp::Reverse(s.0.len()));
+            for s in sc { if let Some(k) = imap_find(&s.1, sp) { return Ok(k + mark); } }
+            if let Some(k) = imap_find(&m.imports, sp) { return Ok(k + mark); }
+        }
+        mod_req_key(base, r)
+    }
+
+    // <script type=importmap>: разобрать JSON и запомнить таблицы; адреса считаются от адреса страницы. false — неверный JSON
+    pub(super) fn mod_importmap(&mut self, text: &str, base: &str) -> bool {
+        let Ok(v) = serde_json::from_str::<Value>(text) else { return false };
+        let conv = |o: &Value| -> Vec<(String, String)> {
+            let mut out = Vec::new();
+            if let Some(m) = o.as_object() {
+                for (k, a) in m {
+                    let Some(a) = a.as_str() else { continue };
+                    let kk = if k.starts_with("./") || k.starts_with("../") || k.starts_with('/') || is_url(k) { match mod_key(base, k) { Ok(x) => x, Err(_) => continue } } else { k.clone() };
+                    let Ok(mut aa) = mod_key(base, a) else { continue };
+                    if a.ends_with('/') && !aa.ends_with('/') { aa.push('/'); }
+                    let kk = if k.ends_with('/') && !kk.ends_with('/') { kk + "/" } else { kk };
+                    out.push((kk, aa));
+                }
+            }
+            out
+        };
+        let mut imp = conv(&v["imports"]);
+        let mut scopes = Vec::new();
+        if let Some(m) = v["scopes"].as_object() {
+            for (k, o) in m { if let Ok(mut pfx) = mod_key(base, k) { if k.ends_with('/') && !pfx.ends_with('/') { pfx.push('/'); } scopes.push((pfx, conv(o))); }
+            }
+        }
+        self.host.mods.imports.append(&mut imp); self.host.mods.scopes.append(&mut scopes);
+        true
+    }
+
+    // скрипт страницы type=module: загрузить, связать, выполнить (ключ — адрес файла или «адрес#inline-N»)
+    pub(super) fn mod_run_page(&mut self, key: &str, text: Option<String>) -> Result<(), V> {
+        let m = self.mod_load(key, text)?;
+        self.mod_link(m)?;
+        self.mod_evaluate(m)
+    }
+
     // ---------- загрузка ----------
     fn mod_source(&mut self, key: &str) -> Result<String, String> {
         if let Some(p) = self.host.files.get(key).cloned() { return std::fs::read_to_string(&p).map_err(|e| format!("Failed to load module {}: {}", key, e)); }
@@ -264,7 +326,7 @@ impl VM {
         self.host.mods.by_key.insert(key.to_string(), id);
         let reqs = self.host.mods.list[id].reqs.clone();
         for r in reqs {
-            let step = match mod_req_key(key, &r) { Ok(k) => self.mod_load(&k, None), Err(m) => Err(self.make_err(1, &m)) };
+            let step = match self.mod_rkey(key, &r) { Ok(k) => self.mod_load(&k, None), Err(m) => Err(self.make_err(1, &m)) };
             match step {
                 Ok(d) => self.host.mods.list[id].deps.push(d),
                 Err(e) => {
@@ -485,7 +547,7 @@ impl VM {
 
     // import(): загрузить, связать, выполнить; результат — пространство имён
     pub(super) fn mod_import(&mut self, base: &str, spec: &str) -> Result<V, V> {
-        let key = match mod_req_key(base, spec) { Ok(k) => k, Err(m) => return Err(self.make_err(1, &m)) };
+        let key = match self.mod_rkey(base, spec) { Ok(k) => k, Err(m) => return Err(self.make_err(1, &m)) };
         let m = self.mod_load(&key, None)?;
         self.mod_link(m)?;
         self.mod_evaluate(m)?;

@@ -91,6 +91,18 @@ impl VM {
                     Err(m) => { eprintln!("скрипт {} :: исключение: {}", name, m); self.host.failed.push(format!("{}: {}", name, m)); V::B(false) }
                 }
             }
+            // скрипт type=module: (ключ, текст или null — тогда файл по адресу, имя); ошибка печатается, как у обычного скрипта
+            Nat::HostExecModule => {
+                let key = self.to_str(&a(0)).to_string();
+                let text = match a(1) { V::S(t) => Some(t.to_string()), _ => None };
+                if std::env::var("JSVM_TRACE").is_ok() { eprintln!("> модуль {}", key); }
+                match self.mod_run_page(&key, text) {
+                    Ok(()) => { self.host.ok += 1; V::B(true) }
+                    Err(e) => { let m = self.to_str(&e).to_string(); eprintln!("модуль {} :: исключение: {}", key, m); self.host.failed.push(format!("{}: {}", key, m)); V::B(false) }
+                }
+            }
+            // <script type=importmap>: (текст, адрес страницы)
+            Nat::HostImportMap => { let t = self.to_str(&a(0)).to_string(); let b = self.to_str(&a(1)).to_string(); V::B(self.mod_importmap(&t, &b)) }
             // сохранённый ответ по адресу вместо сети: текст или null
             // ответ: [код, тело, [имя, значение, ...], адрес] или null при сетевой ошибке.
             // Сначала сохранённые файлы (режим записанной копии), затем настоящая сеть (режим --open).

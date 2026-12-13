@@ -107,7 +107,7 @@ fn open_page(vm: &mut VM, mut cp: Comp, args: &Args, dir: &str, live: bool) {
 fn boot_dom(vm: &mut VM, args: &Args) -> V {
     let g = vm.global.clone();
     let h = new_o(&vm.pr.object, Kind::Plain);
-    for (k, n) in [("parse", Nat::HostParse), ("exec", Nat::HostExec), ("fetch", Nat::HostFetch), ("fetchAsync", Nat::HostFetchAsync), ("construct", Nat::HostConstruct), ("setProto", Nat::HostSetProto)] { let kk = vm.ks(k); vm.set_prop(&h, kk, V::Nat(n)); }
+    for (k, n) in [("parse", Nat::HostParse), ("exec", Nat::HostExec), ("execModule", Nat::HostExecModule), ("importMap", Nat::HostImportMap), ("fetch", Nat::HostFetch), ("fetchAsync", Nat::HostFetchAsync), ("construct", Nat::HostConstruct), ("setProto", Nat::HostSetProto)] { let kk = vm.ks(k); vm.set_prop(&h, kk, V::Nat(n)); }
     let (vw, vh) = args.opt("--viewport").and_then(|v| { let (a, b) = v.split_once('x')?; Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?)) }).unwrap_or((1100.0, 713.0));
     for (k, x) in [("vw", vw), ("vh", vh), ("dpr", 1.0)] { let kk = vm.ks(k); vm.set_prop(&h, kk, V::F(x)); }
     let kh = vm.ks("__host"); vm.set_prop(&g, kh, h.clone());

@@ -28,6 +28,14 @@ for src in js/mod/m*.mjs; do
   fi
   rm -f "$out" "$err"
 done
+# страница с <script type=module> и importmap: jsvm --load js/modpage, вывод страницы — в expected/mod/page.txt (написан по правилам HTML)
+if [ "$1" != "--update" ]; then
+  out="$(mktemp)"; err="$(mktemp)"
+  run_limited "$JSVM" --load js/modpage --dom > "$out" 2> "$err"
+  if diff -q expected/mod/page.txt "$out" >/dev/null; then pass=$((pass + 1))
+  else fail=$((fail + 1)); echo "FAIL страница с модулями"; diff expected/mod/page.txt "$out" | head -20; grep -E 'panicked|исключение' "$err" | head -3; fi
+  rm -f "$out" "$err"
+fi
 [ "$1" = "--update" ] && exit 0
 echo "модульных тестов пройдено: $pass из $((pass + fail))"
 [ $fail -eq 0 ]

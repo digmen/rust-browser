@@ -2875,6 +2875,7 @@ function scriptType(el) {
   if (!t && (lang === null || lang === '' || /^javascript/i.test(lang))) return 'classic';
   if (/^(text|application)\/(x-)?(javascript|ecmascript|jscript|livescript)\d?(\.\d)?$/.test(t) || t === 'text/javascript1.5') return 'classic';
   if (t === 'module') return 'module';
+  if (t === 'importmap') return 'importmap';
   return null;
 }
 const scriptStats = { run: 0, failed: 0, missing: [], module: 0 };
@@ -2883,6 +2884,15 @@ function execScript(el, src, name) {
   const ok = host.exec(src, name);
   document._cur = prev;
   scriptStats.run++; if (!ok) { scriptStats.failed++; fire(G, 'error', { message: 'Uncaught error in ' + name }, G.ErrorEvent); }
+  return ok;
+}
+// скрипт type=module: внешний по адресу или встроенный («адрес страницы#inline-N»); document.currentScript у модулей null
+function execModule(el, url) {
+  const key = url === null ? PAGE.url.split('#')[0] + '#inline-' + (++inlineN) : url;
+  const ok = host.execModule(key, url === null ? textOf(el) : null);
+  scriptStats.run++;
+  if (!ok) { scriptStats.failed++; fire(G, 'error', { message: 'Uncaught error in ' + key }, G.ErrorEvent); if (url !== null) fire(el, 'error'); }
+  else if (url !== null) fire(el, 'load');
   return ok;
 }
 function scriptURL(el) { const v = attrGet(el, 'src'); if (v === null) return null; try { return new URLp(v, PAGE.url).href; } catch (e) { return ''; } }
@@ -2898,7 +2908,14 @@ let pendingAsync = 0; const deferred = [];
 function prepareScript(el, parserInserted) {
   if (el[S.started]) return; const type = scriptType(el); if (type === null) return;
   el[S.started] = true;
-  if (type === 'module') { scriptStats.module++; netLog.push('MODULE ' + (scriptURL(el) || '(inline)')); return; }
+  if (type === 'importmap') { if (!host.importMap(textOf(el), PAGE.url)) netLog.push('IMPORTMAP (неверный JSON)'); return; }
+  if (type === 'module') {
+    scriptStats.module++; const murl = scriptURL(el); netLog.push('MODULE ' + (murl || '(inline)'));
+    if (murl === '') { setTimeout(() => fire(el, 'error'), 0); return; }
+    // модульные скрипты от разбора откладываются, как defer; остальные и async — по приходу
+    if (parserInserted && attrIdx(el, 'async') < 0) { deferred.push(el); return; }
+    pendingAsync++; setTimeout(() => { execModule(el, murl); pendingAsync--; maybeLoad(); }, 0); return;
+  }
   if (attrIdx(el, 'nomodule') >= 0) return;
   const url = scriptURL(el);
   if (url === null) { const t = textOf(el); if (t.trim()) execScript(el, t, parserInserted ? 'inline#' + (++inlineN) : 'dynamic-inline#' + (++inlineN)); return; }
@@ -2964,7 +2981,7 @@ host.load = function (html, url) {
   document._ready = 'interactive';
   performance.timing.domInteractive = performance.timeOrigin + performance.now();
   fire(document, 'readystatechange');
-  for (const el of deferred.splice(0)) runExternal(el, scriptURL(el));
+  for (const el of deferred.splice(0)) { if (scriptType(el) === 'module') execModule(el, scriptURL(el)); else runExternal(el, scriptURL(el)); }
   performance.timing.domContentLoadedEventStart = performance.timeOrigin + performance.now();
   fire(document, 'DOMContentLoaded', { bubbles: true });
   performance.timing.domContentLoadedEventEnd = performance.timeOrigin + performance.now();

@@ -1,0 +1,9 @@
+<!doctype html>
+<html><head>
+<script type="importmap">{"imports":{"lib":"/lib.mjs","u/":"/util/"}}</script>
+</head><body>
+<script type="module">import { x } from 'lib'; import { y } from 'u/y.mjs'; console.log('inline', x, y, import.meta.url.includes('#inline-'), document.currentScript);</script>
+<script type="module" src="/ext.mjs"></script>
+<script nomodule>console.log('nomodule не должен выполниться');</script>
+<script>console.log('classic first'); document.addEventListener('DOMContentLoaded', () => console.log('DCL'));</script>
+</body></html>

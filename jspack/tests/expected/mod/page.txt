@@ -1,0 +1,5 @@
+classic first
+lib loaded
+inline 1 2 true null
+ext 1 2
+DCL
