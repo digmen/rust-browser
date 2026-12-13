@@ -179,7 +179,7 @@ impl VM {
                 }
                 self.throw_err(1, "Cannot convert object to primitive value")
             }
-            V::C(_) => V::S("function () { [native code] }".into()),
+            V::C(_) => V::S(self.fn_to_string(v)),
             V::A(_) => V::S(self.to_str(v)),
             V::Re(_) => V::S(to_s(v)),
             _ => v.clone(),
@@ -203,6 +203,7 @@ impl VM {
                 out.into()
             }
             V::Sym(k) => format!("Symbol({})", self.sym_desc(*k)).into(),
+            V::C(_) => self.fn_to_string(v),
             v => to_s(v),
         }
     }

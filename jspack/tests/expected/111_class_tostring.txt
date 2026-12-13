@@ -1,0 +1,13 @@
+true
+class{}
+class A { constructor() { this.x = 1; } m() { return 2; } }
+class Named extends A {
+  static s = 5;
+  get g() { return 1; }
+}
+class extends A { }
+class   Q  { #priv = 1;  }
+true
+class Z{}
+class { static { } }
+class In { f() { return '}'; } }

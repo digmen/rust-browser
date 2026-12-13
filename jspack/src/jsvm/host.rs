@@ -9,6 +9,8 @@ pub(super) const TRIM_MIN: usize = 100_000;
 pub(super) struct Host {
     pub(super) comp: Option<Box<Comp>>,
     pub(super) lazy: FxHashMap<u32, LazyInfo>,
+    // исходный текст классов по номеру функции-конструктора (для toString)
+    pub(super) fn_text: FxHashMap<u32, Rc<str>>,
     pub(super) lazy_thr: u32,
     pub(super) stat: Stat,
     pub(super) files: FxHashMap<String, std::path::PathBuf>,
@@ -29,6 +31,11 @@ pub(super) struct Host {
 }
 
 impl VM {
+    // Function.prototype.toString: у классов исходный текст, у остальных функций заглушка
+    pub(super) fn fn_to_string(&self, f: &V) -> Str {
+        if let V::C(c) = f { if let Some(t) = self.host.fn_text.get(&c.fid) { return t.as_ref().into(); } }
+        "function () { [native code] }".into()
+    }
     // ответ сети → [код, тело, [имя, значение…], адрес] или null
     pub(super) fn resp_v(&mut self, r: Option<net::Resp>) -> V {
         let Some(r) = r else { return V::N };
@@ -168,6 +175,7 @@ impl VM {
         // большие скрипты переводятся лениво: тела функций разбираются при первом вызове (память и время загрузки)
         let thr = lazy_thr(src.len());
         if thr > 0 { self.host.lazy_thr = thr; cp.cur_src = Some(Rc::from(src)); cp.cur_shift = 0; cp.slice = true; }
+        else { cp.cur_src = Some(Rc::from(src)); cp.cur_shift = 0; cp.slice = false; }
         let ee = EVAL_EARLY.swap(with_value || _name == "Function", std::sync::atomic::Ordering::Relaxed); EVAL_GLOBAL.store(if _name == "Function" { 2 } else if with_value { 1 } else { 0 }, std::sync::atomic::Ordering::Relaxed); let pt = parse_tree_opt(src, thr, false); EVAL_GLOBAL.store(0, std::sync::atomic::Ordering::Relaxed); EVAL_EARLY.store(ee, std::sync::atomic::Ordering::Relaxed);
         let Some(mut tree) = pt else {
             self.host.comp = Some(cp);

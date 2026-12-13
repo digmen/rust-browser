@@ -428,7 +428,7 @@ impl VM {
                 self.define_own(&o, kn, V::S(nm.into()), true); self.define_own(&o, kl, V::F(ln), true);
                 o
             }
-            FToString => V::S("function () { [native code] }".into()),
+            FToString => V::S(self.fn_to_string(&this)),
             RetGlobal => self.global.clone(), Noop => V::U, RetThis | SpeciesGet => this,
             NToString | ToFixed | NToPrec | NToExp => {
                 let x = match &this { V::F(f) => *f, V::O(o) => match o.borrow().kind.prim() { Some(V::F(f)) => *f, _ => f64::NAN }, _ => return self.throw_err(1, "Number.prototype.toString requires that 'this' be a Number") };
@@ -557,7 +557,10 @@ impl VM {
                 if kind == 7 { let errs = self.iterate(&a(0)).unwrap_or_default(); let ke = self.ks("errors"); self.define_own(&o, ke, arr(errs), true); }
                 if !matches!(a(sh), V::U) { let m = self.to_str(&a(sh)); self.define_own(&o, self.kk.message, V::S(m), true); }
                 if let V::O(_) = a(sh + 1) { let kc = self.ks("cause"); if self.has_prop(&a(sh + 1), kc) { let c = self.get_prop(&a(sh + 1), kc); self.define_own(&o, kc, c, true); } }
-                let s = self.to_str(&o); let ks = self.ks("stack"); self.define_own(&o, ks, V::S(format!("{}\n    at <jsvm>", s).into()), true);
+                let s = self.to_str(&o); let ks = self.ks("stack");
+                // при JSVM_TRACE=1 в стек попадают имена выполняющихся функций (самая внутренняя первой)
+                let fr = self.stack_frames();
+                self.define_own(&o, ks, V::S(format!("{}{}", s, fr).into()), true);
                 o
             }
             ErrToString => {

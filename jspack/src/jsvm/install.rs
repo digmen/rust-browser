@@ -112,5 +112,6 @@ pub(super) fn install(vm: &mut VM, cp: &mut Comp, f0: usize, plain: bool, nofuse
     vm.segs.push(Box::new(code));
     // переведённые функции живут в исполнителе; их описания в переводчике больше не нужны (fid считается от fn_base)
     cp.fn_base += cp.fns.len(); cp.fns = Vec::new();
+    for (fid, t) in cp.class_src.drain(..) { vm.host.fn_text.insert(fid, t); }
     for (fid, info) in cp.lazies.drain(..) { vm.fns[fid as usize].lazy = true; vm.host.lazy.insert(fid, info); }
 }

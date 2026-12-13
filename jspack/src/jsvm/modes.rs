@@ -122,6 +122,7 @@ let prog = args.positional();
 let psrc = std::fs::read_to_string(prog).unwrap();
 let lz = std::env::var("JSVM_LAZY").map_or(false, |v| v == "1");
 if lz { vm.host.lazy_thr = 1; cp.cur_src = Some(Rc::from(psrc.as_str())); cp.cur_shift = 0; cp.slice = true; }
+else { cp.cur_src = Some(Rc::from(psrc.as_str())); cp.cur_shift = 0; cp.slice = false; }
 if psrc.len() < 4_000_000 { EARLY.store(true, std::sync::atomic::Ordering::Relaxed); }
 let Some(v) = parse_tree_opt(&psrc, if lz { 1 } else { 0 }, false) else { eprintln!("необработанное исключение: SyntaxError: {}", LAST_ERR.lock().unwrap()); std::process::exit(1); };
 EARLY.store(false, std::sync::atomic::Ordering::Relaxed);
