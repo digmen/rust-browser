@@ -52,6 +52,7 @@ jobs:
           TMO: 600
           JSVM_DEFER_STRESS: "1"
           JSVM_DEFER_SRC: "0"
+          JSVM_LAZY: "1000000000"
         run: |
           JSVM_DEFER=1 bash jspack/tests/run.sh -v > /tmp/def_on.txt 2>&1 || true
           JSVM_DEFER=0 bash jspack/tests/run.sh -v > /tmp/def_off.txt 2>&1 || true
