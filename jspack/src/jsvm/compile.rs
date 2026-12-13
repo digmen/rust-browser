@@ -415,9 +415,14 @@ impl Comp {
         let guard = self.enter_block(&top, false, true, true);
         // функции внутри блоков: только var-имя (undefined), сама функция создаётся при входе в блок (Annex B)
         fd.retain(|d| stmts.iter().any(|s| std::ptr::eq(s, *d)));
+        // модуль с функциями-объявлениями: пролог (создание функций) выполняется при связывании, чтобы циклы видели функции до тела;
+        // при выполнении метка « mr» поднята, и пролог пропускается (функции остаются теми же объектами)
+        let modpro = if program && self.mod_id.is_some() && !fd.is_empty() { let mr = self.declare(" mr"); let (lb, lr) = (self.label(), self.label()); self.e(Op::Load, mr); self.e(Op::JT, lb); Some((mr, lb, lr)) } else { None };
         for d in fd { self.nochk += 1; let fid = self.func(d, false); self.nochk -= 1; self.e(Op::Closure, fid); let n = d["id"]["name"].as_str().unwrap(); self.store(n, false); }
+        if let Some((mr, lb, lr)) = modpro { self.e(Op::Load, mr); self.e(Op::JF, lr); self.place(lb); }
         if exprbody { self.expr(body); self.e(Op::Ret, 0); }
         else { for s in stmts { self.stmt(s); } }
+        if let Some((_, _, lr)) = modpro { self.place(lr); }
         self.e(Op::RetU, 0);
         self.leave_block(guard, true);
         self.decls.pop();

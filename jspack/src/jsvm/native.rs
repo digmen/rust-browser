@@ -456,8 +456,9 @@ impl VM {
             NIsFinite => V::B(matches!(a(0), V::F(f) if f.is_finite())), NIsNaN => V::B(matches!(a(0), V::F(f) if f.is_nan())),
             NIsSafe => V::B(matches!(a(0), V::F(f) if f.is_finite() && f == f.trunc() && f.abs() <= 9007199254740991.0)),
             NIsInt => V::B(matches!(a(0), V::F(f) if f.is_finite() && f == f.trunc())),
-            // import.meta: один объект на всё выполнение, адрес берётся из location
+            // import.meta: в модуле свой объект на модуль (a(0) — номер модуля); в скрипте один на всё выполнение, адрес из location
             ImportMeta => {
+                if let V::F(f) = a(0) { return self.mod_meta(f as usize); }
                 let g = self.global.clone(); let k = self.ks(" importmeta"); let m = self.get_prop(&g, k);
                 if !matches!(m, V::U) { return m; }
                 let m = new_o(&V::N, Kind::Plain);
@@ -466,11 +467,28 @@ impl VM {
                 let ku = self.ks("url"); self.set_prop(&m, ku, url);
                 self.define_own(&g, k, m.clone(), true); m
             }
-            // import(...): модули ещё не поддержаны, обещание отклоняется (страница обычно ловит это и берёт запасной путь)
+            // import(...): обещание; загрузка, связывание и выполнение идут отдельной задачей (ImportRun), после возврата из текущего кода
             ImportDyn => {
+                let p = self.new_promise();
                 let s = self.to_str(&a(0)).to_string();
-                let e = self.make_err(1, &format!("Failed to fetch dynamically imported module: {}", s));
-                let p = self.new_promise(); self.settle(&p, false, e); p
+                if let Some(e) = self.exc.take() { self.settle(&p, false, e); return p; }
+                let base = match a(1) {
+                    V::F(f) => self.host.mods.list.get(f as usize).map(|r| r.key.clone()).unwrap_or_default(),
+                    _ => {
+                        let g = self.global.clone(); let kl = self.ks("location"); let loc = self.get_prop(&g, kl); let kh = self.ks("href");
+                        let href = if matches!(loc, V::O(_)) { self.get_prop(&loc, kh) } else { V::U };
+                        match href { V::S(h) if h.starts_with("http") => h.to_string(), _ => String::new() }
+                    }
+                };
+                let f = self.natd(ImportRun, vec![p.clone(), V::S(s.as_str().into()), V::S(base.as_str().into())]);
+                self.lp.micro.push_back(Job::Call { f, args: vec![] });
+                p
+            }
+            ImportRun => {
+                let Some(d) = self.cur_data.take() else { return V::U };
+                let (p, s, base) = (d[0].clone(), self.to_str(&d[1]).to_string(), self.to_str(&d[2]).to_string());
+                match self.mod_import(&base, &s) { Ok(ns) => self.resolve_p(&p, ns), Err(e) => self.settle(&p, false, e) }
+                V::U
             }
             GIsNaN => V::B(self.num(&a(0)).is_nan()), GIsFinite => V::B(self.num(&a(0)).is_finite()),
             ParseInt => {

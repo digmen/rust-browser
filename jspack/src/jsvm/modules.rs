@@ -336,6 +336,7 @@ impl VM {
         let deps = self.host.mods.list[m].deps.clone();
         for d in deps { self.mod_link_inner(d, stack)?; }
         self.mod_init_env(m)?;
+        self.mod_exec(m, false)?;
         self.host.mods.list[m].status = 2;
         Ok(())
     }
@@ -349,9 +350,12 @@ impl VM {
     }
 
     // ---------- выполнение ----------
-    fn mod_exec(&mut self, m: usize) -> Result<(), V> {
-        let (pfid, sid) = { let r = &self.host.mods.list[m]; (r.pfid, r.sid) };
+    // запуск кадра модуля; eval = false: только пролог (создание функций-объявлений при связывании), true: тело
+    fn mod_exec(&mut self, m: usize, eval: bool) -> Result<(), V> {
+        let (pfid, sid, mr) = { let r = &self.host.mods.list[m]; (r.pfid, r.sid, r.top.get(" mr").copied()) };
+        if !eval && mr.is_none() { return Ok(()); }
         let frame = self.scripts[sid as usize].clone();
+        if eval { if let Some(sl) = mr { unsafe { (&mut *frame.s.get())[sl as usize] = V::B(true); } } }
         let sl = unsafe { (*frame.s.get()).as_mut_ptr() };
         let saved = self.exc.take();
         let _ = self.run(pfid, sl, None, &V::U, Some(&frame));
@@ -376,7 +380,7 @@ impl VM {
                 let r = &mut self.host.mods.list[m]; r.anc = r.anc.min(a);
             }
         }
-        self.mod_exec(m)?;
+        self.mod_exec(m, true)?;
         if self.host.mods.list[m].anc == self.host.mods.list[m].idx {
             loop {
                 let x = stack.pop().unwrap();
@@ -395,6 +399,26 @@ impl VM {
                 Err(e)
             }
         }
+    }
+
+    // import(): загрузить, связать, выполнить; результат — пространство имён
+    pub(super) fn mod_import(&mut self, base: &str, spec: &str) -> Result<V, V> {
+        let key = match mod_key(base, spec) { Ok(k) => k, Err(m) => return Err(self.make_err(1, &m)) };
+        let m = self.mod_load(&key, None)?;
+        self.mod_link(m)?;
+        self.mod_evaluate(m)?;
+        Ok(self.mod_namespace(m))
+    }
+
+    // import.meta модуля: один объект без прототипа, url — ключ модуля
+    pub(super) fn mod_meta(&mut self, id: usize) -> V {
+        let Some(r) = self.host.mods.list.get(id) else { return V::U };
+        if let Some(m) = &r.meta { return m.clone(); }
+        let url = r.key.clone();
+        let m = new_o(&V::N, Kind::Plain);
+        let ku = self.ks("url"); self.set_prop(&m, ku, V::S(url.as_str().into()));
+        self.host.mods.list[id].meta = Some(m.clone());
+        m
     }
 
     // загрузить, связать и выполнить главный модуль по пути (режим --module)

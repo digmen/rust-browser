@@ -1,0 +1,5 @@
+start
+object null true string
+end
+counter 0
+ошибка загрузки
