@@ -68,3 +68,8 @@ try { Object.defineProperties(tgt, dp); } catch (e) { p(e.constructor.name + "|"
 var sy = Symbol("t"); var sp = { [sy]: { value: 3 } };
 p(Object.defineProperties({}, sp)[sy]);
 p((1.45).toFixed(1) + " " + (2.5).toFixed(0) + " " + (0.5).toFixed(0) + " " + (1.005).toFixed(2));
+// именованный класс-выражение в значении по умолчанию и функция как ключ
+function dd([cls = class {}, xCls = class X {}] = []) { return cls.name + "|" + xCls.name; }
+p(dd());
+var CF = class { [function () {}] = 1; static [function () {}] = 2; };
+p(new CF()[function () {}] + " " + CF[String(function () {})]);

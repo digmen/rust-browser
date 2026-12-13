@@ -61,7 +61,7 @@ impl Comp {
             { let bd = f["body"]["body"].as_array_mut().unwrap(); let mut nv = bd.to_vec(); nv.insert(0, call); *bd = nv.into_boxed_slice(); }
         }
         let fid = self.func(&f, false); self.e(Op::Closure, fid); self.store(&cn, false);
-        if let Some(nm) = &inner { self.load(&cn); self.declaring = true; self.store(nm, false); self.declaring = false; self.tdz_done(&[nm.as_str()]); }
+        if let Some(nm) = &inner { let was = self.declaring; self.load(&cn); self.declaring = true; self.store(nm, false); self.declaring = was; self.tdz_done(&[nm.as_str()]); }
         if derived { self.load(&cn); self.load(&sn); self.e(Op::ClsExt, 0); }
         else { self.load(&cn); self.e(Op::ClsExt, 1); }
         // вычисляемые ключи полей считаются один раз при определении класса, в порядке записи вместе с методами
