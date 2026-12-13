@@ -159,3 +159,140 @@ impl VM {
         }
     }
 }
+
+// Set.prototype.union/intersection/difference/symmetricDifference/isSubsetOf/isSupersetOf/isDisjointFrom
+fn set_unlock(m: &Rc<RefCell<Obj>>) { if let Kind::Set(s) = &mut m.borrow_mut().kind { s.lock = s.lock.saturating_sub(1); } }
+fn set_ent(m: &Rc<RefCell<Obj>>, i: usize) -> Option<Option<V>> {
+    match &m.borrow().kind { Kind::Set(s) => s.ents.get(i).map(|e| e.as_ref().map(|x| x.0.clone())), _ => None }
+}
+fn set_in(m: &Rc<RefCell<Obj>>, v: &V) -> bool { matches!(&m.borrow().kind, Kind::Set(s) if s.get(v).is_some()) }
+fn set_size(m: &Rc<RefCell<Obj>>) -> usize { match &m.borrow().kind { Kind::Set(s) => s.live(), _ => 0 } }
+fn canon0(v: V) -> V { if let V::F(f) = v { if f == 0.0 { return V::F(0.0); } } v }
+fn new_o_set(d: MapData) -> V { V::O(Rc::new(RefCell::new(Obj { props: Props::default(), proto: V::U, kind: Kind::Set(Box::new(d)), hidden: Hidden::new() }))) }
+impl VM {
+    fn set_this(&mut self, this: &V) -> Option<Rc<RefCell<Obj>>> {
+        if let V::O(m) = this { if matches!(&m.borrow().kind, Kind::Set(s) if s.weak.is_none()) { return Some(m.clone()); } }
+        self.throw_err(1, "Method Set.prototype method called on incompatible receiver"); None
+    }
+    // GetSetRecord: (size, has, keys)
+    fn set_rec(&mut self, o: &V) -> Option<(f64, V, V)> {
+        if !matches!(o, V::O(_) | V::A(_) | V::C(_) | V::Re(_)) { self.throw_err(1, "The \"other\" argument must be an object"); return None; }
+        let (ksz, kh, kk) = (self.ks("size"), self.ks("has"), self.ks("keys"));
+        let raw = self.get_prop(o, ksz); if self.exc.is_some() { return None; }
+        let n = self.num(&raw); if self.exc.is_some() { return None; }
+        if n.is_nan() { self.throw_err(1, "The 'size' property must be a number"); return None; }
+        let n = n.trunc();
+        if n < 0.0 { self.throw_err(2, "'size' must be non-negative"); return None; }
+        let has = self.get_prop(o, kh); if self.exc.is_some() { return None; }
+        if !callable(&has) { self.throw_err(1, "The 'has' property must be a function"); return None; }
+        let keys = self.get_prop(o, kk); if self.exc.is_some() { return None; }
+        if !callable(&keys) { self.throw_err(1, "The 'keys' property must be a function"); return None; }
+        Some((n, has, keys))
+    }
+    fn set_keys(&mut self, other: &V, keys: &V) -> Option<(V, V)> {
+        let it = self.call_fn(keys, other.clone(), vec![])?;
+        if !matches!(it, V::O(_) | V::A(_) | V::C(_)) { self.throw_err(1, "keys() result is not an object"); return None; }
+        let kn = self.ks("next"); let nx = self.get_prop(&it, kn); if self.exc.is_some() { return None; }
+        Some((it, nx))
+    }
+    // Ok(Some(v)) — значение, Ok(None) — конец, Err — исключение
+    fn set_keys_step(&mut self, it: &V, nx: &V) -> Result<Option<V>, ()> {
+        let Some(r) = self.call_fn(nx, it.clone(), vec![]) else { return Err(()) };
+        if !matches!(r, V::O(_) | V::A(_) | V::C(_)) { self.throw_err(1, "Iterator result is not an object"); return Err(()); }
+        let d = self.get_prop(&r, self.kk.done); if self.exc.is_some() { return Err(()); }
+        if truthy(&d) { return Ok(None); }
+        let v = self.get_prop(&r, self.kk.value); if self.exc.is_some() { return Err(()); }
+        Ok(Some(v))
+    }
+    // IteratorClose при обычном завершении; false — return() бросил
+    fn set_keys_close(&mut self, it: &V) -> bool {
+        let kr = self.ks("return"); let f = self.get_prop(it, kr);
+        if self.exc.is_some() { return false; }
+        if matches!(f, V::U | V::N) { return true; }
+        let Some(r) = self.call_fn(&f, it.clone(), vec![]) else { return false };
+        if !matches!(r, V::O(_) | V::A(_) | V::C(_)) { self.throw_err(1, "Iterator return() result is not an object"); return false; }
+        true
+    }
+    fn set_has_call(&mut self, has: &V, other: &V, v: &V) -> Option<bool> { self.call_fn(has, other.clone(), vec![v.clone()]).map(|r| truthy(&r)) }
+    // обход элементов this по индексу (живой): f(e) -> Some(true) остановить
+    fn set_walk(&mut self, m: &Rc<RefCell<Obj>>, other: &V, has: &V, mut f: impl FnMut(&V, bool)) -> Result<(), ()> {
+        if let Kind::Set(s) = &mut m.borrow_mut().kind { s.lock += 1; }
+        let mut i = 0; let mut r = Ok(());
+        loop {
+            let Some(e) = set_ent(m, i) else { break }; i += 1;
+            let Some(e) = e else { continue };
+            match self.set_has_call(has, other, &e) { None => { r = Err(()); break } Some(b) => f(&e, b) }
+        }
+        set_unlock(m); r
+    }
+    pub(super) fn set_op(&mut self, n: Nat, this: &V, args: &[V]) -> V {
+        let Some(m) = self.set_this(this) else { return V::U };
+        let other = args.first().cloned().unwrap_or(V::U);
+        let Some((size, has, keys)) = self.set_rec(&other) else { return V::U };
+        let small = set_size(&m) as f64 <= size;
+        let copy = |m: &Rc<RefCell<Obj>>| { let mut r = MapData::default(); if let Kind::Set(s) = &m.borrow().kind { for (k, _) in s.items() { r.set(k, V::U); } } r };
+        let res = |d: MapData, vm: &VM| { let v = new_o_set(d); if let V::O(o) = &v { o.borrow_mut().proto = vm.pr.set.clone(); } v };
+        use Nat::*;
+        match n {
+            SUnion | SDiff | SSymDiff | SInter if !(matches!(n, SDiff | SInter) && small) => {
+                let Some((it, nx)) = self.set_keys(&other, &keys) else { return V::U };
+                let mut r = if n == SInter { MapData::default() } else { copy(&m) };
+                loop {
+                    match self.set_keys_step(&it, &nx) {
+                        Err(()) => return V::U, Ok(None) => break,
+                        Ok(Some(v)) => { let v = canon0(v); match n {
+                            SUnion => r.set(v, V::U),
+                            SInter => { if set_in(&m, &v) { r.set(v, V::U) } }
+                            SDiff => { r.del(&v); }
+                            _ => { if set_in(&m, &v) { r.del(&v); } else { r.set(v, V::U) } }
+                        } }
+                    }
+                }
+                res(r, self)
+            }
+            SInter | SDiff => {
+                let mut r = if n == SInter { MapData::default() } else { copy(&m) };
+                if self.set_walk(&m, &other, &has, |e, b| if b { if n == SInter { r.set(e.clone(), V::U) } else { r.del(e); } }).is_err() { return V::U; }
+                res(r, self)
+            }
+            SSubset => {
+                if !small { return V::B(false); }
+                let mut ok = true;
+                // порядок и ранний выход: после первого «нет» остальные has не вызываются
+                if let Kind::Set(s) = &mut m.borrow_mut().kind { s.lock += 1; }
+                let mut i = 0;
+                loop {
+                    let Some(e) = set_ent(&m, i) else { break }; i += 1;
+                    let Some(e) = e else { continue };
+                    match self.set_has_call(&has, &other, &e) { None => { set_unlock(&m); return V::U } Some(false) => { ok = false; break } _ => {} }
+                }
+                set_unlock(&m); V::B(ok)
+            }
+            SDisjoint if small => {
+                let mut ok = true;
+                if let Kind::Set(s) = &mut m.borrow_mut().kind { s.lock += 1; }
+                let mut i = 0;
+                loop {
+                    let Some(e) = set_ent(&m, i) else { break }; i += 1;
+                    let Some(e) = e else { continue };
+                    match self.set_has_call(&has, &other, &e) { None => { set_unlock(&m); return V::U } Some(true) => { ok = false; break } _ => {} }
+                }
+                set_unlock(&m); V::B(ok)
+            }
+            _ => {
+                // isSupersetOf, isDisjointFrom (большое this)
+                if n == SSuperset && (set_size(&m) as f64) < size { return V::B(false); }
+                let Some((it, nx)) = self.set_keys(&other, &keys) else { return V::U };
+                loop {
+                    match self.set_keys_step(&it, &nx) {
+                        Err(()) => return V::U, Ok(None) => return V::B(true),
+                        Ok(Some(v)) => {
+                            let inn = set_in(&m, &canon0(v));
+                            if inn == (n == SDisjoint) { if !self.set_keys_close(&it) { return V::U; } return V::B(false); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

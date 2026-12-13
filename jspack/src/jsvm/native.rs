@@ -434,6 +434,7 @@ impl VM {
                 }
                 o
             }
+            SUnion | SInter | SDiff | SSymDiff | SSubset | SSuperset | SDisjoint => self.set_op(n, &this, args),
             MGet | MSet | MHas | MDelete | MClear | MForEach | MKeys | MValues | MEntries | MSize | SAdd => {
                 let V::O(m) = &this else { return self.throw_err(1, "Method Map.prototype called on incompatible receiver") };
                 let mut mb = m.borrow_mut();
@@ -456,7 +457,7 @@ impl VM {
                     MForEach => {
                         // живой обход: элементы, добавленные в ходе обхода, тоже посещаются, удалённые — нет
                         d.lock += 1; drop(mb); let f = a(0);
-                        let unlock = |m: &Rc<RefCell<Obj>>| { if let Kind::Map(d) | Kind::Set(d) = &mut m.borrow_mut().kind { d.lock -= 1; } };
+                        let unlock = |m: &Rc<RefCell<Obj>>| { if let Kind::Map(d) | Kind::Set(d) = &mut m.borrow_mut().kind { d.lock = d.lock.saturating_sub(1); } };
                         if !callable(&f) { unlock(m); return self.throw_err(1, "forEach callback is not a function"); }
                         let mut i = 0;
                         loop {
