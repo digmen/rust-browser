@@ -23,7 +23,7 @@ pub(super) fn push_s(out: &mut String, v: &V) {
         _ => out.push_str(&to_s(v)),
     }
 }
-pub(super) fn to_s(v: &V) -> Rc<str> {
+pub(super) fn to_s(v: &V) -> Str {
     match v {
         V::S(s) => s.clone(), V::F(f) => num_str(*f).into(), V::U | V::H => "undefined".into(), V::N => "null".into(),
         V::B(b) => (if *b { "true" } else { "false" }).into(),
@@ -161,7 +161,7 @@ impl VM {
         let dflt = DEFAULT_HINT.with(|h| h.replace(false));
         match v {
             V::O(o) => {
-                if let Kind::Prim(p) = &o.borrow().kind { if !matches!(p, V::Sym(_)) { return p.clone(); } }
+                if let Some(p) = o.borrow().kind.prim() { if !matches!(p, V::Sym(_)) { return p.clone(); } }
                 let tpk = self.ks("\u{1}Symbol.toPrimitive");
                 let tp = self.get_prop(v, tpk); if self.exc.is_some() { return V::U; }
                 if !matches!(tp, V::U | V::N) && !callable(&tp) { return self.throw_err(1, "Symbol.toPrimitive is not a function"); }
@@ -186,14 +186,14 @@ impl VM {
         }
     }
     // строка латиницей → None, иначе её единицы UTF-16; для длинной строки ответ запоминается (одна запись)
-    pub(super) fn wide_of(&mut self, st: &Rc<str>) -> Option<Rc<[u16]>> {
+    pub(super) fn wide_of(&mut self, st: &Str) -> Option<Rc<[u16]>> {
         if st.len() < 256 { return if st.is_ascii() { None } else { Some(st.encode_utf16().collect::<Vec<u16>>().into()) }; }
-        if let Some((k, w)) = &self.scache { if Rc::ptr_eq(k, st) { return w.clone(); } }
+        if let Some((k, w)) = &self.scache { if Str::ptr_eq(k, st) { return w.clone(); } }
         let w: Option<Rc<[u16]>> = if st.is_ascii() { None } else { Some(st.encode_utf16().collect::<Vec<u16>>().into()) };
         self.scache = Some((st.clone(), w.clone()));
         w
     }
-    pub(super) fn to_str(&mut self, v: &V) -> Rc<str> {
+    pub(super) fn to_str(&mut self, v: &V) -> Str {
         match v {
             V::S(s) => s.clone(),
             V::O(_) => { let p = self.to_prim(v, true); to_s(&p) }

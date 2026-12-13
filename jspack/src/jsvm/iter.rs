@@ -6,12 +6,12 @@ pub(super) struct OpenIt { pub(super) v: V, pub(super) tok: u64, pub(super) h: u
 fn same_it(a: &V, b: &V) -> bool { match (a, b) { (V::A(x), V::A(y)) => Rc::ptr_eq(x, y), (V::O(x), V::O(y)) => Rc::ptr_eq(x, y), _ => false } }
 
 impl VM {
-    pub(super) fn mk_iter(&self, xs: Vec<V>) -> V { new_o(&self.pr.iter, Kind::Iter(xs, 0)) }
+    pub(super) fn mk_iter(&self, xs: Vec<V>) -> V { new_o(&self.pr.iter, Kind::Iter(Box::new(IterSt { xs, i: 0 }))) }
     // t: 0 Array, 1 String, 2 Map, 3 Set, 4 RegExp String — разный toStringTag
-    pub(super) fn mk_iter_t(&self, xs: Vec<V>, t: usize) -> V { new_o(&self.itp[t], Kind::Iter(xs, 0)) }
+    pub(super) fn mk_iter_t(&self, xs: Vec<V>, t: usize) -> V { new_o(&self.itp[t], Kind::Iter(Box::new(IterSt { xs, i: 0 }))) }
     // шаг живого итератора Map/Set: Some(значение) или None в конце (после конца итератор остаётся завершённым)
     pub(super) fn map_iter_step(&mut self, it: &Rc<RefCell<Obj>>) -> Option<V> {
-        let (src, pos, mode) = match &it.borrow().kind { Kind::MapIter(s, p, m) => (s.clone(), p.clone(), *m), _ => return None };
+        let (src, pos, mode) = match &it.borrow().kind { Kind::MapIter(b) => (b.src.clone(), b.pos.clone(), b.mode), _ => return None };
         let i0 = pos.get(); if i0 == usize::MAX { return None; }
         if let V::A(a) = &src {
             let len = a.borrow().len(); if i0 >= len { pos.set(usize::MAX); return None; }
@@ -89,7 +89,7 @@ impl VM {
                 match &mut ob.kind {
                     Kind::Map(m) => return Some(m.items().into_iter().map(|(k, v)| arr(vec![k, v])).collect()),
                     Kind::Set(m) => return Some(m.items().into_iter().map(|(k, _)| k).collect()),
-                    Kind::Iter(xs, i) if *i != usize::MAX => { let r = xs[*i..].to_vec(); *i = xs.len(); return Some(r); }
+                    Kind::Iter(b) if b.i != usize::MAX => { let r = b.xs[b.i..].to_vec(); b.i = b.xs.len(); return Some(r); }
                     Kind::Typed(t) => return Some(t.vals_v()),
                     _ => {}
                 }
@@ -101,7 +101,7 @@ impl VM {
         if self.exc.is_some() { return None; }
         if !callable(&f) { self.throw_err(1, &format!("{} is not iterable", to_s(v))); return None; }
         let it = self.call_fn(&f, v.clone(), vec![])?;
-        if let V::O(o) = &it { if let Kind::Iter(xs, i) = &mut o.borrow_mut().kind { if *i != usize::MAX { let r = xs[*i..].to_vec(); *i = xs.len(); return Some(r); } } }
+        if let V::O(o) = &it { if let Kind::Iter(b) = &mut o.borrow_mut().kind { if b.i != usize::MAX { let r = b.xs[b.i..].to_vec(); b.i = b.xs.len(); return Some(r); } } }
         if let V::O(o) = &it { if matches!(o.borrow().kind, Kind::MapIter(..)) { return Some(self.map_iter_rest(o)); } }
         let nx = self.get_prop(&it, self.kk.next); if self.exc.is_some() { return None; }
         let mut out = Vec::new();
@@ -135,7 +135,7 @@ impl VM {
         let it = self.call_fn(&f, o.clone(), vec![])?;
         if !matches!(it, V::O(_) | V::C(_) | V::A(_)) { self.throw_err(1, "Result of the Symbol.iterator method is not an object"); return None; }
         if let Some(g) = gen_of(&it) { if g.borrow().kind == 1 { return Some(Some(it)); } }
-        if let V::O(ob) = &it { if let Kind::Iter(xs, i) = &mut ob.borrow_mut().kind { if *i != usize::MAX { let r = xs[*i..].to_vec(); *i = xs.len(); return Some(Some(V::It(Rc::new(RefCell::new((r, 0)))))); } } }
+        if let V::O(ob) = &it { if let Kind::Iter(b) = &mut ob.borrow_mut().kind { if b.i != usize::MAX { let r = b.xs[b.i..].to_vec(); b.i = b.xs.len(); return Some(Some(V::It(Rc::new(RefCell::new((r, 0)))))); } } }
         let nx = self.get_prop(&it, self.kk.next); if self.exc.is_some() { return None; }
         Some(Some(arr(vec![it, nx, V::B(false)])))
     }

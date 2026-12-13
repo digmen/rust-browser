@@ -20,7 +20,7 @@ impl Cat { fn add(&mut self, req: usize) { self.n += 1; self.req += req; self.bi
 struct Census {
     seen: FxHashSet<usize>,
     cats: Vec<(&'static str, Cat)>,
-    str_content: FxHashMap<Rc<str>, u32>,
+    str_content: FxHashMap<Str, u32>,
     arr_kinds: [Cat; 5], arr_elems: [usize; 5],
     obj_props_hist: [usize; 8],
     obj_kinds: [Cat; 16],
@@ -47,7 +47,7 @@ impl VM {
                     if !c.new_ptr(Rc::as_ptr(&f) as *const u8 as usize) { continue; }
                     let s = unsafe { &*f.s.get() };
                     c.cat("Frame (кадр замыканий)").add(16 + size_of::<Frame>());
-                    c.cat("Frame: ячейки").add(s.capacity() * size_of::<V>()); c.fr_slack += (s.capacity() - s.len()) * 24;
+                    c.cat("Frame: ячейки").add(s.capacity() * size_of::<V>()); c.fr_slack += (s.capacity() - s.len()) * size_of::<V>();
                     if s.is_empty() { c.frame_empty += 1; }
                     for v in s.iter() { if crate::jsvm::value::heap(v) { work.push(Item::V(v.clone())); } }
                     if crate::jsvm::value::heap(&f.this) { work.push(Item::V(f.this.clone())); }
@@ -65,7 +65,7 @@ impl VM {
                         if !c.new_ptr(Rc::as_ptr(a) as *const u8 as usize) { continue; }
                         let b = a.borrow();
                         let k = if b.is_empty() { 0 } else if b.iter().all(|x| matches!(x, V::F(_))) { 1 } else if b.iter().all(|x| matches!(x, V::S(_))) { 2 } else if b.iter().all(|x| matches!(x, V::O(_) | V::A(_) | V::C(_))) { 3 } else { 4 };
-                        let req = b.capacity() * size_of::<V>(); c.arr_slack += (b.capacity() - b.len()) * 24;
+                        let req = b.capacity() * size_of::<V>(); c.arr_slack += (b.capacity() - b.len()) * size_of::<V>();
                         c.arr_kinds[k].addq(16 + size_of::<RefCell<Vec<V>>>() + req); c.arr_elems[k] += b.len();
                         c.cat("Массивы: заголовок Rc").add(16 + size_of::<RefCell<Vec<V>>>());
                         if req > 0 { c.cat("Массивы: буфер элементов").add(req); }
@@ -86,21 +86,22 @@ impl VM {
                         for (_, x) in ob.props.v.iter() { if crate::jsvm::value::heap(x) { work.push(Item::V(x.clone())); } }
                         if crate::jsvm::value::heap(&ob.proto) { work.push(Item::V(ob.proto.clone())); }
                         match &ob.kind {
-                            Kind::Bound(b) => { c.cat("Obj: Bound/NatD").addp(&[16 + size_of::<(V, V, Vec<V>)>(), b.2.capacity() * 24]); work.push(Item::V(b.0.clone())); work.push(Item::V(b.1.clone())); for x in b.2.iter() { work.push(Item::V(x.clone())); } }
-                            Kind::NatD(_, d) => { c.cat("Obj: Bound/NatD").addp(&[16 + 24, d.capacity() * 24]); for x in d.iter() { work.push(Item::V(x.clone())); } }
+                            Kind::Bound(b) => { c.cat("Obj: Bound/NatD").addp(&[16 + size_of::<(V, V, Vec<V>)>(), b.2.capacity() * size_of::<V>()]); work.push(Item::V(b.0.clone())); work.push(Item::V(b.1.clone())); for x in b.2.iter() { work.push(Item::V(x.clone())); } }
+                            Kind::NatD(b) => { let d = &b.1; c.cat("Obj: Bound/NatD").addp(&[16 + 24 + 24, d.capacity() * size_of::<V>()]); for x in d.iter() { work.push(Item::V(x.clone())); } }
                             Kind::Promise(p) => { if c.new_ptr(Rc::as_ptr(p) as *const u8 as usize) { let p = p.borrow(); c.cat("Obj: Promise").addp(&[16 + size_of::<RefCell<Prom>>(), p.reacts.capacity() * size_of::<(V, V, V)>()]); work.push(Item::V(p.val.clone())); for r in p.reacts.iter() { work.push(Item::V(r.0.clone())); work.push(Item::V(r.1.clone())); work.push(Item::V(r.2.clone())); } } }
                             Kind::Map(m) | Kind::Set(m) => {
-                                c.map_slack += (m.ents.capacity() - m.ents.len()) * 48; c.map_h[match m.ents.len() { 0 => 0, 1..=2 => 1, 3..=8 => 2, 9..=32 => 3, 33..=200 => 4, _ => 5 }] += 1; if m.weak.is_some() { c.map_weak += 1; } c.map_ents += m.ents.len(); c.mk_size = size_of::<MK>(); c.cat("Obj: Map/Set").addp(&[size_of::<MapData>(), m.ents.capacity() * size_of::<Option<(V, V)>>(), hm::<MK, usize>(m.idx.capacity())]);
+                                c.map_slack += (m.ents.capacity() - m.ents.len()) * 48; c.map_h[match m.ents.len() { 0 => 0, 1..=2 => 1, 3..=8 => 2, 9..=32 => 3, 33..=200 => 4, _ => 5 }] += 1; if m.weak.is_some() { c.map_weak += 1; } c.map_ents += m.ents.len(); c.mk_size = size_of::<MK>(); c.cat("Obj: Map/Set").addp(&[size_of::<MapData>(), m.ents.capacity() * size_of::<Option<(V, V)>>(), hm::<MK, usize>(m.idx.as_ref().map_or(0, |x| x.capacity() + 4))]);
                                 for e in m.ents.iter().flatten() { work.push(Item::V(e.0.clone())); work.push(Item::V(e.1.clone())); }
                             }
-                            Kind::Iter(vs, _) => { c.cat("Obj: Iter").add(vs.capacity() * 24); for x in vs.iter() { work.push(Item::V(x.clone())); } }
-                            Kind::Prim(x) | Kind::MapIter(x, _, _) => { work.push(Item::V(x.clone())); }
+                            Kind::Iter(b) => { c.cat("Obj: Iter").add(b.xs.capacity() * size_of::<V>() + 32); for x in b.xs.iter() { work.push(Item::V(x.clone())); } }
+                            Kind::Prim(x) => { work.push(Item::V((**x).clone())); }
+                            Kind::MapIter(x) => { work.push(Item::V(x.src.clone())); }
                             Kind::Buf(b) => { if c.new_ptr(Rc::as_ptr(b) as *const u8 as usize) { c.cat("Буферы байтов").addp(&[16 + 32, b.borrow().capacity()]); } }
                             Kind::Typed(t) | Kind::DView(t) => { if c.new_ptr(Rc::as_ptr(&t.buf) as *const u8 as usize) { c.cat("Буферы байтов").addp(&[16 + 32, t.buf.borrow().capacity()]); } }
                             Kind::Gen(g) => {
                                 if c.new_ptr(Rc::as_ptr(g) as *const u8 as usize) {
                                     let g = g.borrow();
-                                    c.cat("Obj: Gen/async (состояние)").addp(&[16 + size_of::<RefCell<GenSt>>(), g.stack.capacity() * 24]);
+                                    c.cat("Obj: Gen/async (состояние)").addp(&[16 + size_of::<RefCell<GenSt>>(), g.stack.capacity() * size_of::<V>()]);
                                     if g.co.is_some() { c.cat("Корутины: живых стеков").add_n(1, 0); }
                                     work.push(Item::V(g.promise.clone()));
                                     for x in g.stack.iter() { work.push(Item::V(x.clone())); }
@@ -117,7 +118,7 @@ impl VM {
                         work.push(Item::F(cl.env.clone()));
                         if let Some(o) = cl.obj.get() { work.push(Item::V(V::O(o.clone()))); }
                     }
-                    V::It(i) => { if c.new_ptr(Rc::as_ptr(i) as *const u8 as usize) { let b = i.borrow(); c.cat("Итераторы It").addp(&[16 + 8 + 32, b.0.capacity() * 24]); for x in b.0.iter() { work.push(Item::V(x.clone())); } } }
+                    V::It(i) => { if c.new_ptr(Rc::as_ptr(i) as *const u8 as usize) { let b = i.borrow(); c.cat("Итераторы It").addp(&[16 + 8 + 32, b.0.capacity() * size_of::<V>()]); for x in b.0.iter() { work.push(Item::V(x.clone())); } } }
                     V::Re(r) => { if c.new_ptr(Rc::as_ptr(r) as *const u8 as usize) { c.cat("RegExp объекты").addp(&[16 + size_of::<ReObj>(), r.pat.len() + 16, r.flags.len() + 16]); if let Some(o) = r.obj.get() { work.push(Item::V(V::O(o.clone()))); } } }
                     V::Acc(a) => { if c.new_ptr(Rc::as_ptr(a) as *const u8 as usize) { c.cat("Акцессоры get/set").add(16 + 48); work.push(Item::V(a.0.clone())); work.push(Item::V(a.1.clone())); } }
                     V::Big(b) => { if c.new_ptr(Rc::as_ptr(b) as *const u8 as usize) { c.cat("BigInt").add(16 + 16); } }
@@ -174,7 +175,7 @@ impl VM {
         let fnb: usize = self.fns.iter().map(|f| { size_of::<FnRt>() + f.labels.capacity() * 4 }).sum::<usize>() + self.fns.capacity() * 8;
         t.push(("Функции FnRt (vm.fns)", fnb, self.fns.len()));
         // ключи
-        let mut keyb = self.keys.capacity() * 16 + hm::<Rc<str>, u32>(self.key_id.capacity());
+        let mut keyb = self.keys.capacity() * 8 + hm::<Str, u32>(self.key_id.capacity());
         for k in &self.keys { keyb += 16 + k.len(); }
        
         t.push(("Ключи vm.keys + key_id (с самими строками)", keyb, self.keys.len()));
@@ -196,8 +197,8 @@ impl VM {
         t.push(("Области имён Scope (для ленивых)", scb, scopes.len()));
         // переводчик
         if let Some(cp) = &self.host.comp {
-            t.push(("Переводчик: strs + str_id", cp.strs.capacity() * 16 + hm::<Rc<str>, u32>(cp.str_id.capacity()), cp.strs.len()));
-            let ccb = cp.consts.capacity() * size_of::<KC>() + hm::<Rc<str>, u32>(cp.const_s.capacity()) + hm::<(bool, u64, i128), u32>(cp.const_n.capacity());
+            t.push(("Переводчик: strs + str_id", cp.strs.capacity() * 8 + hm::<Str, u32>(cp.str_id.capacity()), cp.strs.len()));
+            let ccb = cp.consts.capacity() * size_of::<KC>() + hm::<Str, u32>(cp.const_s.capacity()) + hm::<(bool, u64, i128), u32>(cp.const_n.capacity());
             t.push(("Переводчик: consts + const_s + const_n", ccb, cp.consts.len()));
             t.push(("Переводчик: прочее (fns, lazies, regexes, tdz…)", cp.fns.capacity() * size_of::<FnOut>() + cp.lazies.capacity() * size_of::<(u32, LazyInfo)>() + cp.regexes.capacity() * 24 + cp.tdz.capacity() * 16 + cp.decls.capacity() * 64, cp.regexes.len()));
         }

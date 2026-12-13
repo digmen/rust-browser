@@ -86,26 +86,12 @@ impl VM {
 // и стеку (счётчик 2) и следующая команда кладёт результат обратно в ту же переменную, строка растёт на месте
 // (realloc у mimalloc чаще всего продлевает блок, не копируя): 200 тысяч приписываний перестают быть квадратичными.
 const APPEND_MIN: usize = 256;
-unsafe fn grow_rc_str(rc: Rc<str>, add: &str) -> Rc<str> {
-    use std::alloc::Layout;
-    let len = rc.len(); let newlen = len + add.len();
-    let data = Rc::into_raw(rc) as *const u8 as *mut u8;
-    unsafe {
-        let old = Layout::from_size_align_unchecked(16 + len, 8).pad_to_align();
-        let new_size = Layout::from_size_align_unchecked(16 + newlen, 8).pad_to_align().size();
-        let nb = std::alloc::realloc(data.sub(16), old, new_size);
-        if nb.is_null() { std::alloc::handle_alloc_error(Layout::from_size_align_unchecked(new_size, 8)); }
-        let nd = nb.add(16);
-        std::ptr::copy_nonoverlapping(add.as_ptr(), nd.add(len), add.len());
-        Rc::from_raw(std::ptr::slice_from_raw_parts(nd as *const u8, newlen) as *const str)
-    }
-}
 impl VM {
     // true — результат уже лежит в x, обычный путь пропускаем
     #[inline(never)]
     pub(super) fn str_append(&mut self, code: &Code, c: &Cur, x: &mut V, y: &V, slots: *mut V, env: Option<&Rc<Frame>>) -> bool {
         let V::S(xs) = &*x else { return false };
-        if xs.len() < APPEND_MIN || Rc::strong_count(xs) != 2 || Rc::weak_count(xs) != 0 { return false; }
+        if xs.len() < APPEND_MIN || xs.strong_count() != 2 { return false; }
         let nxt = { let mut c2 = Cur { pos: c.pos, sp: c.sp, st: c.st }; let t2 = code.next(&mut c2); code.ins[t2 as usize] };
         let tp: *mut V = match nxt.op {
             Op::Store | Op::Tee => unsafe { slots.add(nxt.a as usize) },
@@ -118,15 +104,15 @@ impl VM {
             _ => return false,
         };
         let tgt = unsafe { &mut *tp };
-        match tgt { V::S(ts) if Rc::ptr_eq(ts, xs) => {} _ => return false }
+        match tgt { V::S(ts) if Str::ptr_eq(ts, xs) => {} _ => return false }
         if std::ptr::eq(y, tp as *const V) { return false; }
         let num;
-        let add: &str = match y { V::S(ys) => { if Rc::ptr_eq(ys, xs) { return false; } &ys[..] } V::F(f) => { num = num_str(*f); &num } _ => return false };
+        let add: &str = match y { V::S(ys) => { if Str::ptr_eq(ys, xs) { return false; } &ys[..] } V::F(f) => { num = num_str(*f); &num } _ => return false };
         if xs.len() + add.len() > MAX_STR { return false; }
         // освобождаем переменную: у строки остаётся один владелец — стек
         *tgt = V::U;
         let V::S(rc) = std::mem::replace(x, V::U) else { unreachable!() };
-        *x = V::S(unsafe { grow_rc_str(rc, add) });
+        *x = V::S(rc.grow(add));
         true
     }
 }

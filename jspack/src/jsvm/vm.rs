@@ -27,8 +27,8 @@ pub(super) struct VM {
     pub(super) consts: Vec<V>,
     pub(super) gcache: Vec<u32>,
     pub(super) scripts: Vec<Rc<Frame>>,
-    pub(super) keys: Vec<Rc<str>>,
-    pub(super) key_id: FxHashMap<Rc<str>, u32>,
+    pub(super) keys: Vec<Str>,
+    pub(super) key_id: FxHashMap<Str, u32>,
     pub(super) k_length: u32,
     pub(super) st: Vec<V>,
     pub(super) out: String,
@@ -87,7 +87,7 @@ pub(super) struct VM {
     pub(super) itp: Vec<V>,
     pub(super) re_ctor: V,
 
-    pub(super) scache: Option<(Rc<str>, Option<Rc<[u16]>>)>,
+    pub(super) scache: Option<(Str, Option<Rc<[u16]>>)>,
 }
 pub(super) const MAX_DEPTH: i32 = 10000;
 impl VM {
@@ -113,7 +113,7 @@ impl VM {
         if self.exc.is_some() { None } else { Some(r) }
     }
     pub(super) fn sym_desc(&self, k: u32) -> String { let s = &self.keys[k as usize][1..]; match s.find(':') { Some(i) if !s.starts_with("Symbol.") => s[i + 1..].to_string(), _ => s.to_string() } }
-    pub(super) fn key(&mut self, s: Rc<str>) -> u32 {
+    pub(super) fn key(&mut self, s: Str) -> u32 {
         if let Some(&i) = self.key_id.get(&s) { return i; }
         let i = self.keys.len() as u32; self.keys.push(s.clone()); self.key_id.insert(s, i); i
     }
@@ -127,8 +127,8 @@ pub(super) fn new_vm() -> VM {
     let objp = new_o(&V::N, Kind::Plain);
     let mk = |k: Kind| new_o(&objp, k);
     let errs0 = mk(Kind::Plain);
-    let pr = Protos { object: objp.clone(), function: mk(Kind::Fn(Nat::Noop)), array: mk(Kind::Plain), string: mk(Kind::Prim(V::S("".into()))), number: mk(Kind::Prim(V::F(0.0))),
-        boolean: mk(Kind::Prim(V::B(false))), bigint: mk(Kind::Plain), regexp: mk(Kind::Plain), symbol: mk(Kind::Plain), map: mk(Kind::Plain), set: mk(Kind::Plain), iter: mk(Kind::Plain), date: mk(Kind::Plain), promise: mk(Kind::Plain), genp: mk(Kind::Plain), fkind: Vec::new(),
+    let pr = Protos { object: objp.clone(), function: mk(Kind::Fn(Nat::Noop)), array: mk(Kind::Plain), string: mk(Kind::Prim(Box::new(V::S("".into())))), number: mk(Kind::Prim(Box::new(V::F(0.0)))),
+        boolean: mk(Kind::Prim(Box::new(V::B(false)))), bigint: mk(Kind::Plain), regexp: mk(Kind::Plain), symbol: mk(Kind::Plain), map: mk(Kind::Plain), set: mk(Kind::Plain), iter: mk(Kind::Plain), date: mk(Kind::Plain), promise: mk(Kind::Plain), genp: mk(Kind::Plain), fkind: Vec::new(),
         errs: { let mut v = vec![errs0.clone()]; for _ in 1..8 { v.push(new_o(&errs0, Kind::Plain)); } v }, typed: Vec::new() };
     let global = mk(Kind::Plain);
     let mut vm = VM { segs: Vec::new(), fns: Vec::new(), consts: Vec::new(), gcache: Vec::new(), scripts: Vec::new(), keys: Vec::new(), key_id: FxHashMap::default(), k_length: 0,

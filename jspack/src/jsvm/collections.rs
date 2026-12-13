@@ -3,7 +3,7 @@ use super::*;
 
 // ключ словаря Map/Set: равенство SameValueZero
 #[derive(Hash, PartialEq, Eq)]
-pub(super) enum MK { U, N, B(bool), F(u64), S(Rc<str>), P(usize), Nat(Nat), Sym(u32), Big(Bi) }
+pub(super) enum MK { U, N, B(bool), F(u64), S(Str), P(usize), Nat(Nat), Sym(u32), Big(Bi) }
 // ключ слабого словаря: не держит объект
 pub(super) enum WKey { O(Weak<RefCell<Obj>>), A(Weak<RefCell<Vec<V>>>), C(Weak<Clo>), Re(Weak<ReObj>) }
 impl WKey {
@@ -24,8 +24,24 @@ impl WKey {
 }
 // для WeakMap/WeakSet: ключи-объекты лежат слабыми ссылками (параллельно ents), мёртвые записи вычищаются при росте
 pub(super) struct WeakInfo { wk: Vec<Option<WKey>>, gc: usize }
-#[derive(Default)]
-pub(super) struct MapData { pub(super) ents: Vec<Option<(V, V)>>, pub(super) idx: FxHashMap<MK, usize>, pub(super) lock: u32, pub(super) weak: Option<Box<WeakInfo>>, pub(super) iters: Vec<Weak<std::cell::Cell<usize>>> }
+// Малый словарь (до SMALL записей, включая могилы) хэш-таблицы не имеет: ключи ищутся перебором ents (по мотивам Boa/Nova: малые коллекции без таблицы).
+// Слабые словари всегда с таблицей: настоящие ключи-объекты в ents не лежат.
+const SMALL: usize = 8;
+pub(super) struct MapData { pub(super) ents: Vec<Option<(V, V)>>, pub(super) idx: Option<Box<FxHashMap<MK, usize>>>, pub(super) live: u32, pub(super) lock: u32, pub(super) weak: Option<Box<WeakInfo>>, pub(super) iters: Vec<Weak<std::cell::Cell<usize>>> }
+impl Default for MapData { fn default() -> MapData { MapData { ents: Vec::new(), idx: None, live: 0, lock: 0, weak: None, iters: Vec::new() } } }
+// SameValueZero без построения ключа MK
+fn same_key(a: &V, b: &V) -> bool {
+    match (a, b) {
+        (V::U | V::H, V::U | V::H) | (V::N, V::N) => true,
+        (V::B(x), V::B(y)) => x == y,
+        (V::F(x), V::F(y)) => x == y || (x.is_nan() && y.is_nan()),
+        (V::S(x), V::S(y)) => x == y,
+        (V::Nat(x), V::Nat(y)) => x == y, (V::Sym(x), V::Sym(y)) => x == y, (V::Big(x), V::Big(y)) => **x == **y,
+        (V::A(x), V::A(y)) => Rc::ptr_eq(x, y), (V::O(x), V::O(y)) => Rc::ptr_eq(x, y), (V::C(x), V::C(y)) => Rc::ptr_eq(x, y),
+        (V::Re(x), V::Re(y)) => Rc::ptr_eq(x, y), (V::It(x), V::It(y)) => Rc::ptr_eq(x, y), (V::Acc(x), V::Acc(y)) => Rc::ptr_eq(x, y),
+        _ => false,
+    }
+}
 pub(super) fn mk(v: &V) -> MK {
     match v {
         V::U | V::H => MK::U, V::N => MK::N, V::B(b) => MK::B(*b),
@@ -37,29 +53,48 @@ pub(super) fn mk(v: &V) -> MK {
     }
 }
 impl MapData {
-    pub(super) fn new_weak() -> MapData { MapData { weak: Some(Box::new(WeakInfo { wk: Vec::new(), gc: 64 })), ..Default::default() } }
-    pub(super) fn live(&self) -> usize { self.idx.len() }
-    pub(super) fn get(&self, k: &V) -> Option<&V> { self.idx.get(&mk(k)).and_then(|&i| self.ents[i].as_ref()).map(|e| &e.1) }
+    pub(super) fn new_weak() -> MapData { MapData { weak: Some(Box::new(WeakInfo { wk: Vec::new(), gc: 64 })), idx: Some(Box::default()), ..Default::default() } }
+    pub(super) fn live(&self) -> usize { self.live as usize }
+    // место записи с таким ключом
+    fn find(&self, k: &V) -> Option<usize> {
+        match &self.idx { Some(m) => m.get(&mk(k)).copied(), None => self.ents.iter().position(|e| matches!(e, Some((ek, _)) if same_key(ek, k))) }
+    }
+    // положить запись в конец; таблицу строим, когда список перерос SMALL
+    fn put(&mut self, key: Option<MK>, e: (V, V)) {
+        let i = self.ents.len();
+        match &mut self.idx {
+            Some(m) => { m.insert(key.unwrap_or_else(|| mk(&e.0)), i); }
+            None if i >= SMALL => {
+                let mut m: FxHashMap<MK, usize> = FxHashMap::default();
+                for (j, x) in self.ents.iter().enumerate() { if let Some(x) = x { m.insert(mk(&x.0), j); } }
+                m.insert(key.unwrap_or_else(|| mk(&e.0)), i); self.idx = Some(Box::new(m));
+            }
+            None => {}
+        }
+        self.ents.push(Some(e)); self.live += 1;
+    }
+    pub(super) fn get(&self, k: &V) -> Option<&V> { self.find(k).and_then(|i| self.ents[i].as_ref()).map(|e| &e.1) }
     pub(super) fn set(&mut self, k: V, v: V) {
-        let key = mk(&k);
-        if let Some(&i) = self.idx.get(&key) { self.ents[i].as_mut().unwrap().1 = v; return; }
+        if let Some(i) = self.find(&k) { self.ents[i].as_mut().unwrap().1 = v; return; }
         if self.weak.is_some() {
+            let key = mk(&k);
             if self.ents.len() >= self.weak.as_ref().unwrap().gc { self.sweep(); }
             let w = WKey::of(&k);
             let wi = self.weak.as_mut().unwrap();
             let kv = if w.is_some() { V::U } else { k };
             wi.wk.push(w);
-            self.idx.insert(key, self.ents.len()); self.ents.push(Some((kv, v)));
+            self.put(Some(key), (kv, v));
             return;
         }
         let k = if let V::F(f) = k { if f == 0.0 { V::F(0.0) } else { V::F(f) } } else { k };
-        self.idx.insert(key, self.ents.len()); self.ents.push(Some((k, v)));
+        self.put(None, (k, v));
     }
     pub(super) fn del(&mut self, k: &V) -> bool {
-        match self.idx.remove(&mk(k)) {
+        match self.find(k) {
             Some(i) => {
-                self.ents[i] = None; if let Some(w) = &mut self.weak { w.wk[i] = None; }
-                if self.lock == 0 && self.ents.len() > 32 && self.idx.len() * 2 < self.ents.len() { self.compact() } true
+                if let Some(m) = &mut self.idx { m.remove(&mk(k)); }
+                self.ents[i] = None; self.live -= 1; if let Some(w) = &mut self.weak { w.wk[i] = None; }
+                if self.lock == 0 && self.ents.len() > 32 && (self.live as usize) * 2 < self.ents.len() { self.compact() } true
             }
             None => false,
         }
@@ -71,13 +106,14 @@ impl MapData {
     // clear(): записи пустеют, список сохраняется — итераторы видят только то, что добавят после
     pub(super) fn clear(&mut self) {
         self.iters.retain(|w| w.strong_count() > 0);
-        if self.lock > 0 { for e in self.ents.iter_mut() { *e = None; } self.idx.clear(); if let Some(w) = &mut self.weak { for k in w.wk.iter_mut() { *k = None; } } return; }
-        self.ents.clear(); self.idx.clear(); if let Some(w) = &mut self.weak { w.wk.clear(); }
+        self.live = 0;
+        if self.lock > 0 { for e in self.ents.iter_mut() { *e = None; } if let Some(m) = &mut self.idx { m.clear(); } if let Some(w) = &mut self.weak { for k in w.wk.iter_mut() { *k = None; } } return; }
+        self.ents.clear(); if self.weak.is_some() { if let Some(m) = &mut self.idx { m.clear(); } } else { self.idx = None; } if let Some(w) = &mut self.weak { w.wk.clear(); }
         for w in &self.iters { if let Some(c) = w.upgrade() { if c.get() != usize::MAX { c.set(0); } } }
     }
     pub(super) fn compact(&mut self) {
         let old_w = self.weak.as_mut().map(|w| std::mem::take(&mut w.wk));
-        let old = std::mem::take(&mut self.ents); self.idx.clear();
+        let old = std::mem::take(&mut self.ents); if let Some(m) = &mut self.idx { m.clear(); } self.live = 0;
         let mut nw = Vec::new();
         // позиции живых итераторов сдвигаются на число выброшенных записей перед ними
         self.iters.retain(|w| w.strong_count() > 0);
@@ -90,7 +126,7 @@ impl MapData {
             let Some(e) = e else { continue };
             let wk = old_w.as_ref().and_then(|w| w[i].as_ref()).map(|w| (w.ptr(), WKey::clone_ref(w)));
             let key = match &wk { Some((p, _)) => MK::P(*p), None => mk(&e.0) };
-            self.idx.insert(key, self.ents.len()); self.ents.push(Some(e));
+            if let Some(m) = &mut self.idx { m.insert(key, self.ents.len()); } self.ents.push(Some(e)); self.live += 1;
             if self.weak.is_some() { nw.push(wk.map(|x| x.1)); }
         }
         if let Some(w) = &mut self.weak { w.wk = nw; }
@@ -101,10 +137,11 @@ impl MapData {
         for (i, k) in w.wk.iter_mut().enumerate() {
             if let Some(x) = k { if !x.alive() { self.ents[i] = None; *k = None; } }
         }
+        self.live = self.ents.iter().filter(|e| e.is_some()).count() as u32;
         // индекс чистим по ключам: мёртвые записи убираются компактированием
         let dead: Vec<usize> = self.ents.iter().enumerate().filter(|(_, e)| e.is_none()).map(|(i, _)| i).collect();
         if !dead.is_empty() {
-            self.idx.retain(|_, i| self.ents[*i].is_some());
+            if let Some(m) = &mut self.idx { m.retain(|_, i| self.ents[*i].is_some()); }
             self.compact();
         }
         let n = self.ents.len(); if let Some(w) = &mut self.weak { w.gc = n * 2 + 64; }
@@ -143,11 +180,11 @@ impl VM {
                 enum K { Plain, Date(f64), Map(Vec<(V, V)>), Set(Vec<(V, V)>), Err, Prim(V), Bad }
                 let k = match &o.borrow().kind {
                     Kind::Plain => K::Plain, Kind::Date(t) => K::Date(*t), Kind::Map(m) => K::Map(m.items()), Kind::Set(m) => K::Set(m.items()),
-                    Kind::Err => K::Err, Kind::Prim(p) => K::Prim(p.clone()), _ => K::Bad,
+                    Kind::Err => K::Err, Kind::Prim(p) => K::Prim((**p).clone()), _ => K::Bad,
                 };
                 let out = match k {
                     K::Date(t) => { let d = new_o(&self.pr.date, Kind::Date(t)); seen.insert(id, d.clone()); return Some(d); }
-                    K::Prim(p) => return Some(new_o(&o.borrow().proto.clone(), Kind::Prim(p))),
+                    K::Prim(p) => return Some(new_o(&o.borrow().proto.clone(), Kind::Prim(Box::new(p)))),
                     K::Map(items) => {
                         let m = new_o(&self.pr.map, Kind::Map(Box::new(MapData::default()))); seen.insert(id, m.clone());
                         for (k, v) in items { let (k, v) = (self.sclone(&k, seen)?, self.sclone(&v, seen)?); if let V::O(mo) = &m { if let Kind::Map(d) = &mut mo.borrow_mut().kind { d.set(k, v) } } }

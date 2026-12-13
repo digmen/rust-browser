@@ -17,7 +17,7 @@ use std::time::Instant;
 #[macro_use] #[path = "../jtree.rs"] mod jtree;
 use jtree::Value;
 
-mod alloc; mod prog; mod census; mod gc;
+mod thinstr; mod alloc; mod prog; mod census; mod gc;
 mod parse; mod treeser;
 mod prescan; mod lazy;
 mod ins; mod astutil; mod loopfn;
@@ -29,6 +29,7 @@ mod direct_eval;
 mod proxy; mod cycles; mod async_loop; mod typed; mod date; mod generators;
 mod html; mod host; mod session; mod serve; mod cli; mod modes; mod modules;
 
+use thinstr::*;
 use alloc::*;
 use prog::*;
 use parse::*;
@@ -63,4 +64,4 @@ use cli::*;
 use modes::*;
 use modules::*;
 
-pub fn start() { main() }
+pub fn start() { no_huge_pages(); main() }

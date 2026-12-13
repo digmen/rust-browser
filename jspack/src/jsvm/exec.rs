@@ -49,7 +49,7 @@ impl VM {
                 if unsafe { (**self.fns.as_ptr().add(clo.fid as usize)).lazy } { self.compile_lazy(clo.fid); }
                 let fr: &FnRt = unsafe { &**self.fns.as_ptr().add(clo.fid as usize) };
                 let np = fr.nparams as usize; let ns = fr.nslots as usize; let asl = fr.args_slot;
-                let this = if fr.sloppy { match this { V::U | V::N => self.global.clone(), V::F(_) | V::S(_) | V::B(_) | V::Big(_) => { let p = self.proto_of(&this); new_o(&p, Kind::Prim(this)) } t => t } } else { this };
+                let this = if fr.sloppy { match this { V::U | V::N => self.global.clone(), V::F(_) | V::S(_) | V::B(_) | V::Big(_) => { let p = self.proto_of(&this); new_o(&p, Kind::Prim(Box::new(this))) } t => t } } else { this };
                 if nt { self.cur_nt = match std::mem::replace(&mut self.nt_next, V::U) { V::U => V::C(clo.clone()), v => v }; } else if !matches!(self.cur_nt, V::U) { self.cur_nt = V::U; }
                 if fr.kind & 3 != 0 {
                     if self.gen_bypass { self.gen_bypass = false; }
@@ -87,7 +87,7 @@ impl VM {
             V::Nat(nat) => { let args: Vec<V> = self.st.drain(base..).collect(); self.native(nat, this, &args, nt) }
             V::O(ref o) if nt && matches!(o.borrow().kind, Kind::NatD(..)) => { self.st.truncate(base); self.throw_err(1, "function is not a constructor") }
             V::O(ref o) => {
-                let k = match &o.borrow().kind { Kind::Fn(n) => Some(Ok(*n)), Kind::Bound(b) => Some(Err(b.clone())), Kind::NatD(n, d) => { self.cur_data = Some(d.clone()); Some(Ok(*n)) } _ => None };
+                let k = match &o.borrow().kind { Kind::Fn(n) => Some(Ok(*n)), Kind::Bound(b) => Some(Err(b.clone())), Kind::NatD(b) => { self.cur_data = Some(b.1.clone()); Some(Ok(b.0)) } _ => None };
                 match k {
                     Some(Ok(nat)) => { let args: Vec<V> = self.st.drain(base..).collect(); self.native(nat, this, &args, nt) }
                     Some(Err(b)) => {

@@ -42,7 +42,7 @@ impl VM {
         if let Some(m) = self.ro_fail.take() { if self.exc.is_none() { self.throw_err(1, &m); } }
         if self.exc.is_some() { None } else { Some(()) }
     }
-    fn tstr(&mut self, v: &V) -> R<Rc<str>> { if matches!(v, V::Sym(_)) { return self.re_fail("Cannot convert a Symbol value to a string"); } let s = self.to_str(v); if self.exc.is_some() { None } else { Some(s) } }
+    fn tstr(&mut self, v: &V) -> R<Str> { if matches!(v, V::Sym(_)) { return self.re_fail("Cannot convert a Symbol value to a string"); } let s = self.to_str(v); if self.exc.is_some() { None } else { Some(s) } }
     fn tlen(&mut self, v: &V) -> R<f64> {
         let n = self.num(v); if self.exc.is_some() { return None; }
         Some(if n.is_nan() { 0.0 } else { n.trunc().clamp(0.0, 9007199254740991.0) })
@@ -80,7 +80,7 @@ impl VM {
         if self.is_ctor(&s) { Some(s) } else { self.re_fail("object.constructor[Symbol.species] is not a constructor") }
     }
     pub(super) fn re_create(&mut self, pat: &V, flags: Option<&str>) -> R<V> {
-        let p: Rc<str> = if matches!(pat, V::U) { "".into() } else { self.tstr(pat)? };
+        let p: Str = if matches!(pat, V::U) { "".into() } else { self.tstr(pat)? };
         let r = self.new_re(p, flags.unwrap_or("").into());
         if self.compiled(&r).is_none() { return None; }
         Some(V::Re(r))
@@ -239,12 +239,12 @@ impl VM {
         let li = self.gps(rx, "lastIndex")?; let li = self.tlen(&li)?;
         self.sp(&m, "lastIndex", V::F(li))?;
         let st = vec![m, sv.clone(), V::B(f.contains('g')), V::B(f.contains('u') || f.contains('v')), V::B(false)];
-        Some(new_o(&self.itp[4], Kind::Iter(st, usize::MAX)))
+        Some(new_o(&self.itp[4], Kind::Iter(Box::new(IterSt { xs: st, i: usize::MAX }))))
     }
     fn re_str_next(&mut self, this: &V) -> R<V> {
-        let st = match this { V::O(o) => match &o.borrow().kind { Kind::Iter(xs, usize::MAX) => Some(xs.clone()), _ => None }, _ => None };
+        let st = match this { V::O(o) => match &o.borrow().kind { Kind::Iter(b) if b.i == usize::MAX => Some(b.xs.clone()), _ => None }, _ => None };
         let Some(st) = st else { return self.re_fail("next method called on incompatible receiver") };
-        let set_done = |this: &V| if let V::O(o) = this { if let Kind::Iter(xs, _) = &mut o.borrow_mut().kind { xs[4] = V::B(true); } };
+        let set_done = |this: &V| if let V::O(o) = this { if let Kind::Iter(b) = &mut o.borrow_mut().kind { b.xs[4] = V::B(true); } };
         if truthy(&st[4]) { return Some(self.iter_result(V::U, true)); }
         let (global, uni) = (truthy(&st[2]), truthy(&st[3]));
         let r = self.re_exec_gen(&st[0], &st[1])?;
@@ -264,7 +264,7 @@ impl VM {
         let c = self.species_ctor(rx, &rc)?;
         let f = self.gps(rx, "flags")?; let f = self.tstr(&f)?;
         let uni = f.contains('u') || f.contains('v');
-        let nf: Rc<str> = if f.contains('y') { f.clone() } else { format!("{}y", f).into() };
+        let nf: Str = if f.contains('y') { f.clone() } else { format!("{}y", f).into() };
         let sp = self.construct_with(c.clone(), vec![rx.clone(), V::S(nf)], c); if self.exc.is_some() { return None; }
         let mut out: Vec<V> = Vec::new();
         let lim = if matches!(limit, V::U) { u32::MAX as f64 } else { let n = self.num(&limit); if self.exc.is_some() { return None; } if n.is_finite() { (n.trunc() as i64 as u64 & 0xffff_ffff) as f64 } else { 0.0 } };

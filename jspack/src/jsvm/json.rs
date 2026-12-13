@@ -125,7 +125,7 @@ impl VM {
             if callable(&f) { match self.call_fn(&f, v.clone(), vec![key.clone()]) { Some(r) => v = r, None => return false } }
         }
         if callable(rep) { match self.call_fn(rep, holder.clone(), vec![key.clone(), v.clone()]) { Some(r) => v = r, None => return false } }
-        let prim = if let V::O(o) = &v { if let Kind::Prim(p) = &o.borrow().kind { Some(p.clone()) } else { None } } else { None }; if let Some(p) = prim { v = p; }
+        let prim = if let V::O(o) = &v { if let Some(p) = o.borrow().kind.prim() { Some(p.clone()) } else { None } } else { None }; if let Some(p) = prim { v = p; }
         match &v {
             V::N => out.push_str("null"), V::B(b) => out.push_str(if *b { "true" } else { "false" }),
             V::F(f) => if f.is_finite() { out.push_str(&num_str(*f)) } else { out.push_str("null") },
@@ -148,7 +148,7 @@ impl VM {
                 let mut keys = self.own_keys(&v, true);
                 // JSON.stringify(x, [«список ключей»]): остаются только названные ключи, в порядке списка
                 if let V::A(w) = rep {
-                    let allow: Vec<Rc<str>> = w.borrow().iter().map(|x| self.to_str(x)).collect();
+                    let allow: Vec<Str> = w.borrow().iter().map(|x| self.to_str(x)).collect();
                     keys = allow.iter().map(|s| self.ks(s)).filter(|k| keys.contains(k)).collect();
                 }
                 let inner = format!("{}{}", cur, ind); out.push('{'); let mut first = true;

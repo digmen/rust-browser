@@ -1,0 +1,1 @@
+var rs=[]; var n=0; async function f(i){ await new Promise(function(r){ rs.push(r); }); n++; return i; } var ps=[]; for (var i=0;i<1000;i++) ps.push(f(i)); rs.forEach(function(r){ r(); }); Promise.all(ps).then(function(){ console.log("done", n); });
