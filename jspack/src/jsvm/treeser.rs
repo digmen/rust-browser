@@ -21,7 +21,7 @@ unsafe impl Send for Def {}
 unsafe impl Sync for Def {}
 impl jtree::Lazy for Def {
     fn force(&self) -> Value {
-        let mut ts = TS::new(); ts.holder = Some(self.h.clone()); ts.thr = self.thr;
+        let mut ts = TS::new(); ts.holder = Some(self.h.clone()); ts.thr = self.thr; ts.fn_depth = 1;
         // SAFETY: арена жива (держит Arc), оператор в ней не меняется
         oxc_estree::ESTree::serialize(unsafe { &*self.p }, &mut ts);
         let v = ts.finish();
@@ -35,9 +35,9 @@ impl jtree::Lazy for Def {
 pub(super) static BIGGEST: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
 pub(super) static DEFERRED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-pub(super) struct TS { buf: CodeBuffer, fmt: CompactFormatter, res: Option<Value>, holder: Option<Arc<Holder>>, thr: u32, no_defer: u32, defer_next: bool }
+pub(super) struct TS { buf: CodeBuffer, fmt: CompactFormatter, res: Option<Value>, holder: Option<Arc<Holder>>, thr: u32, no_defer: u32, defer_next: bool, fn_depth: u32 }
 impl TS {
-    pub(super) fn new() -> TS { TS { buf: CodeBuffer::new(), fmt: <CompactFormatter as oxc_estree::Formatter>::new(), res: None, holder: None, thr: 0, no_defer: 0, defer_next: false } }
+    pub(super) fn new() -> TS { TS { buf: CodeBuffer::new(), fmt: <CompactFormatter as oxc_estree::Formatter>::new(), res: None, holder: None, thr: 0, no_defer: 0, defer_next: false, fn_depth: 0 } }
     // операторы тел функций от thr байт исходника откладываются (арена остаётся жить в holder)
     pub(super) fn deferring(h: Arc<Holder>, thr: u32) -> TS { let mut t = TS::new(); t.holder = Some(h); t.thr = thr; t }
     // результат последнего serialize: либо готовая структура/массив, либо лист из буфера
@@ -83,8 +83,16 @@ impl StructSerializer for TStruct<'_> {
     type Formatter = CompactFormatter;
     fn serialize_field<T: ESTree + ?Sized>(&mut self, key: &'static str, value: &T) {
         // тело функции (Concat2: директивы + операторы): операторы можно отложить
-        if key == "body" && self.ts.holder.is_some() && self.ty.as_deref() == Some("BlockStatement") && std::any::type_name::<T>().contains("Concat2") { self.ts.defer_next = true; }
+        // тело функции (Concat2) и блоки внутри него (обычный Vec): операторы откладываются; в глубине блоков try/if/for тоже
+        let mut enter = false;
+        if key == "body" && self.ts.holder.is_some() && self.ty.as_deref() == Some("BlockStatement") {
+            let tn = std::any::type_name::<T>();
+            if tn.contains("Concat2") { self.ts.defer_next = true; enter = true; }
+            else if self.ts.fn_depth > 0 { self.ts.defer_next = true; }
+        }
+        if enter { self.ts.fn_depth += 1; }
         value.serialize(&mut *self.ts);
+        if enter { self.ts.fn_depth -= 1; }
         let v = self.ts.take(matches!(key, "type" | "name"));
         // внутри классов и именованных функциональных выражений не откладываем (их разбирает самоссылка/класс по всему дереву)
         if key == "type" { if let Value::String(t) = &v { self.ty = Some(t.clone()); if matches!(&**t, "ClassDeclaration" | "ClassExpression") { self.ts.no_defer += 1; self.dec = true; } } }
