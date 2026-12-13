@@ -61,6 +61,11 @@ impl VM {
             }
         }
     }
+    pub(super) fn gs_exists(&mut self, k: u32) -> bool {
+        let g = self.global.clone();
+        if let V::O(o) = &g { if o.borrow().props.at(k).is_some() { return true; } }
+        self.has_prop(&g, k)
+    }
     pub(super) fn gset(&mut self, k: u32, v: V) {
         let g = self.global.clone();
         if let V::O(o) = &g {

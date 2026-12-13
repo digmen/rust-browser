@@ -153,7 +153,7 @@ impl Comp {
         }
     }
     pub(super) fn store(&mut self, s: &str, keep: bool) {
-        let Some((d, x)) = self.resolve(s) else { let k = self.name(s); self.f().code.push(Ins { op: Op::GSet, a: k, b: keep as u32 }); return };
+        let Some((d, x)) = self.resolve(s) else { let k = self.name(s); let st = self.f().strict as u32; self.f().code.push(Ins { op: Op::GSet, a: k, b: keep as u32 | st << 1 }); return };
         if !self.declaring && d > 0 {
             // имя функции-выражения внутри неё неизменяемо: в обычном режиме запись молча игнорируется
             let id = self.name(s); let lvl = self.fs.len() - 1 - d as usize;

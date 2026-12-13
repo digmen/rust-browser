@@ -227,6 +227,7 @@ impl VM {
                 Op::Dup => { let v = last!().clone(); push!(v) }
                 Op::Dup2 => { let (x, y) = unsafe { ((*top.sub(2)).clone(), (*top.sub(1)).clone()) }; push!(x); push!(y) }
                 Op::Pop => { drop_v(pop!()) }
+                Op::ToKey => { let bs = unsafe { &*top.sub(2) }; if matches!(bs, V::U | V::N) { let m = format!("Cannot read properties of {}", if matches!(bs, V::U) { "undefined" } else { "null" }); sync!(); self.throw_err(1, &m); check!(); } let x = last!(); if matches!(x, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) { let xv = x.clone(); sync!(); let s = self.to_str(&xv); check!(); *last!() = V::S(s.into()); } }
                 Op::Nip => { let v = pop!(); drop_v(pop!()); push!(v) }
                 Op::MethodGet => { let o = last!().clone(); sync!(); let v = self.get_prop(&o, a); check!(); if matches!(v, V::U) { self.priv_brand(&o, a); check!(); } push!(v) }
                 Op::MethodGetE => { let k = pop!(); let o = last!().clone(); sync!(); let v = self.get_elem(&o, &k); check!(); push!(v) }
@@ -265,7 +266,7 @@ impl VM {
                 Op::InitMeth | Op::InitMethE => {
                     let fv = pop!(); let k = if op == Op::InitMethE { let kv = pop!(); sync!(); let k = self.prop_key(&kv); check!(); if op == Op::InitMethE { self.set_fn_name(&fv, k, ["", "get ", "set "][b as usize]) } k } else { a };
                     let o = last!().clone();
-                    if b == 0 { self.define_own(&o, k, fv, true) } else { self.init_acc(&o, k, b - 1, fv); let o = if let V::C(c) = &o { V::O(self.fobj(c)) } else { o }; if let V::O(m) = &o { let mut mb = m.borrow_mut(); if !mb.hidden.contains(&k) { mb.hidden.push(k) } } }
+                    if b == 0 { self.define_own(&o, k, fv, true); if self.keys[k as usize].starts_with("\u{1}#") { let om = match &o { V::O(m) => Some(m.clone()), V::C(c) => Some(self.fobj(c)), _ => None }; if let Some(m) = om { m.borrow_mut().set_flag(k, RO_BIT, true); } } } else { self.init_acc(&o, k, b - 1, fv); let o = if let V::C(c) = &o { V::O(self.fobj(c)) } else { o }; if let V::O(m) = &o { let mut mb = m.borrow_mut(); if !mb.hidden.contains(&k) { mb.hidden.push(k) } } }
                 }
                 Op::ClsExt => {
                     let sv = pop!(); let cv = pop!(); sync!();
@@ -314,7 +315,7 @@ impl VM {
                 Op::InitAccE => { let fv = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); self.set_fn_name(&fv, kid, ["get ", "set "][a as usize & 1]); self.init_acc(&o, kid, a, fv) }
                 Op::This => push!(match &this_r { Some(t) => t.clone(), None => this.clone() }),
                 Op::GGet => { sync!(); let v = self.gget(a, b != 0); check!(); push!(v) }
-                Op::GSet => { let v = if b != 0 { last!().clone() } else { pop!() }; sync!(); self.gset(a, v); check!() }
+                Op::GSet => { let v = if b & 1 != 0 { last!().clone() } else { pop!() }; sync!(); if b & 2 != 0 && !self.gs_exists(a) { let m = format!("{} is not defined", self.keys[a as usize]); self.throw_err(4, &m); } else { self.gset(a, v); } check!() }
                 Op::Unsup => { let m = format!("не поддержано: {}", self.keys[a as usize]); sync!(); self.throw_err(3, &m); check!() }
                 Op::OptJ => { if matches!(last!(), V::U | V::N) { if b != 0 { drop_v(pop!()); } *last!() = V::U; jump!(a) } }
                 Op::DefJ => { if !matches!(last!(), V::U) { jump!(a) } else { drop_v(pop!()) } }

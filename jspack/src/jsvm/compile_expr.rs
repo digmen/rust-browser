@@ -9,6 +9,8 @@ impl Comp {
         else if ty(&m["property"]) == "PrivateIdentifier" { Some(self.name(&format!("\u{1}#{}", m["property"]["name"].as_str().unwrap_or("?")))) }
         else { Some(self.name(m["property"]["name"].as_str().unwrap_or("?"))) }
     }
+    // ToPropertyKey один раз для составного присваивания и ++/--: ключ-объект превращается в строку до чтения
+    pub(super) fn tokey(&mut self, m: &Value) { if ty(&m["property"]) != "Literal" && ty(&m["property"]) != "TemplateLiteral" { self.e(Op::ToKey, 0); } }
     pub(super) fn args(&mut self, args: &[Value]) {
         for a in args { self.expr(a) }
     }
@@ -100,7 +102,7 @@ impl Comp {
                     let jop = match op { "&&=" => Op::JFK, "||=" => Op::JTK, _ => Op::JNK };
                     if ty(t) == "MemberExpression" {
                         let k = self.member_obj_key(t); let l1 = self.label(); let l2 = self.label();
-                        match k { Some(k) => { self.e(Op::Dup, 0); self.e(Op::GetProp, k); } None => { self.e(Op::Dup2, 0); self.e(Op::GetElem, 0); } }
+                        if k.is_none() { self.tokey(t); } match k { Some(k) => { self.e(Op::Dup, 0); self.e(Op::GetProp, k); } None => { self.e(Op::Dup2, 0); self.e(Op::GetElem, 0); } }
                         self.e(jop, l1);
                         self.expr(&e["right"]);
                         match k { Some(k) => self.e(Op::SetProp, k), None => self.e(Op::SetElem, 0) }
@@ -126,6 +128,7 @@ impl Comp {
                             self.e(Op::SetProp, k);
                         }
                         None => {
+                            if bin.is_some() { self.tokey(t); }
                             if let Some(b) = bin { self.e(Op::Dup2, 0); self.e(Op::GetElem, 0); self.expr(&e["right"]); self.e(Op::Bin, b); } else { self.expr(&e["right"]); }
                             self.e(Op::SetElem, 0);
                         }
@@ -146,7 +149,7 @@ impl Comp {
                     }
                     "MemberExpression" => match self.member_obj_key(t) {
                         Some(k) => self.e(Op::UpdProp, k << 2 | inc << 1 | post),
-                        None => self.e(Op::UpdElem, inc << 1 | post),
+                        None => { self.tokey(t); self.e(Op::UpdElem, inc << 1 | post) }
                     },
                     _ => self.bad(e, true),
                 }

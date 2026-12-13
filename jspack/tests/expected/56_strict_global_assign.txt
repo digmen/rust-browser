@@ -1,0 +1,5 @@
+undeclared:ReferenceError
+compound-deleted:ReferenceError
+update-deleted:ReferenceError
+existing:5
+declared:6
