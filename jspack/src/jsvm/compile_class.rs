@@ -33,7 +33,7 @@ impl Comp {
             for m in &meths { if ty(&m["key"]) == "PrivateIdentifier" && !tru(&m["static"]) { if let Some(n) = m["key"]["name"].as_str() { pnames.insert(format!("\u{4}{n}")); } } }
         }
         self.privs.push((self.npriv, pnames));
-        self.cls.push((if derived { Some(sn.clone()) } else { None }, if has_init { Some(inm.clone()) } else { None }, false));
+        self.cls.push((Some(if derived { sn.clone() } else { format!(" h{n}") }), if has_init { Some(inm.clone()) } else { None }, false));
         let mut f = ctor.unwrap_or_else(|| if derived {
             json!({"type":"FunctionExpression","params":[{"type":"RestElement","argument":{"type":"Identifier","name":" args"}}],
                 "body":{"type":"BlockStatement","body":[{"type":"ExpressionStatement","expression":{"type":"CallExpression","callee":{"type":"Super"},
@@ -133,10 +133,10 @@ impl Comp {
     // объект, в котором ищется super.x: родитель (в static) или его prototype
     pub(super) fn super_home(&mut self) -> bool {
         let Some((Some(sn), _, st)) = self.cls.last().cloned() else { return false };
-        self.load(&sn);
-        // литерал объекта: home — сам объект, super.x ищется у его прототипа
-        if sn.starts_with(" o") { let k = self.name("__proto__"); self.e(Op::GetProp, k); }
-        else if !st { let k = self.name("prototype"); self.e(Op::GetProp, k); }
+        // литерал объекта: home — сам объект; класс: его prototype (в static — сам класс); база — прототип home на момент обращения
+        if sn.starts_with(" o") { self.load(&sn); }
+        else { let cn = format!(" c{}", &sn[2..]); self.load(&cn); if !st { let k = self.name("prototype"); self.e(Op::GetProp, k); } }
+        self.e(Op::ProtoOf, 0);
         true
     }
 }

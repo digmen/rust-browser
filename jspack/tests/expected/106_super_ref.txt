@@ -1,0 +1,8 @@
+5,A.m:5,7,true Asm:BB ReferenceError ReferenceError0 A.m:5 NaN A.m:NaN
+NaN,NaN,NaN,,NaN 4,1
+4,4 q,m,w,nn
+n m,x
+TypeError
+true true true
+fid
+other

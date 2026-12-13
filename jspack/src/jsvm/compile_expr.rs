@@ -13,6 +13,56 @@ impl Comp {
         }
         else { Some(self.name(m["property"]["name"].as_str().unwrap_or("?"))) }
     }
+    // super.x и super[x]: на стек идут this, [ключ], база; чтение и запись выполняются с получателем this
+    pub(super) fn sup_get(&mut self, m: &Value) {
+        self.expr(&json!({"type": "ThisExpression"}));
+        let comp = tru(&m["computed"]);
+        if comp { self.expr(&m["property"]); }
+        if !self.super_home() { self.e(Op::Undef, 0); self.unsup("super"); }
+        if comp { self.e(Op::SGetE, 0) } else { let k = self.name(m["property"]["name"].as_str().unwrap_or("?")); self.e(Op::SGetP, k) }
+    }
+    fn sup_refs(&mut self, t: &Value) -> (String, Option<String>, String) {
+        let tt = self.temp(); self.declare(&tt); self.expr(&json!({"type": "ThisExpression"})); self.store(&tt, false);
+        let tk = if tru(&t["computed"]) { let k = self.temp(); self.declare(&k); self.expr(&t["property"]); self.store(&k, false); Some(k) } else { None };
+        let tb = self.temp(); self.declare(&tb);
+        if !self.super_home() { self.e(Op::Undef, 0); self.unsup("super"); }
+        self.store(&tb, false);
+        (tt, tk, tb)
+    }
+    fn sup_load(&mut self, r: &(String, Option<String>, String), t: &Value) {
+        self.load(&r.0); if let Some(k) = &r.1 { self.load(k); } self.load(&r.2);
+        if r.1.is_some() { self.e(Op::SGetE, 0) } else { let k = self.name(t["property"]["name"].as_str().unwrap_or("?")); self.e(Op::SGetP, k) }
+    }
+    // записывает значение из временной переменной tv и оставляет его на стеке
+    fn sup_save(&mut self, r: &(String, Option<String>, String), t: &Value, tv: &str) {
+        self.load(&r.0); if let Some(k) = &r.1 { self.load(k); } self.load(&r.2); self.load(tv);
+        if r.1.is_some() { self.e(Op::SSetE, 0) } else { let k = self.name(t["property"]["name"].as_str().unwrap_or("?")); self.e(Op::SSetP, k) }
+    }
+    pub(super) fn sup_assign(&mut self, e: &Value) {
+        let op = e["operator"].as_str().unwrap(); let t = &e["left"];
+        let r = self.sup_refs(t); let tv = self.temp(); self.declare(&tv);
+        if matches!(op, "&&=" | "||=" | "??=") {
+            let jop = match op { "&&=" => Op::JFK, "||=" => Op::JTK, _ => Op::JNK };
+            let (l1, l2) = (self.label(), self.label());
+            self.sup_load(&r, t); self.e(jop, l1);
+            self.expr(&e["right"]); self.store(&tv, false); self.sup_save(&r, t, &tv);
+            self.e(Op::Jmp, l2); self.place(l1); self.place(l2); return;
+        }
+        if op == "=" { self.expr(&e["right"]); }
+        else {
+            let b = match opi(&op[..op.len() - 1]) { Some(b) if b < 19 || b == 41 => b, _ => return self.bad(e, true) };
+            self.sup_load(&r, t); self.expr(&e["right"]); self.e(Op::Bin, b);
+        }
+        self.store(&tv, false); self.sup_save(&r, t, &tv);
+    }
+    pub(super) fn sup_update(&mut self, e: &Value, inc: bool, post: bool) {
+        let t = &e["argument"]; let r = self.sup_refs(t);
+        let (told, tv) = (self.temp(), self.temp()); self.declare(&told); self.declare(&tv);
+        self.sup_load(&r, t);
+        if post { self.e(Op::ToNum, 0); self.e(Op::Dup, 0); self.store(&told, false); }
+        self.e(if inc { Op::Inc } else { Op::Dec }, 0); self.store(&tv, false); self.sup_save(&r, t, &tv);
+        if post { self.e(Op::Pop, 0); self.load(&told); }
+    }
     // ToPropertyKey один раз для составного присваивания и ++/--: ключ-объект превращается в строку до чтения
     pub(super) fn tokey(&mut self, m: &Value) { if ty(&m["property"]) != "Literal" && ty(&m["property"]) != "TemplateLiteral" { self.e(Op::ToKey, 0); } }
     pub(super) fn args(&mut self, args: &[Value]) {
@@ -102,6 +152,7 @@ impl Comp {
             "AssignmentExpression" => {
                 let op = e["operator"].as_str().unwrap();
                 let t = &e["left"];
+                if ty(t) == "MemberExpression" && ty(&t["object"]) == "Super" { return self.sup_assign(e); }
                 if matches!(op, "&&=" | "||=" | "??=") {
                     let jop = match op { "&&=" => Op::JFK, "||=" => Op::JTK, _ => Op::JNK };
                     if ty(t) == "MemberExpression" {
@@ -152,6 +203,7 @@ impl Comp {
             "UpdateExpression" => {
                 let inc = (e["operator"] == "++") as u32; let post = !tru(&e["prefix"]) as u32;
                 let t = &e["argument"];
+                if ty(t) == "MemberExpression" && ty(&t["object"]) == "Super" { return self.sup_update(e, inc == 1, post == 1); }
                 match ty(t) {
                     "Identifier" => {
                         let n = t["name"].as_str().unwrap();
@@ -182,6 +234,12 @@ impl Comp {
                         self.chain.pop(); self.place(l);
                         self.e(Op::False, 0); self.e(Op::Bin, 12);
                     }
+                    else if ty(a) == "MemberExpression" && ty(&a["object"]) == "Super" {
+                        // delete super.x: this проверяется, ключ вычисляется без ToPropertyKey, затем всегда ReferenceError
+                        self.expr(&json!({"type": "ThisExpression"})); self.e(Op::Pop, 0);
+                        if tru(&a["computed"]) { self.expr(&a["property"]); self.e(Op::Pop, 0); }
+                        self.throw_new("ReferenceError", "Unsupported reference to 'super'"); self.e(Op::True, 0);
+                    }
                     else if ty(a) == "MemberExpression" { match self.member_obj_key(a) { Some(k) => self.e(Op::DelProp, k), None => self.e(Op::DelElem, 0) } }
                     else if ty(a) == "Identifier" && !self.with_objs(a["name"].as_str().unwrap()).is_empty() {
                         let n = a["name"].as_str().unwrap(); let ws = self.with_objs(n); let r = self.with_ref(n, &ws); let k = self.name(n);
@@ -206,6 +264,7 @@ impl Comp {
                 o => { self.expr(&e["argument"]); self.e(Op::Un, opi(o).unwrap()) }
             },
             "ChainExpression" => { let l = self.label(); self.chain.push(l); self.expr(&e["expression"]); self.chain.pop(); self.place(l); }
+            "MemberExpression" if ty(&e["object"]) == "Super" => self.sup_get(e),
             "MemberExpression" => match self.member_obj_key(e) {
                 Some(k) => self.e(Op::GetProp, k), None => self.e(Op::GetElem, 0),
             },
@@ -253,7 +312,7 @@ impl Comp {
                 let method = ty(e) == "CallExpression" && (ty(c) == "MemberExpression" || !wsc.is_empty());
                 if method && ty(&c["object"]) == "Super" {
                     self.expr(&json!({"type": "ThisExpression"}));
-                    match self.member_obj_key(c) { Some(k) => self.e(Op::GetProp, k), None => self.e(Op::GetElem, 0) }
+                    self.sup_get(c);
                 } else if !wsc.is_empty() {
                     // функция, найденная в объекте with, вызывается с этим объектом как this
                     let n = c["name"].as_str().unwrap(); let r = self.with_ref(n, &wsc); let k = self.name(n); let (l1, l2) = (self.label(), self.label());

@@ -232,6 +232,11 @@ impl VM {
                 Op::PrivChk => { let o = last!().clone(); sync!(); if !self.own_has(&o, a) { self.throw_err(1, "Receiver must be an instance of the class that declares this private member"); check!(); } }
                 Op::Nip => { let v = pop!(); drop_v(pop!()); push!(v) }
                 Op::MethodGet => { let o = last!().clone(); sync!(); let v = self.get_prop(&o, a); check!(); if matches!(v, V::U) { self.priv_brand(&o, a); check!(); } push!(v) }
+                Op::ProtoOf => { let h = pop!(); sync!(); let p = self.get_proto(&h); check!(); push!(p) }
+                Op::SGetP => { let o = pop!(); let t = pop!(); sync!(); let v = self.super_get(&o, a, &t); check!(); push!(v) }
+                Op::SGetE => { let o = pop!(); let k = pop!(); let t = pop!(); sync!(); let kid = self.prop_key(&k); check!(); let v = self.super_get(&o, kid, &t); check!(); push!(v) }
+                Op::SSetP => { let v = pop!(); let o = pop!(); let t = pop!(); sync!(); self.super_put(&o, a, v.clone(), &t, f.strict); check!(); push!(v) }
+                Op::SSetE => { let v = pop!(); let o = pop!(); let k = pop!(); let t = pop!(); sync!(); let kid = self.prop_key(&k); check!(); self.super_put(&o, kid, v.clone(), &t, f.strict); check!(); push!(v) }
                 Op::MethodGetE => { let k = pop!(); let o = last!().clone(); sync!(); let v = self.get_elem(&o, &k); check!(); push!(v) }
                 Op::Call => {
                     let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { self.throw_err(1, "Spread syntax requires an iterable"); Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };

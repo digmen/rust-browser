@@ -354,6 +354,33 @@ impl VM {
         }
         self.set_prop(o, k, v); self.exc.is_none()
     }
+    // super.x: поиск с базы, геттеры получают this вызывающего
+    pub(super) fn super_get(&mut self, base: &V, k: u32, recv: &V) -> V {
+        match base {
+            V::U | V::N => { let n = self.keys[k as usize].clone(); self.throw_err(1, &format!("Cannot read properties of {} (reading '{}')", if matches!(base, V::U) { "undefined" } else { "null" }, n)) }
+            V::O(_) => self.get_prop_recv(base, k, recv),
+            V::C(c) => {
+                let own = c.obj.get().and_then(|m| m.borrow().props.at(k).map(|(_, x)| x.clone()));
+                match own { Some(V::Acc(a)) => self.call_getter(a.0.clone(), recv), _ => self.get_prop(base, k) }
+            }
+            _ => self.get_prop(base, k),
+        }
+    }
+    // super.x = v: запись идёт как [[Set]] базы с получателем this; в строгом режиме отказ — TypeError
+    pub(super) fn super_put(&mut self, base: &V, k: u32, v: V, recv: &V, strict: bool) {
+        if matches!(base, V::U | V::N) { let n = self.keys[k as usize].clone(); self.throw_err(1, &format!("Cannot set properties of null (setting '{}')", n)); return; }
+        let ok = if matches!(base, V::O(_)) && matches!(recv, V::O(_)) { self.reflect_set(base, k, v, Some(recv)) } else {
+            let own = match base { V::O(m) => m.borrow().props.at(k).map(|(_, x)| x.clone()), V::C(c) => c.obj.get().and_then(|m| m.borrow().props.at(k).map(|(_, x)| x.clone())), _ => None };
+            let st = match own { Some(V::Acc(a)) => Some(a.1.clone()), Some(_) => None, None => self.find_setter(base, k) };
+            match st {
+                Some(V::U) | Some(V::H) => false,
+                Some(s) => { self.call_setter(s, recv, v); self.exc.is_none() }
+                None => { self.set_prop(recv, k, v); true }
+            }
+        };
+        self.ro_fail = None;
+        if self.exc.is_none() && !ok && strict { let n = self.keys[k as usize].clone(); self.throw_err(1, &format!("Cannot assign to read only property '{}' of object", n)); }
+    }
     pub(super) fn del_prop(&mut self, o: &V, k: u32) -> bool {
         match o {
             V::O(m) => {
