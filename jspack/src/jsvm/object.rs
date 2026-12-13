@@ -313,7 +313,7 @@ impl VM {
         if let Some(t) = self.fn_obj(o, k) { return self.own_has(&t, k); }
         match o {
             V::O(m) => { let mb = m.borrow(); if mb.props.pos(k).is_some() { return true; } if let Kind::Prim(V::S(s)) = &mb.kind { if k == self.k_length { return true; } let t = &self.keys[k as usize]; if is_index(t) && t.parse::<usize>().unwrap() < s.encode_utf16().count() { return true; } } if let Kind::Typed(t) = &mb.kind { let ks = &self.keys[k as usize]; if is_index(ks) { return ks.parse::<usize>().map_or(false, |i| !matches!(t.get(i), V::U)); } } if let Kind::Proxy(p) = &mb.kind { let t = p.0.clone(); drop(mb); return self.own_has(&t, k); } false }
-            V::C(c) => k == self.kk.prototype || c.obj.get().map_or(false, |m| m.borrow().props.pos(k).is_some()),
+            V::C(c) => (k == self.kk.prototype && self.fn_has_proto(c)) || c.obj.get().map_or(false, |m| m.borrow().props.pos(k).is_some()),
             V::Re(r) => &*self.keys[k as usize] == "lastIndex" || r.obj.get().map_or(false, |m| m.borrow().props.pos(k).is_some()),
             V::A(a) => k == self.k_length || { let s = &self.keys[k as usize]; is_index(s) && s.parse::<usize>().ok().and_then(|i| a.borrow().get(i).map(|x| !matches!(x, V::H))).unwrap_or(false) } || self.arr_extra(a).map_or(false, |ps| ps.iter().any(|(x, _)| *x == k)),
             V::S(s) => k == self.k_length || { let t = &self.keys[k as usize]; is_index(t) && t.parse::<usize>().unwrap() < s.encode_utf16().count() },
@@ -369,10 +369,14 @@ impl VM {
     pub(super) fn fobj(&self, c: &Rc<Clo>) -> Rc<RefCell<Obj>> {
         c.obj.get_or_init(|| Rc::new(RefCell::new(Obj { props: Props::default(), proto: self.fproto(c), kind: Kind::Plain, hidden: Hidden::new() }))).clone()
     }
+    // у стрелок, async-функций и методов (кроме генераторов) своего свойства prototype нет
+    pub(super) fn fn_has_proto(&mut self, c: &Rc<Clo>) -> bool {
+        let f = &self.fns[c.fid as usize]; !(f.arrow || f.kind & 3 == 2 || (f.kind & 5 == 4))
+    }
     pub(super) fn fn_prototype(&mut self, c: &Rc<Clo>) -> V {
         let o = self.fobj(c); let kp = self.kk.prototype;
         if let Some((_, v)) = o.borrow().props.at(kp) { return v.clone(); }
-        { let f = &self.fns[c.fid as usize]; if f.arrow || f.kind & 3 == 2 { return V::U; } }
+        if !self.fn_has_proto(c) { return V::U; }
         let p = new_o(&self.pr.object, Kind::Plain);
         if let V::O(pm) = &p { let kc = self.kk.constructor; pm.borrow_mut().props.push((kc, V::C(c.clone()))); pm.borrow_mut().hidden.push(kc); }
         let mut ob = o.borrow_mut(); ob.props.push((kp, p.clone())); ob.hidden.push(kp);
@@ -448,7 +452,7 @@ impl VM {
                 if found.is_none() { let sl = if let Kind::Prim(V::S(s)) = &m.borrow().kind { Some(s.encode_utf16().count()) } else { None };
                     if let Some(n) = sl { let t = &self.keys[k as usize]; if k == self.k_length { found = Some((V::F(n as f64), false, false, false)); } else if is_index(t) && t.parse::<usize>().unwrap() < n { let v = self.get_prop(o, k); found = Some((v, true, false, false)); } } } }
             V::C(c) => {
-                if k == self.kk.prototype { let pv = self.fn_prototype(c); let m = self.fobj(c); let (w, cf) = { let mb = m.borrow(); (!mb.is_ro(k), !mb.is_nc(k)) }; found = Some((pv, false, w, cf && false)); }
+                if k == self.kk.prototype && self.fn_has_proto(c) { let pv = self.fn_prototype(c); let m = self.fobj(c); let (w, cf) = { let mb = m.borrow(); (!mb.is_ro(k), !mb.is_nc(k)) }; found = Some((pv, false, w, cf && false)); }
                 else { found = c.obj.get().and_then(|m| from_obj(m)); if found.is_none() && (k == self.kk.name || k == self.k_length) { let v = self.get_prop(o, k); found = Some((v, false, false, true)); } }
             }
             V::Re(r) => found = r.obj.get().and_then(|m| from_obj(m)),

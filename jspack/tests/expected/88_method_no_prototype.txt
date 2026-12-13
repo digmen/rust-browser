@@ -1,0 +1,8 @@
+false false undefined
+false false false false
+true true true true
+length,name length,name
+false false
+TypeError
+TypeError
+object object
