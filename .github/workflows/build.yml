@@ -58,7 +58,6 @@ jobs:
           JSVM_DEFER=0 bash jspack/tests/run.sh -v > /tmp/def_off.txt 2>&1 || true
           # сколько операторов реально отложено на этих тестах
           for f in jspack/tests/js/[0-9]*.js; do cat jspack/tests/js/_prelude.js "$f" > /tmp/one.js; JSVM_DEFER=1 JSVM_DEFER_LOG=1 timeout 60 jspack/target/release/jsvm /tmp/one.js --dom 2>&1 >/dev/null | grep "^DEFER" || true; done | awk '{n+=$3; k++} END {print "ОТЛОЖЕНО операторов: " n " в " k " разборах"}'
-          cat jspack/tests/js/_prelude.js jspack/tests/js/01*.js > /tmp/two.js; JSVM_DEFER=1 JSVM_DEFER_LOG=2 jspack/target/release/jsvm /tmp/two.js --dom 2>&1 >/dev/null | grep -E "^(TN|EL|DEFER)" | sort | uniq -c | sort -rn | head -12
           grep "тестов пройдено" /tmp/def_on.txt /tmp/def_off.txt || true
           if diff /tmp/def_off.txt /tmp/def_on.txt > /tmp/def_diff.txt; then echo "СВЕРКА: РАВНО"; else echo "СВЕРКА: РАЗНО"; head -60 /tmp/def_diff.txt; exit 1; fi
         shell: bash
