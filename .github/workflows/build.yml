@@ -41,6 +41,7 @@ jobs:
         env:
           TMO: 300
           JSVM: target/release/jsvm
+          VERBOSE: 1
         run: bash jspack/tests/mem/run.sh || true
       # Официальный набор test262: только печать процентов и артефакт, шаг не роняет job
       - name: test262 (только печать)
