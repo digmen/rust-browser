@@ -143,8 +143,16 @@ pub(super) fn to_fixed(x: f64, d: usize) -> String {
     if !x.is_finite() || x.abs() >= 1e21 { return num_str(x); }
     if x == 0.0 { return format!("{:.*}", d, 0.0f64); }
     if x < 0.0 { return format!("-{}", to_fixed(-x, d)); }
-    let y = x * 10f64.powi(d as i32);
-    if y.fract() == 0.5 && y < 4.0e15 { let n = (y.trunc() + 1.0) as u64; let s = format!("{:0w$}", n, w = d + 1); return if d == 0 { s } else { format!("{}.{}", &s[..s.len() - d], &s[s.len() - d..]) }; }
+    // ровно посередине между двумя значениями выбирается большее (Rust округляет к чётному); точная запись числа даёт настоящую середину
+    let ex = if (x * 10f64.powi(d as i32)).fract() == 0.5 { format!("{:.*}", 1100, x) } else { String::new() };
+    if let Some((ip, fp)) = ex.split_once('.') {
+        if fp.len() > d && fp.as_bytes()[d] == b'5' && fp[d + 1..].bytes().all(|b| b == b'0') {
+            let mut ds: Vec<u8> = ip.bytes().chain(fp.bytes().take(d)).collect(); let mut i = ds.len();
+            loop { if i == 0 { ds.insert(0, b'1'); break; } i -= 1; if ds[i] == b'9' { ds[i] = b'0'; } else { ds[i] += 1; break; } }
+            let s = String::from_utf8(ds).unwrap(); let k = s.len() - d;
+            return if d == 0 { s } else { format!("{}.{}", &s[..k], &s[k..]) };
+        }
+    }
     format!("{:.*}", d, x)
 }
 thread_local! { pub(super) static DEFAULT_HINT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }

@@ -276,11 +276,16 @@ impl VM {
                     if k == self.kk.prototype && matches!(o, V::C(_)) { sync!(); self.throw_err(1, "Cannot redefine property: prototype"); check!(); }
                     if b == 0 { self.define_own(&o, k, fv, true); if self.keys[k as usize].starts_with("\u{1}#") { let om = match &o { V::O(m) => Some(m.clone()), V::C(c) => Some(self.fobj(c)), _ => None }; if let Some(m) = om { m.borrow_mut().set_flag(k, RO_BIT, true); } } } else { self.init_acc(&o, k, b - 1, fv); let o = if let V::C(c) = &o { V::O(self.fobj(c)) } else { o }; if let V::O(m) = &o { let mut mb = m.borrow_mut(); if !mb.hidden.contains(&k) { mb.hidden.push(k) } } }
                 }
+                Op::ClsExt if a == 1 => {
+                    // обычный класс: prototype не записываемый и не настраиваемый
+                    let cv = pop!();
+                    if let V::C(cl) = &cv { let kp = self.kk.prototype; self.fn_prototype(cl); let m = self.fobj(cl); let mut mb = m.borrow_mut(); mb.set_flag(kp, RO_BIT, true); mb.set_flag(kp, NC_BIT, true); }
+                }
                 Op::ClsExt => {
                     let sv = pop!(); let cv = pop!(); sync!();
                     if !matches!(sv, V::N) && !self.is_ctor(&sv) { let d = self.to_str(&sv); self.throw_err(1, &format!("Class extends value {} is not a constructor or null", d)); check!(); }
                     let pp = if matches!(sv, V::N) { V::N } else { let kp = self.kk.prototype; self.get_prop(&sv, kp) }; check!(); if !matches!(pp, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_) | V::N) { let d = self.to_str(&pp); self.throw_err(1, &format!("Class extends value does not have valid prototype property {}", d)); check!(); }
-                    if let V::C(cl) = &cv { let p = self.fn_prototype(cl); if let V::O(pm) = &p { pm.borrow_mut().proto = pp; } if !matches!(sv, V::N) { self.fobj(cl).borrow_mut().proto = sv; } }
+                    if let V::C(cl) = &cv { let p = self.fn_prototype(cl); if let V::O(pm) = &p { pm.borrow_mut().proto = pp; } if !matches!(sv, V::N) { self.fobj(cl).borrow_mut().proto = sv; } { let kp = self.kk.prototype; let m = self.fobj(cl); let mut mb = m.borrow_mut(); mb.set_flag(kp, RO_BIT, true); mb.set_flag(kp, NC_BIT, true); } }
                 }
                 Op::SuperCall => {
                     let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { if self.exc.is_none() { self.throw_err(1, "Spread syntax requires an iterable"); } Vec::new() } }; check!(); let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize };

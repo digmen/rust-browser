@@ -51,3 +51,20 @@ class P0 {} class Q extends P0 { constructor() { try { return 0; } catch (e) {} 
 try { new Q(); } catch (e) { p(e.constructor.name); }
 class Q2 extends P0 { constructor() { try { return undefined; } finally { super(); } } }
 p(typeof new Q2());
+// prototype у класса не записывается и не настраивается
+class R1 {} class R2 extends P0 {}
+[R1, R2].forEach(function (K) { var d = Object.getOwnPropertyDescriptor(K, "prototype"); p(d.writable + "," + d.enumerable + "," + d.configurable); });
+function Fn1() {} var d1 = Object.getOwnPropertyDescriptor(Fn1, "prototype"); p(d1.writable + "," + d1.enumerable + "," + d1.configurable);
+// Object.create / defineProperties: null, строка, функция и RegExp как набор описаний
+try { Object.create({}, null); } catch (e) { p(e.constructor.name); }
+try { Object.create({}, "hello"); } catch (e) { p(e.constructor.name); }
+var pf = function () {}; pf.prop = { value: 12, enumerable: true };
+p(Object.create({}, pf).prop);
+var order = [];
+var dp = {}; Object.defineProperty(dp, "a", { get() { order.push("a"); return { value: 1 }; }, enumerable: true });
+Object.defineProperty(dp, "b", { get() { order.push("b"); throw new RangeError("x"); }, enumerable: true });
+var tgt = {};
+try { Object.defineProperties(tgt, dp); } catch (e) { p(e.constructor.name + "|" + order.join() + "|" + tgt.hasOwnProperty("a")); }
+var sy = Symbol("t"); var sp = { [sy]: { value: 3 } };
+p(Object.defineProperties({}, sp)[sy]);
+p((1.45).toFixed(1) + " " + (2.5).toFixed(0) + " " + (0.5).toFixed(0) + " " + (1.005).toFixed(2));

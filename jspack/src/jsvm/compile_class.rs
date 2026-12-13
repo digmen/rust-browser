@@ -63,6 +63,7 @@ impl Comp {
         let fid = self.func(&f, false); self.e(Op::Closure, fid); self.store(&cn, false);
         if let Some(nm) = &inner { self.load(&cn); self.declaring = true; self.store(nm, false); self.declaring = false; self.tdz_done(&[nm.as_str()]); }
         if derived { self.load(&cn); self.load(&sn); self.e(Op::ClsExt, 0); }
+        else { self.load(&cn); self.e(Op::ClsExt, 1); }
         // вычисляемые ключи полей считаются один раз при определении класса, в порядке записи вместе с методами
         let mut ck: FxHashMap<usize, String> = FxHashMap::default();
         let order: Vec<&Value> = c["body"]["body"].as_array().unwrap().iter().filter(|m| (ty(m) == "MethodDefinition" && m["kind"] != "constructor") || ((ty(m) == "PropertyDefinition" || ty(m) == "AccessorProperty") && tru(&m["computed"]))).collect();

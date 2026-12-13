@@ -219,7 +219,7 @@ impl VM {
             OCreate => {
                 let p = a(0); if !matches!(p, V::O(_) | V::C(_) | V::N | V::A(_)) { return self.throw_err(1, "Object prototype may only be an Object or null"); }
                 let o = new_o(&p, Kind::Plain);
-                if let d @ V::O(_) = a(1) { for k in self.own_keys(&d, true) { let x = self.get_prop(&d, k); self.define_by_desc(&o, k, &x); } }
+                if !matches!(a(1), V::U) { self.define_props(&o, &a(1)); if self.exc.is_some() { return V::U; } }
                 o
             }
             ODefProp => {
@@ -229,8 +229,7 @@ impl VM {
             ODefProps => {
                 let o = a(0); let d = a(1);
                 if !matches!(o, V::O(_) | V::C(_) | V::A(_) | V::Nat(_) | V::Re(_)) { return self.throw_err(1, "Object.defineProperties called on non-object"); }
-                if matches!(d, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); }
-                for k in self.own_keys(&d, true) { let x = self.get_prop(&d, k); self.define_by_desc(&o, k, &x); if self.exc.is_some() { return V::U; } }
+                self.define_props(&o, &d); if self.exc.is_some() { return V::U; }
                 o
             }
             OGetDesc => { let k = self.prop_key(&a(1)); self.descriptor(&a(0), k) }
