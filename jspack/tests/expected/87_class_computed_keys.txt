@@ -1,0 +1,3 @@
+ka,kb,kc,kd,ke,defined,init-d,init-d,1,4,3,1,true,2,RangeError,ts,E,5,ks,s
+get next,call next,v1,call next,v2,call next
+get next,call next,v1,call next,v2,call next,get next,call next,call next,call next|1,2

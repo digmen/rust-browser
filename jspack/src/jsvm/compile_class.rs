@@ -60,7 +60,15 @@ impl Comp {
         let fid = self.func(&f, false); self.e(Op::Closure, fid); self.store(&cn, false);
         if ty(c) == "ClassDeclaration" { if let Some(nm) = c["id"]["name"].as_str() { self.load(&cn); self.declaring = true; self.store(nm, false); self.declaring = false; self.tdz_done(&[nm]); } }
         if derived { self.load(&cn); self.load(&sn); self.e(Op::ClsExt, 0); }
-        for m in meths {
+        // вычисляемые ключи полей считаются один раз при определении класса, в порядке записи вместе с методами
+        let mut ck: FxHashMap<usize, String> = FxHashMap::default();
+        let order: Vec<&Value> = c["body"]["body"].as_array().unwrap().iter().filter(|m| (ty(m) == "MethodDefinition" && m["kind"] != "constructor") || ((ty(m) == "PropertyDefinition" || ty(m) == "AccessorProperty") && tru(&m["computed"]))).collect();
+        for m in order {
+            if ty(m) != "MethodDefinition" {
+                self.cls.last_mut().unwrap().2 = tru(&m["static"]);
+                self.e(Op::True, 0); self.expr(&m["key"]); self.e(Op::ToKey, 0); self.e(Op::Nip, 0); let t = self.temp(); self.declare(&t); self.store(&t, false); ck.insert(m as *const Value as usize, t);
+                continue;
+            }
             let st = tru(&m["static"]); self.cls.last_mut().unwrap().2 = st;
             self.load(&cn); if !st { let k = self.name("prototype"); self.e(Op::GetProp, k); }
             let kind = match m["kind"].as_str() { Some("get") => 1, Some("set") => 2, _ => 0 };
@@ -70,7 +78,7 @@ impl Comp {
             match key { Some(k) => self.f().code.push(Ins { op: Op::InitMeth, a: k, b: kind }), None => self.f().code.push(Ins { op: Op::InitMethE, a: 0, b: kind }) }
             self.e(Op::Pop, 0);
         }
-        let def = |m: &Value| json!({"type":"ExpressionStatement","expression":{"type":" Def","obj":{"type":"ThisExpression"},"key":m["key"].clone(),"computed":m["computed"].clone(),
+        let def = |m: &Value| json!({"type":"ExpressionStatement","expression":{"type":" Def","obj":{"type":"ThisExpression"},"key":match ck.get(&(m as *const Value as usize)) { Some(t) => json!({"type":"Identifier","name":t}), None => m["key"].clone() },"computed":m["computed"].clone(),
             "value":if m["value"].is_null() { json!({"type":"Identifier","name":"undefined"}) } else { m["value"].clone() }}});
         if has_init {
             self.cls.last_mut().unwrap().2 = false;

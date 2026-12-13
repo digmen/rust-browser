@@ -128,11 +128,14 @@ impl VM {
         if let Some(e) = self.exc.take() { return GIn::Throw(e); }
         if !callable(&f) { let e = self.make_err(1, &format!("{} is not iterable", to_s(&src))); return GIn::Throw(e); }
         let it = match self.call_fn(&f, src.clone(), vec![]) { Some(x) => x, None => return GIn::Throw(self.exc.take().unwrap()) };
+        // метод next читается один раз при получении итератора
+        let kn = self.ks("next"); let next_m = self.get_prop(&it, kn);
+        if let Some(e) = self.exc.take() { return GIn::Throw(e); }
         let mut inp = GIn::Next(V::U);
         loop {
             let (name, arg) = match inp { GIn::Next(v) => ("next", v), GIn::Throw(e) => ("throw", e), GIn::Ret(v) => ("return", v) };
             let k = self.ks(name);
-            let m = self.get_prop(&it, k);
+            let m = if name == "next" { next_m.clone() } else { self.get_prop(&it, k) };
             if let Some(e) = self.exc.take() { return GIn::Throw(e); }
             if !callable(&m) {
                 return match name { "throw" => GIn::Throw(arg), "return" => GIn::Ret(arg), _ => { let e = self.make_err(1, "iterator.next is not a function"); GIn::Throw(e) } };
@@ -235,11 +238,14 @@ impl VM {
         }
         if !callable(&f) { let e = self.make_err(1, &format!("{} is not async iterable", to_s(&src))); return GIn::Throw(e); }
         let it = match self.call_fn(&f, src.clone(), vec![]) { Some(x) => x, None => return GIn::Throw(self.exc.take().unwrap()) };
+        // метод next читается один раз при получении итератора
+        let kn = self.ks("next"); let next_m = self.get_prop(&it, kn);
+        if let Some(e) = self.exc.take() { return GIn::Throw(e); }
         let mut inp = GIn::Next(V::U);
         loop {
             let (name, arg) = match inp { GIn::Next(v) => ("next", v), GIn::Throw(e) => ("throw", e), GIn::Ret(v) => ("return", v) };
             let k = self.ks(name);
-            let m = self.get_prop(&it, k);
+            let m = if name == "next" { next_m.clone() } else { self.get_prop(&it, k) };
             if let Some(e) = self.exc.take() { return GIn::Throw(e); }
             if !callable(&m) {
                 return match name {
