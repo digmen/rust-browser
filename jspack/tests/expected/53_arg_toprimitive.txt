@@ -1,0 +1,14 @@
+TypeError vo,ts
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+2,3 vo,ts,vo,ts,vo,ts,vo,ts,vo,ts,vo,ts,vo,ts,ok
+b ok
+-1
+false
+Infinity -Infinity 105 Infinity
+2

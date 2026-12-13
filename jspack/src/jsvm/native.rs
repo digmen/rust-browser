@@ -11,6 +11,13 @@ impl VM {
     }
     pub(super) fn native_inner(&mut self, n: Nat, this: V, args: &[V], nt: bool) -> V {
         use Nat::*;
+        // числовые аргументы-объекты: ToPrimitive один раз, до работы метода (valueOf/toString, TypeError)
+        let numpos: &[usize] = match n { Slice | Substring | Substr | Splice | At | CharAt | CharCodeAt | CodePointAt | Repeat | PadStart | PadEnd | ToSpliced | ArrWith => &[0, 1], IndexOf | LastIndexOf | Includes | StartsWith | EndsWith => &[1], Fill => &[1, 2], CopyWithin => &[0, 1, 2], _ => &[] };
+        if !numpos.is_empty() && numpos.iter().any(|&i| matches!(args.get(i), Some(V::O(_)))) {
+            let mut v2 = args.to_vec();
+            for &i in numpos { if let Some(V::O(_)) = args.get(i) { let x = self.num(&args[i]); if self.exc.is_some() { return V::U; } v2[i] = V::F(x); } }
+            return self.native_inner(n, this, &v2, nt);
+        }
         let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
         if matches!(n, ReTest | ReExec | Match | MatchAll | Replace | ReplaceAll | Split | Search | RegExpCtor) { return self.re_native(n, this, args); }
         if matches!(n, ReToString | ReSym(_) | ReStrNext | ReFlagGet(_) | ReFlagsGet | ReSourceGet) { return self.re_proto_native(n, this, args); }
@@ -50,9 +57,9 @@ impl VM {
         }
         else if n == Push && is_proxy(&this) { return self.px_push(&this, args); }
         if let Some(t) = ta_of(&this) { if let Some(v) = self.ta_arr_method(n, &this, t, args) { return v; } }
-        if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | IndexOf | LastIndexOf) && !matches!(this, V::A(_) | V::S(_)) && ta_of(&this).is_none() && !matches!(&this, V::O(o) if matches!(o.borrow().kind, Kind::Prim(_) | Kind::Map(_) | Kind::Set(_))) { return self.arr_generic(n, &this, args); }
+        if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | IndexOf | LastIndexOf) && !matches!(this, V::A(_) | V::S(_)) && ta_of(&this).is_none() && !matches!(&this, V::O(o) if match o.borrow().kind { Kind::Map(_) | Kind::Set(_) => n == ForEach, Kind::Prim(V::S(_)) => matches!(n, IndexOf | LastIndexOf), _ => false }) { return self.arr_generic(n, &this, args); }
         if let V::O(o) = &this {
-            let plain = !matches!(o.borrow().kind, Kind::Prim(_) | Kind::Map(_) | Kind::Set(_));
+            let plain = match o.borrow().kind { Kind::Map(_) | Kind::Set(_) => false, Kind::Prim(V::S(_)) => !matches!(n, Slice | IndexOf | LastIndexOf | Includes | At), _ => true };
             if plain && matches!(n, Slice | Join | IndexOf | LastIndexOf | Includes | ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | Find | FindIndex | At | Keys | Values | Entries) {
                 let Some(xs) = self.arr_like(&this) else { return V::U };
                 let t = arr(xs); if let Some(v) = self.arr_native(n, &t, args) { return v; }

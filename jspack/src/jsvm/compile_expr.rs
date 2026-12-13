@@ -30,6 +30,7 @@ impl Comp {
                 if e.get("regex").map_or(false, |r| !r.is_null()) { self.regexes.push(e["raw"].as_str().unwrap_or("").to_string()); let k = self.konst(K::S(e["raw"].as_str().unwrap_or("").to_string())); self.e(Op::Regex, k); return; }
                 if let Some(b) = e.get("bigint").and_then(|r| r.as_str()) { let v = big_parse(b).unwrap_or(0); let k = self.konst(K::Big(v)); self.e(Op::Const, k); return; }
                 match &e["value"] {
+                    Value::Null if e["raw"].as_str().map_or(false, |r| r != "null") => { let f = e["raw"].as_str().unwrap().replace('_', "").parse::<f64>().unwrap_or(f64::INFINITY); let k = self.konst(K::F(f)); self.e(Op::Const, k) }
                     Value::Null => self.e(Op::Null, 0), Value::Bool(b) => self.e(if *b { Op::True } else { Op::False }, 0),
                     Value::Number(n) => {
                         let f = n.as_f64().unwrap();
