@@ -1,4 +1,4 @@
-// Promise.allKeyed / allSettledKeyed (предложение «await dictionary»; в node 22 их нет, эталон по тексту предложения)
+// эталон вручную: в node 22 нет Promise.allKeyed (предложение «await dictionary»); ожидание по тексту предложения
 var s = Symbol('s');
 var input = { a: 1, b: Promise.resolve(2), c: { then: function (f) { f(3); } } };
 input[s] = Promise.resolve(4);

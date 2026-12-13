@@ -1,0 +1,7 @@
+1 allKeyed 1 allSettledKeyed
+true
+empty 0
+true
+rej no
+rejected 7 fulfilled 1
+true a,b,c 1 2 3 4 false
