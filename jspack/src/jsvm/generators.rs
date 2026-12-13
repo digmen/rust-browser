@@ -119,7 +119,8 @@ impl VM {
             let ky = self.ks("\u{1}ay"); let kd = self.ks("\u{1}ad");
             let (a, d) = (self.get_prop(&src, ky), self.get_prop(&src, kd));
             if let Some(e) = self.exc.take() { return GIn::Throw(e); }
-            if !matches!(a, V::U) || !matches!(d, V::U) {
+            let marked = if let V::O(o) = &src { let ob = o.borrow(); ob.props.pos(ky).is_some() || ob.props.pos(kd).is_some() } else { false };
+            if marked {
                 return if matches!(d, V::U) { self.ag_yield(a) } else { self.ag_delegate(d) };
             }
         }

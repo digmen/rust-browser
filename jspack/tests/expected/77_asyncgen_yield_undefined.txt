@@ -1,0 +1,12 @@
+TypeError
+TypeError
+TypeError
+TypeError
+p
+a q 5
+a1 {"done":false}
+c1 {"done":false}
+a2 {"value":5,"done":true}
+c2 {"done":false}
+c3 {"done":true}
+b {"value":{"x":42,"y":39},"done":true}
