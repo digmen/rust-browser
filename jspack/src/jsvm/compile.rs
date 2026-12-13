@@ -3,6 +3,8 @@ use super::*;
 
 // область имён функции: общая, чтобы лениво переводимые вложенные функции видели её имена и после выхода из объемлющей
 pub(super) const SELF_BIT: u32 = 1 << 31;
+// метка в consts: имя — привязка импорта модуля (чтение через ImpGet)
+pub(super) const IMP_BIT: u32 = 1 << 30;
 pub(super) struct Scope { pub(super) names: RefCell<FxHashMap<u32, u32>>, pub(super) consts: RefCell<FxHashSet<u32>>, pub(super) lexs: RefCell<FxHashSet<u32>>, pub(super) strict: bool, pub(super) arrow: bool, pub(super) params: std::cell::Cell<bool>, pub(super) fk: u8, pub(super) parent: Option<Rc<Scope>> }
 // отложенная функция: где её текст и в каких областях имён он переводится
 pub(super) struct LazyInfo {
@@ -73,7 +75,7 @@ pub(super) struct Comp { pub(super) iters: Vec<(usize, usize, String)>, pub(supe
     pub(super) fns: Vec<FnOut>, pub(super) fs: Vec<FnC>, pub(super) lazies: Vec<(u32, LazyInfo)>, pub(super) cur_src: Option<Rc<str>>, pub(super) cur_shift: i64, pub(super) slice: bool, pub(super) fn_base: usize, pub(super) bad: FxHashMap<String, usize>, pub(super) bad_nodes: usize, pub(super) last_top: Vec<(u32, u32)>,
     pub(super) unsup: FxHashMap<String, usize>, pub(super) unsup_nodes: usize, pub(super) chain: Vec<u32>, pub(super) tmp: u32, pub(super) regexes: Vec<String>,
     pub(super) cls: Vec<(Option<String>, Option<String>, bool)>, pub(super) privs: Vec<(u32, FxHashSet<String>)>, pub(super) npriv: u32, pub(super) ncls: u32, pub(super) fn_name: Option<String>, pub(super) meth_next: bool,
-    pub(super) decls: Vec<Decls>, pub(super) active: Vec<(usize, u32)>, pub(super) tdz: FxHashSet<(usize, u32)>, pub(super) tdz_hits: Vec<(usize, u32)>, pub(super) nochk: u32, pub(super) ovl: u32, pub(super) declaring: bool, pub(super) in_class: u32, pub(super) eval_sites: Vec<(Rc<Scope>, Vec<(Option<String>, Option<String>, bool)>, Vec<(u32, FxHashSet<String>)>)>, pub(super) eval_lvl: usize }
+    pub(super) decls: Vec<Decls>, pub(super) active: Vec<(usize, u32)>, pub(super) tdz: FxHashSet<(usize, u32)>, pub(super) tdz_hits: Vec<(usize, u32)>, pub(super) nochk: u32, pub(super) ovl: u32, pub(super) declaring: bool, pub(super) in_class: u32, pub(super) force_strict: bool, pub(super) has_imp: bool, pub(super) mod_imports: Vec<String>, pub(super) mod_id: Option<u32>, pub(super) eval_sites: Vec<(Rc<Scope>, Vec<(Option<String>, Option<String>, bool)>, Vec<(u32, FxHashSet<String>)>)>, pub(super) eval_lvl: usize }
 impl Comp {
     pub(super) fn name(&mut self, s: &str) -> u32 {
         if let Some(&i) = self.str_id.get(s) { return i; }
@@ -186,6 +188,8 @@ impl Comp {
             }
         }
         match r { Some((0, x)) => self.e(Op::Load, x), Some((d, x)) => self.e(Op::LoadUp, d << 16 | x), None => { let k = self.name(s); self.f().code.push(Ins { op: Op::GGet, a: k, b: 0 }) } }
+        // привязка импорта модуля: в ячейке ссылка на ячейку экспортёра, ImpGet её разыменовывает
+        if self.has_imp { if let Some((d, _)) = r { let id = self.name(s); let lvl = self.fs.len() - 1 - d as usize; if self.fs[lvl].sc.consts.borrow().contains(&(id | IMP_BIT)) { self.e(Op::ImpGet, id); } } }
     }
     // после создания замыкания: ячейки let/const, до объявления которых оно обращается, получают метку «не инициализировано»
     pub(super) fn tdz_mark(&mut self, mark: usize) {
@@ -328,7 +332,7 @@ impl Comp {
     pub(super) fn func_lazy(&mut self, node: &Value) -> u32 {
         let meth = std::mem::take(&mut self.meth_next);
         let fname = node["id"]["name"].as_str().map(String::from).or_else(|| self.fn_name.take()); self.fn_name = None;
-        let fname = match fname { Some(n) => self.name(&n), None => u32::MAX };
+        let fname = match fname { Some(n) => self.name(if n == "*default*" { "default" } else { n.as_str() }), None => u32::MAX };
         let arrow = ty(node) == "ArrowFunctionExpression";
         let strict = self.in_class > 0 || self.fs.last().map_or(false, |f| f.strict) || has_use_strict(&node["body"]);
         let ps = node["params"].as_array().unwrap();
@@ -352,16 +356,25 @@ impl Comp {
         let split;
         let node = if !program { match split_param_scope(node) { Some(n) => { split = n; &split } None => node } } else { node };
         let fname = node["id"]["name"].as_str().map(String::from).or_else(|| self.fn_name.take()); self.fn_name = None;
-        let fname = match fname { Some(n) => self.name(&n), None => u32::MAX };
+        let fname = match fname { Some(n) => self.name(if n == "*default*" { "default" } else { n.as_str() }), None => u32::MAX };
         let body = if program { node } else { &node["body"] };
         let arrow = ty(node) == "ArrowFunctionExpression";
-        let strict = self.in_class > 0 || self.fs.last().map_or(false, |f| f.strict) || (!tru(&node["expression"]) && has_use_strict(body));
+        let strict = self.in_class > 0 || (program && self.force_strict) || self.fs.last().map_or(false, |f| f.strict) || (!tru(&node["expression"]) && has_use_strict(body));
         self.fs.push(FnC { sc: Rc::new(Scope { names: RefCell::new(FxHashMap::default()), consts: RefCell::new(FxHashSet::default()), lexs: RefCell::new(FxHashSet::default()), strict, arrow, params: std::cell::Cell::new(false), fk: (node.get(" field").is_some() as u8) | ((node.get(" derived").is_some() as u8) << 1) | ((meth as u8) << 2), parent: self.fs.last().map(|f| f.sc.clone()) }), nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, strict, arrow, rest: false, kind: if program { 0 } else { (tru(&node["generator"]) as u8) | ((tru(&node["async"]) as u8) << 1) } });
         let exprbody = tru(&node["expression"]);
         let empty: Vec<Value> = Vec::new();
         let stmts: &[Value] = if exprbody { &empty } else { body["body"].as_array().unwrap() };
         let params: &[Value] = if program { &empty } else { node["params"].as_array().unwrap() };
         self.decls.push(scan_decls(params, stmts));
+        // верхний уровень модуля: имена импортов — неизменяемые привязки с чтением через ImpGet
+        if program && !self.mod_imports.is_empty() {
+            let names = std::mem::take(&mut self.mod_imports); self.has_imp = true;
+            for n in &names {
+                self.decls.last_mut().unwrap().fnl.insert(n.clone()); self.declare(n);
+                let id = self.name(n); let sc = self.f().sc.clone();
+                sc.consts.borrow_mut().insert(id); sc.consts.borrow_mut().insert(id | IMP_BIT);
+            }
+        }
         let mut pats = Vec::new();
         if !program {
             for (i, p) in node["params"].as_array().unwrap().iter().enumerate() {

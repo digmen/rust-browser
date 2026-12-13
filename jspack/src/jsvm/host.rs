@@ -25,6 +25,7 @@ pub(super) struct Host {
     pub(super) net_cbs: FxHashMap<u32, V>,
     pub(super) net_id: u32,
     pub(super) net_ready: Vec<(V, Option<net::Resp>)>,
+    pub(super) mods: Mods,
 }
 
 impl VM {

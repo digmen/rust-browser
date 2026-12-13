@@ -27,7 +27,7 @@ mod value; mod convert; mod arith; mod bigint; mod vm; mod object; mod iter; mod
 mod nat; mod native; mod setup; mod strings; mod collections; mod exec; mod regex; mod regexp_proto;
 mod direct_eval;
 mod proxy; mod cycles; mod async_loop; mod typed; mod date; mod generators;
-mod html; mod host; mod session; mod serve; mod cli; mod modes;
+mod html; mod host; mod session; mod serve; mod cli; mod modes; mod modules;
 
 use alloc::*;
 use prog::*;
@@ -61,5 +61,6 @@ use session::*;
 use serve::*;
 use cli::*;
 use modes::*;
+use modules::*;
 
 pub fn start() { main() }

@@ -25,6 +25,7 @@ pub(super) fn run() {
     // --load <папка>: записанная копия; --open <адрес>: живая страница из сети
     if let Some(dir) = args.opt("--load") { return open_page(&mut vm, cp, &args, &dir, false); }
     if let Some(url) = args.opt("--open") { return open_page(&mut vm, cp, &args, &url, true); }
+    if let Some(path) = args.opt("--module") { return module_main(&mut vm, cp, &args, &path); }
     program(&mut vm, &mut cp, &mut st, &args, plain, nofuse, reps);
 }
 
@@ -160,4 +161,22 @@ if yt_files > 0 {
     let mut u: Vec<_> = cp.unsup.iter().collect(); u.sort_by(|x, y| y.1.cmp(x.1));
     eprintln!("переведено, но исполнитель ещё не умеет: {} мест: {:?}", cp.unsup_nodes, &u[..u.len().min(15)]);
 }
+}
+
+// Режим модуля: `--module <путь|адрес> [--prelude a.js,b.js] [--dom]`.
+// Сначала обычные скрипты (обвязка test262), потом граф модулей с главным модулем, потом очередь задач.
+fn module_main(vm: &mut VM, cp: Comp, args: &Args, path: &str) {
+    vm.host.comp = Some(Box::new(cp));
+    if args.flag("--dom") { boot_dom(vm, args); }
+    if let Some(list) = args.opt("--prelude") {
+        for f in list.split(',').filter(|x| !x.is_empty()) {
+            let src = std::fs::read_to_string(f).unwrap();
+            if let Err(m) = vm.run_source(&src, "prelude", false) { print!("{}", vm.out); eprintln!("необработанное исключение: {}", m); std::process::exit(1); }
+        }
+    }
+    let r = vm.mod_main(path);
+    if let Err(e) = r { print!("{}", vm.out); let m = vm.to_str(&e).to_string(); eprintln!("необработанное исключение: {}", m); std::process::exit(1); }
+    vm.event_loop();
+    print!("{}", vm.out);
+    if let Some(e) = vm.exc.take() { eprintln!("необработанное исключение: {}", vm.to_str(&e)); std::process::exit(1); }
 }

@@ -76,21 +76,24 @@ fn first_diff(a: &Value, b: &Value, path: &mut String) -> bool {
 pub(super) static EARLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub(super) static EVAL_EARLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub(super) static EVAL_GLOBAL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0); // 1 = косвенный eval, 2 = Function
+// разбирать как модуль (import/export, строгий режим); выставляет загрузчик модулей на время разбора
+pub(super) static MODULE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub(super) static LAST_ERR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 fn parse_with(src: &str, text: &str, thr: u32, root: bool, cuts: &[(u32, u8)]) -> Option<Value> {
     let t = Instant::now();
     let alloc = Allocator::default();
-    let mut ret = Parser::new(&alloc, text, SourceType::script()).parse();
+    let st0 = if MODULE.load(std::sync::atomic::Ordering::Relaxed) { SourceType::mjs() } else { SourceType::script() };
+    let mut ret = Parser::new(&alloc, text, st0).parse();
     let alloc2 = Allocator::default();
     // только в режиме одиночной программы и только для текстов test262 с пометкой negative: (обычные программы разбираются как раньше)
-    let early = EARLY.load(std::sync::atomic::Ordering::Relaxed) && text.contains("negative:");
+    let early = MODULE.load(std::sync::atomic::Ordering::Relaxed) || (EARLY.load(std::sync::atomic::Ordering::Relaxed) && text.contains("negative:"));
     if early {
         // режим одиночной программы (test262): модульного запасного разбора нет, ранние ошибки проверяет семантический проход
         let mut errs: Vec<String> = ret.diagnostics.iter().map(|d| d.to_string()).collect();
         // ранние ошибки регулярных выражений-литералов: отдельный разбор с проверкой тел (дерево остаётся прежним)
         if errs.is_empty() && text.contains('/') {
             let a3 = Allocator::default();
-            let r3 = Parser::new(&a3, text, SourceType::script()).with_options(oxc::parser::ParseOptions { parse_regular_expression: true, ..Default::default() }).parse();
+            let r3 = Parser::new(&a3, text, st0).with_options(oxc::parser::ParseOptions { parse_regular_expression: true, ..Default::default() }).parse();
             errs = r3.diagnostics.iter().map(|d| d.to_string()).collect();
         }
         if errs.is_empty() { let sem = oxc::semantic::SemanticBuilder::new().with_check_syntax_error(true).build(&ret.program); errs = sem.diagnostics.iter().map(|d| d.to_string()).collect(); }

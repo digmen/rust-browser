@@ -231,6 +231,15 @@ impl VM {
                 Op::ToKey => { let bs = unsafe { &*top.sub(2) }; if matches!(bs, V::U | V::N) { let m = format!("Cannot read properties of {}", if matches!(bs, V::U) { "undefined" } else { "null" }); sync!(); self.throw_err(1, &m); check!(); } let x = last!(); if matches!(x, V::C(_)) { let xv = x.clone(); sync!(); let s = self.to_str(&xv); check!(); *last!() = V::S(s.into()); } else if matches!(x, V::O(_) | V::A(_) | V::Re(_)) { let xv = x.clone(); sync!(); let pv = self.to_prim(&xv, true); check!(); let kv = if let V::Sym(_) = pv { pv } else { let s = self.to_str(&pv); check!(); V::S(s.into()) }; *last!() = kv; } }
                 Op::PrivChk => { let o = last!().clone(); sync!(); if !self.own_has(&o, a) { self.throw_err(1, "Receiver must be an instance of the class that declares this private member"); check!(); } }
                 Op::Nip => { let v = pop!(); drop_v(pop!()); push!(v) }
+                // чтение привязки импорта модуля: ячейка хранит ссылку на ячейку экспортёра (живая привязка), до её инициализации — ReferenceError
+                Op::ImpGet => {
+                    let g = match last!() { V::Acc(acc) => match acc.0 { V::Nat(Nat::GSlot(s, i)) => Some((s, i)), _ => None }, _ => None };
+                    if let Some((s, i)) = g {
+                        let v = self.slot_get(s, i);
+                        if matches!(&v, V::S(t) if &**t == TDZ_MARK) { let m = format!("Cannot access '{}' before initialization", self.keys[a as usize]); sync!(); self.throw_err(4, &m); check!(); }
+                        else { set_v(last!(), v) }
+                    }
+                }
                 Op::MethodGet => { let o = last!().clone(); sync!(); let v = self.get_prop(&o, a); check!(); if matches!(v, V::U) { self.priv_brand(&o, a); check!(); } push!(v) }
                 Op::ProtoOf => { let h = pop!(); sync!(); let p = self.get_proto(&h); check!(); push!(p) }
                 Op::SGetP => { let o = pop!(); let t = pop!(); sync!(); let v = self.super_get(&o, a, &t); check!(); push!(v) }
