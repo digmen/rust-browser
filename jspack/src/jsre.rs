@@ -185,6 +185,7 @@ impl<'a> P<'a> {
             'p' | 'P' if self.u => {
                 if !self.eat('{') { return self.err("плохое \\p"); }
                 let st = self.i; while self.peek().map_or(false, |c| c != '}') { self.i += 1; }
+                if self.peek() != Some('}') { return self.err("незакрытое \\p{"); }
                 let name: String = self.s[st..self.i].iter().collect(); self.i += 1;
                 let r = prop_ranges(&name).ok_or_else(|| format!("свойство \\p{{{}}} не поддержано", name))?;
                 return Ok(Err(if c == 'P' { negate(&r) } else { r }));
@@ -248,25 +249,28 @@ impl<'a> P<'a> {
     }
 }
 
-fn prop_ranges(name: &str) -> Option<Vec<(u32, u32)>> {
-    // \p{...}: по признакам знаков Rust (приближённо к Unicode-категориям)
-    let f: fn(char) -> bool = match name {
-        "L" | "Letter" | "Alphabetic" | "Alpha" => |c| c.is_alphabetic(),
-        "Lu" | "Uppercase_Letter" | "Uppercase" => |c| c.is_uppercase(),
-        "Ll" | "Lowercase_Letter" | "Lowercase" => |c| c.is_lowercase(),
-        "N" | "Number" => |c| c.is_numeric(),
-        "Nd" | "Decimal_Number" | "digit" => |c| c.is_numeric() && c.to_digit(10).is_some() || ('\u{660}'..='\u{669}').contains(&c),
-        "White_Space" | "space" => |c| c.is_whitespace(),
-        "ASCII" => |c| c.is_ascii(),
-        "Any" => |_| true,
-        "Emoji" | "Extended_Pictographic" | "Emoji_Presentation" => |c| matches!(c as u32, 0x1f000..=0x1faff | 0x2600..=0x27bf | 0x2300..=0x23ff | 0x2b00..=0x2bff | 0x3030 | 0x303d | 0x3297 | 0x3299 | 0xa9 | 0xae | 0x203c | 0x2049 | 0x2122 | 0x2139 | 0x2194..=0x21aa),
-        _ => return None,
-    };
-    let mut out: Vec<(u32, u32)> = Vec::new();
-    for c in 0..=0x10ffffu32 {
-        if let Some(ch) = char::from_u32(c) { if f(ch) { match out.last_mut() { Some(l) if l.1 + 1 == c => l.1 = c, _ => out.push((c, c)) } } }
+// таблицы Юникода (tools/gen_uniprops.js): записи «длина, ключи через \n, 0, число диапазонов, диапазоны (длина-1, зазор) в varint»
+static UNIPROPS: &[u8] = include_bytes!("uniprops.bin");
+fn uni_lookup(key: &str) -> Option<Vec<(u32, u32)>> {
+    let d = UNIPROPS; let mut at = 0usize;
+    while at + 4 <= d.len() {
+        let n = u32::from_le_bytes([d[at], d[at + 1], d[at + 2], d[at + 3]]) as usize; let body = &d[at + 4..at + 4 + n]; at += 4 + n;
+        let z = body.iter().position(|&b| b == 0).unwrap();
+        if !std::str::from_utf8(&body[..z]).unwrap().split('\n').any(|k| k == key) { continue; }
+        let mut p = z + 1;
+        let mut vi = || { let mut v = 0u32; let mut sh = 0; loop { let b = body[p]; p += 1; v |= ((b & 127) as u32) << sh; if b < 128 { return v; } sh += 7; } };
+        let cnt = vi(); let mut out = Vec::with_capacity(cnt as usize); let mut prev = 0u32;
+        for _ in 0..cnt { let a = prev + vi(); let b = a + vi(); out.push((a, b)); prev = b + 1; }
+        return Some(out);
     }
-    Some(out)
+    None
+}
+// \p{Имя} (общая категория или двоичное свойство) и \p{Имя=Значение} (General_Category, Script, Script_Extensions); имена точные, с учётом регистра
+fn prop_ranges(name: &str) -> Option<Vec<(u32, u32)>> {
+    match name.split_once('=') {
+        None => uni_lookup(&format!("gc:{}", name)).or_else(|| uni_lookup(&format!("b:{}", name))),
+        Some((n, v)) => { let t = match n { "General_Category" | "gc" => "gc", "Script" | "sc" => "sc", "Script_Extensions" | "scx" => "scx", _ => return None }; uni_lookup(&format!("{}:{}", t, v)) }
+    }
 }
 
 fn count_caps(s: &[char]) -> (usize, bool) {

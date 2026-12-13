@@ -87,6 +87,12 @@ fn parse_with(src: &str, text: &str, thr: u32, root: bool, cuts: &[(u32, u8)]) -
     if early {
         // режим одиночной программы (test262): модульного запасного разбора нет, ранние ошибки проверяет семантический проход
         let mut errs: Vec<String> = ret.diagnostics.iter().map(|d| d.to_string()).collect();
+        // ранние ошибки регулярных выражений-литералов: отдельный разбор с проверкой тел (дерево остаётся прежним)
+        if errs.is_empty() && text.contains('/') {
+            let a3 = Allocator::default();
+            let r3 = Parser::new(&a3, text, SourceType::script()).with_options(oxc::parser::ParseOptions { parse_regular_expression: true, ..Default::default() }).parse();
+            errs = r3.diagnostics.iter().map(|d| d.to_string()).collect();
+        }
         if errs.is_empty() { let sem = oxc::semantic::SemanticBuilder::new().with_check_syntax_error(true).build(&ret.program); errs = sem.diagnostics.iter().map(|d| d.to_string()).collect(); }
         if let Some(e) = errs.first() { *LAST_ERR.lock().unwrap() = e.clone(); return None; }
     }
