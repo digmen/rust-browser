@@ -65,13 +65,13 @@ impl Comp {
         if has_init {
             self.cls.last_mut().unwrap().2 = false;
             let body: Vec<Value> = fields.iter().map(|m| def(m)).collect();
-            let fe = json!({"type":"FunctionExpression","params":[],"body":{"type":"BlockStatement","body":body}});
+            let fe = json!({"type":"FunctionExpression","params":[]," field":true,"body":{"type":"BlockStatement","body":body}});
             let fid = self.func(&fe, false); self.e(Op::Closure, fid); self.store(&inm, false);
         }
         self.cls.last_mut().unwrap().2 = true;
         for m in statics {
             let body = if ty(m) == "StaticBlock" { m["body"].clone() } else { json!([def(m)]) };
-            let call = json!({"type":"CallExpression","callee":{"type":"MemberExpression","object":{"type":"FunctionExpression","params":[],"body":{"type":"BlockStatement","body":body}},
+            let call = json!({"type":"CallExpression","callee":{"type":"MemberExpression","object":{"type":"FunctionExpression","params":[]," field":true,"body":{"type":"BlockStatement","body":body}},
                 "property":{"type":"Identifier","name":"call"},"computed":false},"arguments":[{"type":"Identifier","name":cn}]});
             self.expr_drop(&call);
         }

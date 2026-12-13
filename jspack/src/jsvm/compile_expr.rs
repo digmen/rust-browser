@@ -213,7 +213,7 @@ impl Comp {
                 // прямой eval: имя eval, без распыления; места вызова запоминают области имён (см. direct_eval.rs)
                 if ty(e) == "CallExpression" && ty(c) == "Identifier" && c["name"] == "eval" && !tru(&e["optional"]) && !Self::has_spread(args) {
                     self.expr(c); self.args(args);
-                    let sc = self.snap_scope(); self.eval_sites.push(sc); let site = (self.eval_sites.len() - 1) as u32;
+                    let sc = self.snap_scope(); self.eval_sites.push((sc, self.cls.clone())); let site = (self.eval_sites.len() - 1) as u32;
                     self.f().code.push(Ins { op: Op::EvalCall, a: args.len() as u32, b: site });
                     return;
                 }

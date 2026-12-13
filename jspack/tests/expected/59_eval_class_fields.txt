@@ -1,0 +1,8 @@
+7 7
+SyntaxError false
+SyntaxError
+undefined
+undefined
+8 A undefined
+5
+undefined function

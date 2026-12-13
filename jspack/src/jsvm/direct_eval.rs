@@ -29,14 +29,59 @@ fn keep_completion(v: &mut Value, skip_directives: bool) {
     }
 }
 
+// ссылка на arguments (0), вызов super() (1), new.target (2) или любой super (3) вне вложенных обычных функций
+fn eval_uses(v: &Value, what: u8) -> bool {
+    match v {
+        Value::Array(xs) => xs.iter().any(|x| eval_uses(x, what)),
+        Value::Object(m) => {
+            let t = m.get("type").and_then(|t| t.as_str()).unwrap_or("");
+            match t {
+                "FunctionExpression" | "FunctionDeclaration" => return false,
+                "Identifier" => return what == 0 && m.get("name").and_then(|n| n.as_str()) == Some("arguments"),
+                "CallExpression" if what == 1 && ty(&v["callee"]) == "Super" => return true,
+                "MetaProperty" => return what == 2 && v["meta"]["name"] == "new",
+                "Super" => return what == 3,
+                _ => {}
+            }
+            m.iter().any(|(k, x)| {
+                if matches!(*k, "property" if t == "MemberExpression" && !tru(&v["computed"])) || (*k == "key" && !tru(&v["computed"])) { return false; }
+                matches!(x, Value::Object(_) | Value::Array(_)) && eval_uses(x, what)
+            })
+        }
+        _ => false,
+    }
+}
+
+// разбор текста eval как тела метода: так принимаются new.target и super.x, которых нет в обычной программе
+fn parse_as_method(src: &str) -> Option<Value> {
+    let wrapped = format!("({{m(){{{}\n}}}})", src);
+    let mut t = parse_tree_opt(&wrapped, 0, false)?;
+    let props = t["body"][0]["expression"]["expression"]["properties"].as_array()?;
+    if props.len() != 1 || t["body"].as_array()?.len() != 1 { return None; }
+    let body = props[0]["value"]["body"]["body"].clone();
+    if let Some(b) = t.get_mut("body") { *b = body; }
+    Some(t)
+}
+
 impl VM {
     pub(super) fn direct_eval(&mut self, args: Vec<V>, site: u32, me: &Rc<Frame>) -> V {
         let first = args.into_iter().next().unwrap_or(V::U);
         let V::S(src) = &first else { return first };
         let Some(mut cp) = self.host.comp.take() else { return self.throw_err(3, "eval is not available") };
-        let ee = EVAL_EARLY.swap(true, std::sync::atomic::Ordering::Relaxed); let pt = parse_tree_opt(src, 0, false); EVAL_EARLY.store(ee, std::sync::atomic::Ordering::Relaxed);
+        let (scope, cls) = cp.eval_sites[site as usize].clone();
+        // ближайшая не стрелочная функция места вызова: что в ней разрешено
+        let (mut fk, mut in_fn) = (0u8, false);
+        { let mut x = Some(scope.clone()); while let Some(sc) = x { if !sc.arrow { fk = sc.fk; in_fn = sc.parent.is_some(); break; } x = sc.parent.clone(); } }
+        let ee = EVAL_EARLY.swap(true, std::sync::atomic::Ordering::Relaxed);
+        let mut pt = parse_tree_opt(src, 0, false);
+        if pt.is_none() && in_fn && (src.contains("new.target") || src.contains("super")) { pt = parse_as_method(src); }
+        EVAL_EARLY.store(ee, std::sync::atomic::Ordering::Relaxed);
         let Some(mut tree) = pt else { self.host.comp = Some(cp); return self.throw_err(3, "Invalid or unexpected token") };
-        let scope = cp.eval_sites[site as usize].clone();
+        { let body = &tree["body"];
+          // в инициализаторе поля нельзя ни arguments, ни super(); super() можно только в конструкторе производного класса
+          let bad = (fk & 1 != 0 && eval_uses(body, 0)) || (fk & 2 == 0 && eval_uses(body, 1)) || (!in_fn && eval_uses(body, 2)) || (fk & 7 == 0 && eval_uses(body, 3));
+          if bad { self.host.comp = Some(cp); return self.throw_err(3, "Invalid or unexpected token"); } }
+        cp.cls = cls;
         let mut stmts: Vec<Value> = tree.get_mut("body").and_then(|b| b.as_array_mut()).map(|b| std::mem::take(b).into_vec()).unwrap_or_default();
         let body_probe = json!({"body": stmts.clone()});
         let strict = scope.strict || has_use_strict(&body_probe);
@@ -72,7 +117,7 @@ impl VM {
         let f0 = cp.fns.len();
         let nfid = cp.func(&node, false);
         cp.eval_lvl = 0;
-        cp.fs = saved;
+        cp.fs = saved; cp.cls = Vec::new();
         let mut stat = std::mem::take(&mut self.host.stat);
         install(self, &mut cp, f0, false, false, &mut stat);
         self.host.stat = stat;
