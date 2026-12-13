@@ -10,7 +10,7 @@ pub(super) enum Nat {
     Push, Pop, Shift, Unshift, Splice, Join, Reverse, Sort, ForEach, Map, Filter, Reduce, ReduceRight, ASome, Every, Find, FindIndex, FindLast, FindLastIndex,
     Fill, ToSorted, ToReversed, ToSpliced, ArrWith, Keys, Values, Entries, Flat, FlatMap, ArrToString, IsArray, ArrFrom, ArrOf,
     OKeys, OValues, OEntries, OAssign, OCreate, ODefProp, ODefProps, OGetDesc, OGetDescs, OGetNames, OGetSyms, OGetProto, OSetProto, ProtoGet, ProtoSet, RApply, RConstruct, RGet, RSet, RHas, RDelete, ROwnKeys, RDefProp, OIs, OFreeze(u8), OIsFrozen(u8), OFromEntries, OGroupBy,
-    HasOwn, ObjHasOwn, TplStr, StructClone, OToString, ValueOf, IsProtoOf, PropIsEnum,
+    HasOwn, ObjHasOwn, TplStr, StructClone, OToString, ValueOf, IsProtoOf, PropIsEnum, NumValueOf, BoolValueOf,
     FCall, FApply, FBind, FToString, RetGlobal, Noop,
     SymKeyFor, IsWF, ToWF, StrHtml(u8), NToString, ToFixed, NToPrec, NToExp, NIsSafe, NIsFinite, NIsNaN, NIsInt, ParseInt, ParseFloat, GIsNaN, GIsFinite, BoolToString,
     ObjectCtor, ArrayCtor, StringCtor, NumberCtor, BooleanCtor, FunctionCtor, RegExpCtor, ErrCtor(u8), SymbolCtor, MapCtor(bool), WMapCtor(bool), MGroupBy, DateCtor,

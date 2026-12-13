@@ -57,6 +57,9 @@ impl VM {
         }
         else if n == Push && is_proxy(&this) { return self.px_push(&this, args); }
         if let Some(t) = ta_of(&this) { if let Some(v) = self.ta_arr_method(n, &this, t, args) { return v; } }
+        if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight) && matches!(this, V::S(_) | V::B(_) | V::F(_)) {
+            let p = self.proto_of(&this); let bx = new_o(&p, Kind::Prim(this.clone())); return self.native_inner(n, bx, args, nt);
+        }
         if matches!(n, ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | IndexOf | LastIndexOf) && !matches!(this, V::A(_) | V::S(_)) && ta_of(&this).is_none() && !matches!(&this, V::O(o) if match o.borrow().kind { Kind::Map(_) | Kind::Set(_) => n == ForEach, Kind::Prim(V::S(_)) => matches!(n, IndexOf | LastIndexOf), _ => false }) { return self.arr_generic(n, &this, args); }
         if let V::O(o) = &this {
             let plain = match o.borrow().kind { Kind::Map(_) | Kind::Set(_) => false, Kind::Prim(V::S(_)) => !matches!(n, Slice | IndexOf | LastIndexOf | Includes | At), _ => true };
@@ -260,7 +263,8 @@ impl VM {
                 if let V::O(_) = &this { let t = self.get_prop(&this, self.kk.tostringtag); if let V::S(s) = t { return V::S(format!("[object {}]", s).into()); } }
                 V::S(format!("[object {}]", self.obj_tag(&this)).into())
             }
-            ValueOf => this,
+            ValueOf => if matches!(this, V::U | V::N) { self.throw_err(1, "Cannot convert undefined or null to object") } else { this },
+            NumValueOf | BoolValueOf => { let num = n == NumValueOf; match &this { V::F(_) if num => this, V::B(_) if !num => this, V::O(o) => match &o.borrow().kind { Kind::Prim(v @ V::F(_)) if num => v.clone(), Kind::Prim(v @ V::B(_)) if !num => v.clone(), _ => { return self.throw_err(1, if num { "Number.prototype.valueOf requires that 'this' be a Number" } else { "Boolean.prototype.valueOf requires that 'this' be a Boolean" }) } }, _ => self.throw_err(1, if num { "Number.prototype.valueOf requires that 'this' be a Number" } else { "Boolean.prototype.valueOf requires that 'this' be a Boolean" }) } }
             BigCtor => {
                 if nt { return self.throw_err(1, "BigInt is not a constructor"); }
                 let x = a(0); let x = if matches!(x, V::O(_) | V::A(_)) { self.to_prim(&x, false) } else { x };

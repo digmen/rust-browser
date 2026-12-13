@@ -154,6 +154,7 @@ impl VM {
             Nat::Match | Nat::MatchAll | Nat::Search | Nat::Replace | Nat::ReplaceAll | Nat::Split => {
                 let kind = match n { Nat::Match => 0, Nat::MatchAll => 1, Nat::Replace | Nat::ReplaceAll => 2, Nat::Search => 3, _ => 4 };
                 match self.str_re_dispatch(kind, n == Nat::ReplaceAll, &this, args) { None => return V::U, Some(Some(v)) => return v, Some(None) => {} }
+                let this = if matches!(this, V::S(_)) { this } else { let st = self.to_str(&this); if self.exc.is_some() { return V::U; } V::S(st) };
                 let s = Txt::of(&this);
                 if n == Nat::Split {
                     let lim = match a(1) { V::U => u32::MAX as usize, v => { let x = self.num(&v); if self.exc.is_some() { return V::U; } (x as i64 as u64 & 0xffff_ffff) as usize } };
@@ -162,7 +163,7 @@ impl VM {
                     match a(0) {
                         V::U => out.push(s.whole()),
                         sep => {
-                            let sep = Txt::of(&sep);
+                            let sep = if matches!(sep, V::S(_)) { sep } else { let st = self.to_str(&sep); if self.exc.is_some() { return V::U; } V::S(st) }; let sep = Txt::of(&sep);
                             if sep.len() == 0 { for i in 0..s.len() { out.push(s.sub(i, i + 1)); if out.len() == lim { break; } } return arr(out); }
                             let mut at = 0;
                             while let Some(i) = s.find(&sep, at) { out.push(s.sub(at, i)); if out.len() == lim { return arr(out); } at = i + sep.len(); }
@@ -172,7 +173,7 @@ impl VM {
                     out.truncate(lim); return arr(out);
                 }
                 // replace / replaceAll со строкой-образцом
-                let p = Txt::of(&a(0)); let mut ms = Vec::new(); let mut at = 0;
+                let p0 = if matches!(a(0), V::S(_)) { a(0) } else { let st = self.to_str(&a(0)); if self.exc.is_some() { return V::U; } V::S(st) }; let p = Txt::of(&p0); let mut ms = Vec::new(); let mut at = 0;
                 while let Some(i) = s.find(&p, at) { ms.push(vec![Some((i, i + p.len()))]); if n == Nat::Replace { break; } at = i + p.len().max(1); if at > s.len() { break; } }
                 self.replace_with(&s, ms, &a(1), &[])
             }

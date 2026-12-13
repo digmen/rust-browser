@@ -1,0 +1,11 @@
+
+object:false:true,object:false:true
+aa,bb,cc
+[object Number] [object Boolean] [object String]
+boolean true true
+TypeError
+TypeError
+true false true
+["","00","","","","22","33","44","60"] ["12","45"]
+["","-z"] ["x","y"]
+a+b

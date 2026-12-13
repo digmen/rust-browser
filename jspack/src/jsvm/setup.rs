@@ -31,8 +31,8 @@ impl VM {
             ("isWellFormed", IsWF), ("toWellFormed", ToWF), ("anchor", StrHtml(0)), ("big", StrHtml(1)), ("blink", StrHtml(2)), ("bold", StrHtml(3)), ("fixed", StrHtml(4)), ("fontcolor", StrHtml(5)), ("fontsize", StrHtml(6)), ("italics", StrHtml(7)), ("link", StrHtml(8)), ("small", StrHtml(9)), ("strike", StrHtml(10)), ("sub", StrHtml(11)), ("sup", StrHtml(12)),
             ("match", Match), ("matchAll", MatchAll), ("replace", Replace), ("replaceAll", ReplaceAll), ("split", Split), ("search", Search)]);
         self.define_own(&pr.string, it, V::Nat(StrIter), true);
-        meths(self, &pr.number, &[("toString", NToString), ("toFixed", ToFixed), ("toPrecision", NToPrec), ("toExponential", NToExp), ("valueOf", ValueOf), ("toLocaleString", NToString)]);
-        meths(self, &pr.boolean, &[("toString", BoolToString), ("valueOf", ValueOf)]);
+        meths(self, &pr.number, &[("toString", NToString), ("toFixed", ToFixed), ("toPrecision", NToPrec), ("toExponential", NToExp), ("valueOf", NumValueOf), ("toLocaleString", NToString)]);
+        meths(self, &pr.boolean, &[("toString", BoolToString), ("valueOf", BoolValueOf)]);
         meths(self, &pr.bigint, &[("toString", BigToString), ("toLocaleString", BigToString), ("valueOf", BigValueOf)]);
         { let tt = self.ks("\u{1}Symbol.toStringTag"); let pb = pr.bigint.clone(); self.define_own(&pb, tt, V::S("BigInt".into()), true); }
         meths(self, &pr.regexp, &[("test", ReTest), ("exec", ReExec), ("toString", ReToString)]);
