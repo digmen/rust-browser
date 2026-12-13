@@ -6,7 +6,16 @@ on:
   push:
     branches: [main, 'night/**']
   pull_request:
+  # Полный test262 (≈12 мин) — ночью, по кнопке (full=true) и при слиянии в main.
+  # На каждый обычный пуш идёт только быстрая часть (≈2 мин).
+  schedule:
+    - cron: '17 2 * * *'
   workflow_dispatch:
+    inputs:
+      full:
+        description: 'Гонять полный test262'
+        type: boolean
+        default: false
 
 jobs:
   # Движок JS на Linux: машина стартует быстрее macOS, тесты движка не зависят от окна.
@@ -52,6 +61,7 @@ jobs:
         run: bash jspack/tests/mem/run.sh || true
       # Официальный набор test262: только печать процентов и артефакт, шаг не роняет job
       - name: test262 (только печать)
+        if: github.event_name == 'schedule' || inputs.full == true || github.ref == 'refs/heads/main'
         continue-on-error: true
         env:
           JSVM: ${{ github.workspace }}/jspack/target/release/jsvm
@@ -59,7 +69,7 @@ jobs:
           JOBS: 4
         run: bash jspack/tests/t262/run.sh || true
       - name: test262 результат (артефакт)
-        if: always()
+        if: always() && (github.event_name == 'schedule' || inputs.full == true || github.ref == 'refs/heads/main')
         uses: actions/upload-artifact@v4
         with:
           name: test262-last
@@ -69,6 +79,7 @@ jobs:
           if-no-files-found: ignore
       # test262, тесты модулей ES (flags: [module]): свой счёт, только печать
       - name: test262 модули (только печать)
+        if: github.event_name == 'schedule' || inputs.full == true || github.ref == 'refs/heads/main'
         continue-on-error: true
         env:
           JSVM: ${{ github.workspace }}/jspack/target/release/jsvm
@@ -76,7 +87,7 @@ jobs:
           JOBS: 4
         run: bash jspack/tests/t262/run.sh --mod || true
       - name: test262 модули (артефакт)
-        if: always()
+        if: always() && (github.event_name == 'schedule' || inputs.full == true || github.ref == 'refs/heads/main')
         uses: actions/upload-artifact@v4
         with:
           name: test262-mod-last
