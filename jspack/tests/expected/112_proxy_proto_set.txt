@@ -1,0 +1,9 @@
+set x false|set y false
+{"a":1,"x":5,"y":{"z":1}}
+
+5
+true
+1
+{"a":1,"x":5,"y":{"z":1},"q":7}
+
+set x false|set y false|get x|has a|get a|set q false

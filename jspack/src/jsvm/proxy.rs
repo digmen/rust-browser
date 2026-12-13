@@ -419,6 +419,7 @@ impl VM {
                 let isobj = |v: &V| matches!(v, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_));
                 if !isobj(&t) || !isobj(&h) { return self.throw_err(1, "Cannot create proxy with a non-object as target or handler"); }
                 let proto = self.proto_of(&t);
+                self.n_proxy += 1;
                 let p = new_o(&proto, Kind::Proxy(Box::new((t, h))));
                 if n == Nat::ProxyCtor { return p; }
                 let rv = self.natd(Nat::ProxyRevoke, vec![p.clone()]);
