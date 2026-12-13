@@ -487,6 +487,8 @@ impl VM {
             _ => {}
         }
         let Some((v, en, wr, cf)) = found else { return V::U };
+        // пространство имён модуля: свойство-геттер ModGet выглядит данными (значение читается сейчас, TDZ даёт ReferenceError)
+        let (v, wr) = match &v { V::Acc(acc) if matches!(acc.0, V::Nat(Nat::ModGet(..))) => { let g = self.get_prop(o, k); if self.exc.is_some() { return V::U; } (g, true) } _ => (v, wr) };
         let d = new_o(&self.pr.object, Kind::Plain);
         let (kv, kg, kset, ke, kc, kw) = (self.kk.value, self.kk.get, self.kk.set, self.kk.enumerable, self.kk.configurable, self.kk.writable);
         if let V::O(dm) = &d {
