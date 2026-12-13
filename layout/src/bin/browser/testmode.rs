@@ -2,6 +2,7 @@
 //!
 //! Действия выполняются по порядку, после каждого печатается состояние страницы:
 //!   click:x,y   text:Подстрока   hover:x,y   scroll:y   wait:мс   type:текст   key:Имя   eval:js
+//!   nav:адрес   (разбор как в адресной строке: адрес или поиск)   back   forward   reload
 //! Отладочные переменные окружения: PROG_DBG, BAR_DBG, BOX_DBG, PIX_DBG, IMG_DBG, TEXT_DBG, SVG_ASCII.
 use crate::fonts::Typefaces;
 use crate::input;
@@ -20,7 +21,7 @@ fn dbg(name: &str) -> bool {
 }
 
 pub fn run(url: &str, actions: Vec<String>) {
-    let (tx, rx) = channel();
+    let (tx, mut rx) = channel();
     let t0 = Instant::now();
     let mut src = match source::open(url, VIEWPORT, move |ev| {
         let _ = tx.send(ev);
@@ -49,7 +50,62 @@ pub fn run(url: &str, actions: Vec<String>) {
     wait_done(&rx, &mut *src, &mut page, t0);
     let mut scroll = 0.0f32;
     let mut scene = show(&page, &mut faces, scroll);
+    // история переходов, как у окна: назад, вперёд, обновить
+    let mut current = if page.url.is_empty() { url.to_string() } else { page.url.clone() };
+    let mut history: Vec<String> = vec![];
+    let mut forward: Vec<String> = vec![];
     for action in actions {
+        let target = if let Some(typed) = action.strip_prefix("nav:") {
+            let u = crate::url::from_input(typed);
+            if u.is_empty() {
+                println!("переход: пустой адрес");
+                continue;
+            }
+            println!("переход: «{typed}» → {u}");
+            if u != current {
+                history.push(current.clone());
+                forward.clear();
+            }
+            Some(u)
+        } else if action == "back" {
+            let Some(u) = history.pop() else {
+                println!("назад: истории нет");
+                continue;
+            };
+            forward.push(current.clone());
+            println!("назад: {u}");
+            Some(u)
+        } else if action == "forward" {
+            let Some(u) = forward.pop() else {
+                println!("вперёд: истории нет");
+                continue;
+            };
+            history.push(current.clone());
+            println!("вперёд: {u}");
+            Some(u)
+        } else if action == "reload" {
+            println!("обновить: {current}");
+            Some(current.clone())
+        } else {
+            None
+        };
+        if let Some(u) = target {
+            // прежний движок закрывается до запуска нового, как в окне
+            drop(src);
+            match open_page(&u, &mut faces, t0) {
+                Some((s, r, p)) => {
+                    src = s;
+                    rx = r;
+                    page = p;
+                }
+                None => return,
+            }
+            scroll = 0.0;
+            current = if page.url.is_empty() { u } else { page.url.clone() };
+            println!("адресная строка: {current}");
+            scene = show(&page, &mut faces, scroll);
+            continue;
+        }
         let action = match action.strip_prefix("text:") {
             Some(t) => match click_on_text(&scene, t, scroll) {
                 Some(a) => a,
@@ -66,8 +122,33 @@ pub fn run(url: &str, actions: Vec<String>) {
         if !wait_done(&rx, &mut *src, &mut page, t0) {
             break;
         }
+        // страница сама сменила адрес (ссылка, history.pushState): строка адреса следует за ней
+        if !page.url.is_empty() && page.url != current {
+            history.push(std::mem::replace(&mut current, page.url.clone()));
+            forward.clear();
+            println!("адресная строка: {current}");
+        }
         scene = show(&page, &mut faces, scroll);
     }
+}
+
+/// Открывает страницу заново (переход): новый движок, первый кадр, пробное наведение.
+fn open_page(url: &str, faces: &mut Typefaces, t0: Instant) -> Option<(Box<dyn PageSource>, Receiver<Event>, Page)> {
+    let (tx, rx) = channel();
+    let mut src = match source::open(url, VIEWPORT, move |ev| {
+        let _ = tx.send(ev);
+    }) {
+        Ok(s) => s,
+        Err(e) => {
+            println!("{e}");
+            return None;
+        }
+    };
+    let mut page = first_frame(&rx, faces, t0, url)?;
+    src.set_idle();
+    src.pump(0.0);
+    wait_done(&rx, &mut *src, &mut page, t0);
+    Some((src, rx, page))
 }
 
 /// Ждёт первый кадр (он приходит без DONE), попутно показывая ход загрузки.
