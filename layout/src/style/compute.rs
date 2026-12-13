@@ -112,6 +112,7 @@ fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env:
     s.visible = parent.visible;
     // таблица внутри <center> не наследует центрирование текста (как в режиме совместимости у Chrome)
     s.text_align = if nd.tag == "table" && parent.text_align == 3 { 0 } else { parent.text_align };
+    s.text_transform = parent.text_transform;
     s.deco = parent.deco;
     s.list = parent.list;
     let pc = Ctx { fs: parent.font_size, rem: ROOT_FS.with(|r| *r.borrow()), vw: env.vw, vh: env.vh };
@@ -191,6 +192,14 @@ fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env:
         );
     if let Some(v) = kw(map, "visibility") {
         s.visible = v == "visible";
+    }
+    if let Some(v) = kw(map, "text-transform") {
+        s.text_transform = match v.as_str() {
+            "uppercase" => 1,
+            "lowercase" => 2,
+            "capitalize" => 3,
+            _ => 0,
+        };
     }
     if let Some(v) = kw(map, "text-align") {
         s.text_align = match v.as_str() {

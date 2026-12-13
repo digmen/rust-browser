@@ -2,12 +2,35 @@
 
 use super::*;
 
+/// Текст с учётом `text-transform` (0 — как есть, 1 — ЗАГЛАВНЫЕ, 2 — строчные, 3 — Каждое Слово С Заглавной).
+pub(super) fn transform_text(t: &str, mode: u8) -> String {
+    match mode {
+        1 => t.to_uppercase(),
+        2 => t.to_lowercase(),
+        3 => {
+            let mut out = String::with_capacity(t.len());
+            let mut start = true;
+            for c in t.chars() {
+                if start && c.is_alphabetic() {
+                    out.extend(c.to_uppercase());
+                } else {
+                    out.push(c);
+                }
+                start = c.is_whitespace() || c == '-' || c == '(';
+            }
+            out
+        }
+        _ => t.to_string(),
+    }
+}
+
 impl<'a> L<'a> {
     pub(super) fn collect_inline(&mut self, k: usize, cw: f32, out: &mut Vec<Pc>) {
         let st = self.st;
         if self.is_text(k) {
             let s = &st[k];
-            let t = &self.dom[k].text;
+            let shown = transform_text(&self.dom[k].text, s.text_transform);
+            let t: &String = &shown;
             let sp = self.fonts.width(" ", s.font_size, s.bold);
             let push_space = |out: &mut Vec<Pc>| {
                 if !matches!(out.last(), Some(Pc::Space { .. }) | None | Some(Pc::Br)) {

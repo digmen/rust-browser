@@ -161,9 +161,9 @@ impl<'a> L<'a> {
 
     pub(super) fn text_widths(&self, n: usize) -> (f32, f32) {
         let s = &self.st[n];
-        let t = &self.dom[n].text;
+        let shown = super::inline::transform_text(&self.dom[n].text, s.text_transform);
         let sp = self.fonts.width(" ", s.font_size, s.bold);
-        let words: Vec<&str> = t.split_whitespace().collect();
+        let words: Vec<&str> = shown.split_whitespace().collect();
         if words.is_empty() {
             return (0.0, 0.0);
         }

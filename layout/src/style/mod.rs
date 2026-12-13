@@ -183,6 +183,8 @@ pub struct Style {
     /// `overflow-wrap: break-word | anywhere` (и `word-break: break-word`): слово, не влезающее в строку, рвётся
     pub break_word: bool,
     pub text_align: u8,
+    /// `text-transform` (наследуется): 0 — нет, 1 — uppercase, 2 — lowercase, 3 — capitalize
+    pub text_transform: u8,
     /// линии `text-decoration` (биты: 1 — подчёркивание, 2 — надчёркивание, 4 — зачёркивание); передаются потомкам
     pub deco: u8,
     /// `list-style-type` (см. `ListType`), наследуется
@@ -250,6 +252,7 @@ impl Style {
             break_all: false,
             break_word: false,
             text_align: 0,
+            text_transform: 0,
             deco: 0,
             list: LIST_DISC,
             overflow_hidden: false,
