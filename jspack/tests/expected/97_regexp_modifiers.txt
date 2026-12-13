@@ -1,0 +1,14 @@
+true false true false
+true false false true false
+true false false true
+true true
+(?ii:a) SyntaxError
+(?-:a) SyntaxError
+(?i-i:a) SyntaxError
+(?i) SyntaxError
+(?x:a) SyntaxError
+(?i-:a) ok
+(?-i-m:a) SyntaxError
+(?i: SyntaxError
+(?-:a) SyntaxError
+1 --bB

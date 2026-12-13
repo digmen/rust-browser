@@ -16,10 +16,11 @@ enum Node {
     Back(usize),
     NamedBack(String),
     Look { n: Box<Node>, ahead: bool, neg: bool },
+    Mod { n: Box<Node>, ic: Option<bool>, ml: Option<bool>, da: Option<bool> },
 }
 
 #[derive(Debug, Clone)]
-struct Class { neg: bool, r: Vec<(u32, u32)> }
+struct Class { neg: bool, r: Vec<(u32, u32)>, ri: Option<Vec<(u32, u32)>> } // ri: набор для u+i (\w и \W с ſ и K)
 
 pub struct Regex {
     root: Node,
@@ -46,13 +47,15 @@ fn canon(c: u32, unicode: bool) -> u32 {
     // JS: без u — toUpperCase, если даёт один знак и не переводит не-ASCII в ASCII; с u — простое свёртывание (приближённо: строчная)
     let Some(ch) = char::from_u32(c) else { return c };
     if unicode {
-        let mut l = ch.to_lowercase(); let (Some(x), None) = (l.next(), l.next()) else { return c }; return x as u32;
+        // простое свёртывание: строчная от прописной (ſ → s, ς → σ)
+        let mut u = ch.to_uppercase(); let up = match (u.next(), u.next()) { (Some(x), None) => x, _ => ch };
+        let mut l = up.to_lowercase(); let (Some(x), None) = (l.next(), l.next()) else { return c }; return x as u32;
     }
     let mut u = ch.to_uppercase();
     match (u.next(), u.next()) { (Some(x), None) => { let x = x as u32; if c >= 128 && x < 128 { c } else { x } } _ => c }
 }
 
-struct P<'a> { s: &'a [char], i: usize, u: bool, ncap_total: usize, cap: usize, names: Vec<(String, usize)>, has_named: bool }
+struct P<'a> { s: &'a [char], i: usize, u: bool, wk: u8, ncap_total: usize, cap: usize, names: Vec<(String, usize)>, has_named: bool }
 
 impl<'a> P<'a> {
     fn peek(&self) -> Option<char> { self.s.get(self.i).copied() }
@@ -126,6 +129,23 @@ impl<'a> P<'a> {
                             self.cap += 1; let idx = self.cap; self.names.push((name, idx));
                             Node::Group(Box::new(self.alt()?), Some(idx))
                         }
+                        Some(c) if matches!(c, 'i' | 'm' | 's' | '-') => {
+                            // модификаторы (?ims-ims:...)
+                            let mut on = [false; 3]; let mut off = [false; 3]; let mut neg = false;
+                            loop {
+                                let Some(c) = self.peek() else { return self.err("нет закрывающей скобки") };
+                                if c == ':' { self.i += 1; break; }
+                                if c == '-' { if neg { return self.err("плохие модификаторы"); } neg = true; self.i += 1; continue; }
+                                let k = match c { 'i' => 0, 'm' => 1, 's' => 2, _ => return self.err("плохие модификаторы") };
+                                if on[k] || off[k] { return self.err("повтор модификатора"); }
+                                if neg { off[k] = true; } else { on[k] = true; }
+                                self.i += 1;
+                            }
+                            if !on.iter().chain(off.iter()).any(|&x| x) { return self.err("плохие модификаторы"); }
+                            let g = |k: usize| if on[k] { Some(true) } else if off[k] { Some(false) } else { None };
+                            let n = self.alt()?;
+                            Node::Mod { n: Box::new(n), ic: g(0), ml: g(1), da: g(2) }
+                        }
                         _ => return self.err("неизвестная группа"),
                     }
                 } else { self.cap += 1; let idx = self.cap; Node::Group(Box::new(self.alt()?), Some(idx)) };
@@ -162,10 +182,10 @@ impl<'a> P<'a> {
     // общая часть \-последовательностей вне и внутри класса; Err(ranges) — класс \d \w \s
     fn char_esc(&mut self, in_class: bool) -> Result<Result<u32, Vec<(u32, u32)>>, String> {
         let Some(c) = self.peek() else { return self.err("\\ в конце") };
-        self.i += 1;
+        self.i += 1; self.wk = 0;
         Ok(Ok(match c {
             'd' => return Ok(Err(DIGIT.to_vec())), 'D' => return Ok(Err(negate(DIGIT))),
-            'w' => return Ok(Err(WORD.to_vec())), 'W' => return Ok(Err(negate(WORD))),
+            'w' => { self.wk = 1; return Ok(Err(WORD.to_vec())) } 'W' => { self.wk = 2; return Ok(Err(negate(WORD))) }
             's' => return Ok(Err(SPACE.to_vec())), 'S' => return Ok(Err(negate(SPACE))),
             'n' => 10, 'r' => 13, 't' => 9, 'v' => 11, 'f' => 12,
             'c' => match self.peek() {
@@ -218,7 +238,13 @@ impl<'a> P<'a> {
             }
             _ => {}
         }
-        Ok(match self.char_esc(false)? { Ok(c) => self.lit(c), Err(r) => Node::Class(Box::new(Class { neg: false, r })) })
+        Ok(match self.char_esc(false)? { Ok(c) => self.lit(c), Err(r) => { let ri = self.walt(); Node::Class(Box::new(Class { neg: false, r, ri })) } })
+    }
+    // набор для \w / \W при u+i: слова включают ſ и K (канонизируются в s и k)
+    fn walt(&self) -> Option<Vec<(u32, u32)>> {
+        if !self.u || self.wk == 0 { return None; }
+        let mut w = WORD.to_vec(); w.push((0x17f, 0x17f)); w.push((0x212a, 0x212a));
+        Some(if self.wk == 1 { w } else { negate(&w) })
     }
     fn class_atom(&mut self) -> Result<Result<u32, Vec<(u32, u32)>>, String> {
         let c = self.peek().ok_or("класс не закрыт")?; self.i += 1;
@@ -226,7 +252,7 @@ impl<'a> P<'a> {
         Ok(Ok(c as u32))
     }
     fn class(&mut self) -> Result<Class, String> {
-        let neg = self.eat('^'); let mut r = Vec::new();
+        let neg = self.eat('^'); let mut r: Vec<(u32, u32)> = Vec::new(); let mut r2: Vec<(u32, u32)> = Vec::new(); let mut has_w = false;
         let add = |r: &mut Vec<(u32, u32)>, a: u32, b: u32, u: bool| {
             if !u && b > 0xffff { // без u знаки вне BMP — это пара суррогатов, каждая половина отдельно
                 for c in [a, b] { if c > 0xffff { let c = c - 0x10000; r.push((0xd800 + (c >> 10), 0xd800 + (c >> 10))); r.push((0xdc00 + (c & 0x3ff), 0xdc00 + (c & 0x3ff))); } else { r.push((c, c)); } }
@@ -239,13 +265,14 @@ impl<'a> P<'a> {
                 self.i += 1;
                 let b = self.class_atom()?;
                 match (a, b) {
-                    (Ok(x), Ok(y)) => { if x > y { return self.err("диапазон не по порядку"); } add(&mut r, x, y, self.u); }
+                    (Ok(x), Ok(y)) => { if x > y { return self.err("диапазон не по порядку"); } add(&mut r, x, y, self.u); add(&mut r2, x, y, self.u); }
                     (a, b) => { if self.u { return self.err("класс в диапазоне"); }
-                        for x in [a, Ok('-' as u32), b] { match x { Ok(c) => add(&mut r, c, c, self.u), Err(rs) => r.extend(rs) } } }
+                        for x in [a, Ok('-' as u32), b] { match x { Ok(c) => { add(&mut r, c, c, self.u); add(&mut r2, c, c, self.u); } Err(rs) => { r2.extend(rs.iter().copied()); r.extend(rs) } } } }
                 }
-            } else { match a { Ok(c) => add(&mut r, c, c, self.u), Err(rs) => r.extend(rs) } }
+            } else { match a { Ok(c) => { add(&mut r, c, c, self.u); add(&mut r2, c, c, self.u); } Err(rs) => { match self.walt() { Some(alt) => { has_w = true; r2.extend(alt); } None => r2.extend(rs.iter().copied()) } r.extend(rs); } } }
         }
-        Ok(Class { neg, r })
+        let ri = if has_w { Some(r2) } else { None };
+        Ok(Class { neg, r, ri })
     }
 }
 
@@ -320,14 +347,14 @@ impl Regex {
         let s: Vec<char> = pattern.chars().collect();
         let (ncap_total, has_named) = count_caps(&s);
         let u = f[4] || f[7];
-        let mut p = P { s: &s, i: 0, u, ncap_total, cap: 0, names: Vec::new(), has_named };
+        let mut p = P { s: &s, i: 0, u, wk: 0, ncap_total, cap: 0, names: Vec::new(), has_named };
         let mut root = p.alt()?;
         if p.i < s.len() { return p.err("лишняя скобка"); }
         let names = p.names;
         fn fix(n: &mut Node, names: &[(String, usize)]) -> Result<(), String> {
             match n {
                 Node::NamedBack(nm) => { let i = names.iter().find(|x| &x.0 == nm).ok_or_else(|| format!("нет группы {}", nm))?.1; *n = Node::Back(i); }
-                Node::Group(x, _) | Node::Rep { n: x, .. } | Node::Look { n: x, .. } => fix(x, names)?,
+                Node::Group(x, _) | Node::Rep { n: x, .. } | Node::Look { n: x, .. } | Node::Mod { n: x, .. } => fix(x, names)?,
                 Node::Seq(xs) | Node::Alt(xs) => for x in xs { fix(x, names)? },
                 _ => {}
             }
@@ -340,7 +367,7 @@ impl Regex {
 
     // поиск с позиции start; результат — пары (начало, конец) для каждой группы
     pub fn exec<T: Unit>(&self, s: &[T], start: usize) -> Option<Vec<Option<(usize, usize)>>> {
-        let mut m = M { re: self, s, caps: vec![usize::MAX; self.ncap * 2], steps: 0 };
+        let mut m = M { re: self, s, caps: vec![usize::MAX; self.ncap * 2], steps: 0, ic: self.icase, ml: self.multiline, da: self.dotall };
         let mut st = start;
         while st <= s.len() {
             if let Some(fs) = &self.first {
@@ -365,7 +392,7 @@ impl Regex {
         fn sz(n: &Node) -> usize {
             std::mem::size_of::<Node>() + match n {
                 Node::Class(c) => c.r.len() * 8 + 32,
-                Node::Group(x, _) | Node::Rep { n: x, .. } | Node::Look { n: x, .. } => sz(x),
+                Node::Group(x, _) | Node::Rep { n: x, .. } | Node::Look { n: x, .. } | Node::Mod { n: x, .. } => sz(x),
                 Node::Seq(xs) | Node::Alt(xs) => xs.iter().map(sz).sum(),
                 _ => 0,
             }
@@ -380,7 +407,7 @@ impl Unit for u8 { #[inline(always)] fn u(self) -> u32 { self as u32 } }
 impl Unit for u16 { #[inline(always)] fn u(self) -> u32 { self as u32 } }
 type K<'k, 'a, T> = &'k mut dyn FnMut(&mut M<'a, T>, usize) -> bool;
 
-struct M<'a, T> { re: &'a Regex, s: &'a [T], caps: Vec<usize>, steps: u64 }
+struct M<'a, T> { re: &'a Regex, s: &'a [T], caps: Vec<usize>, steps: u64, ic: bool, ml: bool, da: bool }
 
 fn line_term(c: u32) -> bool { matches!(c, 10 | 13 | 0x2028 | 0x2029) }
 fn is_word(c: u32) -> bool { matches!(c, 48..=57 | 65..=90 | 95 | 97..=122) }
@@ -398,14 +425,15 @@ impl<'a, T: Unit> M<'a, T> {
     fn one(&self, n: &Node, i: usize) -> Option<usize> {
         let (c, l) = self.at(i)?;
         let ok = match n {
-            Node::Char(x) => *x == c || (self.re.icase && canon(*x, self.re.unicode) == canon(c, self.re.unicode)),
-            Node::Any => self.re.dotall || !line_term(c),
+            Node::Char(x) => *x == c || (self.ic && canon(*x, self.re.unicode) == canon(c, self.re.unicode)),
+            Node::Any => self.da || !line_term(c),
             Node::Class(cl) => {
-                let mut hit = in_ranges(&cl.r, c);
-                if !hit && self.re.icase {
+                let rr = if self.ic && self.re.unicode { cl.ri.as_deref().unwrap_or(&cl.r) } else { &cl.r[..] };
+                let mut hit = in_ranges(rr, c);
+                if !hit && self.ic {
                     let k = canon(c, self.re.unicode);
-                    hit = in_ranges(&cl.r, k) || self.re.unicode && char::from_u32(c).map_or(false, |ch| ch.to_lowercase().all(|x| in_ranges(&cl.r, x as u32)))
-                        || cl.r.iter().any(|&(a, b)| b - a < 512 && (a..=b).any(|x| canon(x, self.re.unicode) == k));
+                    hit = in_ranges(rr, k) || self.re.unicode && char::from_u32(c).map_or(false, |ch| ch.to_lowercase().all(|x| in_ranges(rr, x as u32)))
+                        || rr.iter().any(|&(a, b)| b - a < 512 && (a..=b).any(|x| canon(x, self.re.unicode) == k));
                 }
                 hit != cl.neg
             }
@@ -416,15 +444,15 @@ impl<'a, T: Unit> M<'a, T> {
     fn word_at(&self, i: isize) -> bool {
         if i < 0 || i as usize >= self.s.len() { return false; }
         let c = self.s[i as usize].u();
-        is_word(c) || (self.re.icase && self.re.unicode && (c == 0x17f || c == 0x212a))
+        is_word(c) || (self.ic && self.re.unicode && (c == 0x17f || c == 0x212a))
     }
     fn m(&mut self, n: &Node, i: usize, k: K<'_, 'a, T>) -> bool {
         self.steps += 1;
         match n {
             Node::Empty => k(self, i),
             Node::Char(_) | Node::Any | Node::Class(_) => match self.one(n, i) { Some(l) => k(self, i + l), None => false },
-            Node::Start => if i == 0 || (self.re.multiline && line_term(self.s[i - 1].u())) { k(self, i) } else { false },
-            Node::End => if i == self.s.len() || (self.re.multiline && line_term(self.s[i].u())) { k(self, i) } else { false },
+            Node::Start => if i == 0 || (self.ml && line_term(self.s[i - 1].u())) { k(self, i) } else { false },
+            Node::End => if i == self.s.len() || (self.ml && line_term(self.s[i].u())) { k(self, i) } else { false },
             Node::WordB(want) => { let b = self.word_at(i as isize - 1) != self.word_at(i as isize); if b == *want { k(self, i) } else { false } }
             Node::Group(x, None) => self.m(x, i, k),
             Node::Group(x, Some(g)) => {
@@ -447,10 +475,23 @@ impl<'a, T: Unit> M<'a, T> {
                 if a == usize::MAX { return k(self, i); }
                 let len = b - a;
                 if i + len > self.s.len() { return false; }
-                let same = (0..len).all(|t| { let (x, y) = (self.s[a + t].u(), self.s[i + t].u()); x == y || (self.re.icase && canon(x, self.re.unicode) == canon(y, self.re.unicode)) });
+                let same = (0..len).all(|t| { let (x, y) = (self.s[a + t].u(), self.s[i + t].u()); x == y || (self.ic && canon(x, self.re.unicode) == canon(y, self.re.unicode)) });
                 if same { k(self, i + len) } else { false }
             }
             Node::NamedBack(_) => unreachable!(),
+            Node::Mod { n: x, ic, ml, da } => {
+                let old = (self.ic, self.ml, self.da);
+                self.ic = ic.unwrap_or(old.0); self.ml = ml.unwrap_or(old.1); self.da = da.unwrap_or(old.2);
+                let r = self.m(x, i, &mut |me: &mut M<'a, T>, j| {
+                    let inner = (me.ic, me.ml, me.da);
+                    me.ic = old.0; me.ml = old.1; me.da = old.2;
+                    let r = k(me, j);
+                    me.ic = inner.0; me.ml = inner.1; me.da = inner.2;
+                    r
+                });
+                self.ic = old.0; self.ml = old.1; self.da = old.2;
+                r
+            }
             Node::Look { n: x, ahead, neg } => {
                 let saved = self.caps.clone();
                 let hit = if *ahead { self.m(x, i, &mut |_, _| true) }
