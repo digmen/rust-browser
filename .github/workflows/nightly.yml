@@ -1,0 +1,73 @@
+# Ночной прогон: тесты движка, test262 и замеры памяти. Каждый раз дописывает строку в историю
+# и рисует график в итогах запуска (вкладка запуска -> Summary). История хранится в артефакте metrics-history.
+# Важно: по расписанию GitHub запускает только файл из главной ветки (main). Пока файл не в main,
+# запуск вручную: Actions -> nightly -> Run workflow, или правкой этого файла в ветке night/**.
+name: nightly
+
+on:
+  schedule:
+    - cron: '30 1 * * *'
+  workflow_dispatch:
+  push:
+    branches: ['night/**']
+    paths: ['.github/workflows/nightly.yml', '.github/scripts/metrics.py']
+
+concurrency:
+  group: nightly-metrics
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  metrics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: jspack
+      - name: Сборка движка JS (jsvm)
+        working-directory: jspack
+        run: cargo build --release
+      - name: Тесты движка JS
+        env:
+          TMO: 1800
+        run: |
+          bash jspack/tests/run.sh -v 2>&1 | tee /tmp/engine_full.txt || true
+          grep "тестов пройдено полностью" /tmp/engine_full.txt > /tmp/engine.txt || true
+      - name: test262
+        env:
+          JSVM: ${{ github.workspace }}/jspack/target/release/jsvm
+          TMO: 10
+          JOBS: 4
+        run: bash jspack/tests/t262/run.sh 2>&1 | tee /tmp/t262.txt || true
+      - name: Замеры памяти
+        env:
+          TMO: 300
+          JSVM: target/release/jsvm
+        run: bash jspack/tests/mem/run.sh 2>&1 | tee /tmp/mem.txt || true
+      - name: Прошлая история
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/prev
+          id=$(gh run list --workflow nightly.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId' || true)
+          if [ -n "$id" ] && [ "$id" != "null" ]; then gh run download "$id" -n metrics-history -D /tmp/prev || true; fi
+          ls -la /tmp/prev
+      - name: История и график
+        run: |
+          python3 .github/scripts/metrics.py /tmp/engine.txt /tmp/t262.txt /tmp/mem.txt /tmp/prev /tmp/out
+          cat /tmp/out/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Сохранить историю
+        uses: actions/upload-artifact@v4
+        with:
+          name: metrics-history
+          path: /tmp/out/metrics.json
+          retention-days: 90
