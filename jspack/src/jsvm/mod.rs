@@ -63,4 +63,4 @@ use serve::*;
 use cli::*;
 use modes::*;
 
-pub fn start() { main() }
+pub fn start() { no_huge_pages(); main() }

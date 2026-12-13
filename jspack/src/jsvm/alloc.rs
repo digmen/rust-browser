@@ -73,3 +73,14 @@ pub(super) fn vma_report() -> String {
 }
 #[cfg(target_os = "macos")]
 pub(super) fn vma_report() -> String { String::new() }
+
+// Выключить огромные страницы (THP) для процесса: аллокатор получает память большими областями, и ядро отдаёт по 2 МБ физической памяти
+// на первое же касание (замер CI: каждый запущенный генератор/async со стеком значений на 4 МБ держал 2 МБ вместо ~50 КБ).
+#[cfg(target_os = "linux")]
+pub(super) fn no_huge_pages() {
+    unsafe extern "C" { fn prctl(option: i32, a2: u64, a3: u64, a4: u64, a5: u64) -> i32; }
+    // PR_SET_THP_DISABLE = 41
+    unsafe { prctl(41, 1, 0, 0, 0); }
+}
+#[cfg(not(target_os = "linux"))]
+pub(super) fn no_huge_pages() {}
