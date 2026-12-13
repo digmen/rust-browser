@@ -13,6 +13,10 @@ LIMIT = int(os.environ.get('LIMIT', '0'))  # 0 = без ограничения �
 DIRS = ['language/expressions', 'language/statements', 'language/types', 'built-ins/Array', 'built-ins/Object',
         'built-ins/String', 'built-ins/Number', 'built-ins/Math', 'built-ins/JSON', 'built-ins/Map', 'built-ins/Set',
         'built-ins/Promise', 'built-ins/Symbol', 'built-ins/Proxy', 'built-ins/Reflect', 'built-ins/RegExp', 'built-ins/Date']
+# модули ES: отдельный прогон (run.sh --mod), свой счёт; обычный прогон такие тесты пропускает
+MODDIRS = ['language/module-code', 'language/import', 'language/export']
+MOD_SKIP = {'top-level-await', 'dynamic-import', 'import.meta', 'import-attributes', 'json-modules', 'import-bytes', 'immutable-arraybuffer'}
+MODMODE = False
 SKIP_FEATURES = {'Temporal', 'Atomics', 'SharedArrayBuffer', 'ShadowRealm', 'IsHTMLDDA', 'cross-realm', 'Intl.DurationFormat',
                  'Intl-enumeration', 'import-defer', 'source-phase-imports', 'FinalizationRegistry', 'WeakRef', 'host-gc-required',
                  'Atomics.waitAsync', 'immutable-arraybuffer', 'tail-call-optimization', 'json-parse-with-source'}
@@ -51,8 +55,12 @@ def harness(n):
 
 def run_one(path):
     src = read(path); d = meta(src); fl = d['flags']
-    if 'module' in fl or SKIP_FEATURES & set(d['features']): return ('skip', '')
+    if SKIP_FEATURES & set(d['features']): return ('skip', '')
+    if MODMODE:
+        if 'module' not in fl or MOD_SKIP & set(d['features']): return ('skip', '')
+    elif 'module' in fl: return ('skip', '')
     if os.path.basename(path).endswith('_FIXTURE.js'): return ('skip', '')
+    if MODMODE and 'raw' in fl: return ('skip', '')
     parts = []
     if 'raw' in fl: parts = [src]
     else:
@@ -61,9 +69,9 @@ def run_one(path):
         for i in d['includes']:
             try: parts.append(harness(i))
             except OSError: return ('skip', '')
-        parts.append(src)
+        if not MODMODE: parts.append(src)
     text = '\n'.join(parts)
-    if 'onlyStrict' in fl: text = '"use strict";\n' + text
+    if 'onlyStrict' in fl and not MODMODE: text = '"use strict";\n' + text
     with tempfile.NamedTemporaryFile('w', suffix='.js', delete=False, encoding='utf-8') as f:
         f.write(text); tmp = f.name
     try:
@@ -71,7 +79,8 @@ def run_one(path):
             try:
                 import resource; resource.setrlimit(resource.RLIMIT_AS, (6 << 30, 6 << 30))
             except Exception: pass
-        r = subprocess.run([JSVM, tmp, '--dom'], capture_output=True, timeout=TMO, preexec_fn=lim, cwd=os.path.dirname(path))
+        cmd = [JSVM, '--module', os.path.abspath(path), '--prelude', tmp, '--dom'] if MODMODE else [JSVM, tmp, '--dom']
+        r = subprocess.run(cmd, capture_output=True, timeout=TMO, preexec_fn=lim, cwd=os.path.dirname(path))
         out = r.stdout.decode('utf-8', 'replace'); err = r.stderr.decode('utf-8', 'replace')
         code = r.returncode
     except subprocess.TimeoutExpired:
@@ -103,6 +112,8 @@ def collect(rel):
 
 def main_list(lst):
     # перепрогон списка тестов (имена относительно test262/test, по одному на строку); печатает только итог и первые причины
+    global MODMODE
+    MODMODE = bool(os.environ.get('MODMODE'))
     names = [l.split('\t')[0].strip() for l in open(lst) if l.strip()]
     files = [os.path.join(T262, 'test', n) for n in names]
     with ThreadPoolExecutor(JOBS) as ex: results = list(ex.map(run_one, files))
@@ -114,7 +125,10 @@ def main_list(lst):
 def main():
     if len(sys.argv) > 2 and sys.argv[1] == '--list': return main_list(sys.argv[2])
     if not os.path.isdir(T262): sys.exit('нет каталога test262: ' + T262 + ' (git clone --depth 1 https://github.com/tc39/test262 ...)')
-    dirs = [a for a in sys.argv[1:]] or DIRS
+    global MODMODE
+    args = sys.argv[1:]
+    if args and args[0] == '--mod': MODMODE = True; args = args[1:]
+    dirs = args or (MODDIRS if MODMODE else DIRS)
     stats = collections.OrderedDict(); sub = collections.defaultdict(lambda: [0, 0]); causes = collections.Counter(); fails = []
     tp = tt = 0
     for rel in dirs:
@@ -139,7 +153,7 @@ def main():
         out.append('  %-45s упало %4d из %-4d' % (rel + '/' + s2, b - a, b))
     out += ['', 'Самые массовые причины падения:']
     for (top, why), n in causes.most_common(40): out.append('  %5d  %s' % (n, why))
-    with open(os.path.join(HERE, 'last.txt'), 'w') as f: f.write('\n'.join(out) + '\n')
-    with open(os.path.join(HERE, 'fails.txt'), 'w') as f: f.write('\n'.join(fails) + '\n')
+    with open(os.path.join(HERE, ('last_mod.txt' if MODMODE else 'last.txt')), 'w') as f: f.write('\n'.join(out) + '\n')
+    with open(os.path.join(HERE, ('fails_mod.txt' if MODMODE else 'fails.txt')), 'w') as f: f.write('\n'.join(fails) + '\n')
 
 main()

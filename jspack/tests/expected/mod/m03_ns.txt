@@ -1,0 +1,8 @@
+count,default,inc,list,name
+[object Module]
+true false
+counter 0
+1
+function дефолт
+true false undefined
+TypeError

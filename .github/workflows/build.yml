@@ -35,6 +35,13 @@ jobs:
           lines=$(echo "$summary" | sed -E 's/.*совпало: ([0-9]+) из.*/\1/')
           echo "полностью: $full, строк: $lines"
           [ "$full" -ge 101 ] && [ "$lines" -ge 1738 ]
+      # Модули ES: отдельный счёт, пока только печать (планка движка выше считается без них)
+      - name: Тесты модулей ES (только печать)
+        continue-on-error: true
+        env:
+          TMO: 60
+          JSVM: ${{ github.workspace }}/jspack/target/release/jsvm
+        run: bash jspack/tests/run_mod.sh || true
       # Замеры памяти движка: только печать цифр, шаг не падает при любых значениях
       - name: Замеры памяти движка (только печать)
         continue-on-error: true
@@ -58,6 +65,23 @@ jobs:
           path: |
             jspack/tests/t262/last.txt
             jspack/tests/t262/fails.txt
+          if-no-files-found: ignore
+      # test262, тесты модулей ES (flags: [module]): свой счёт, только печать
+      - name: test262 модули (только печать)
+        continue-on-error: true
+        env:
+          JSVM: ${{ github.workspace }}/jspack/target/release/jsvm
+          TMO: 10
+          JOBS: 4
+        run: bash jspack/tests/t262/run.sh --mod || true
+      - name: test262 модули (артефакт)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test262-mod-last
+          path: |
+            jspack/tests/t262/last_mod.txt
+            jspack/tests/t262/fails_mod.txt
           if-no-files-found: ignore
 
   macos:

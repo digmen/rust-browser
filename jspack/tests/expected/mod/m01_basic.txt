@@ -1,0 +1,5 @@
+undefined
+1 2 3 f K.m
+ReferenceError
+true
+undefined undefined

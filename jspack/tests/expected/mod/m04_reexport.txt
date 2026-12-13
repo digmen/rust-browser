@@ -1,0 +1,4 @@
+b.k a.q a.r b.x a.t
+k,x
+default,k,ns2,q,r,t,w,y,z
+true

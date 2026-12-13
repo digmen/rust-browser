@@ -1,0 +1,7 @@
+0 counter
+2
+TypeError
+2
+дефолт 3
+number
+3
