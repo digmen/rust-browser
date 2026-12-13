@@ -412,6 +412,7 @@ impl VM {
                     match (&o, self.elem_key(&k)) {
                         (V::A(x), Ok(i)) => { if self.guard_arrs != 0 && self.arr_flags(x, i) & 4 != 0 { ok = false; } else if self.arr_st(x) >= 2 { ok = x.borrow().get(i).map_or(true, |e| matches!(e, V::H)); } else if let Some(e) = x.borrow_mut().get_mut(i) { *e = V::H; } }
                         (V::O(m), r) if matches!(m.borrow().kind, Kind::Proxy(_)) => { let kid = match r { Ok(i) => self.key(i.to_string().into()), Err(k) => k }; let m = m.clone(); sync!(); let r = self.px_delete(&m, kid); check!(); push!(V::B(r)); continue; }
+                        (V::A(_), Err(kid)) => { ok = self.delete_key(&o, kid); }
                         (V::O(_), r) | (V::C(_), r) | (V::Re(_), r) | (V::Nat(_), r) => { let kid = match r { Ok(i) => self.key(i.to_string().into()), Err(k) => k }; ok = self.delete_key(&o, kid); }
                         _ => {}
                     }

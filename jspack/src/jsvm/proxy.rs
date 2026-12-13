@@ -162,7 +162,13 @@ impl VM {
             }
             V::C(c) => { self.fobj(c).borrow_mut().props.remove_key(k); true }
             V::Re(r) => { if let Some(m) = r.obj.get() { m.borrow_mut().props.remove_key(k) } true }
-            V::A(x) => { let s = self.keys[k as usize].clone(); if is_index(&s) { if let Some(e) = x.borrow_mut().get_mut(s.parse::<usize>().unwrap()) { *e = V::H; } } true }
+            V::A(x) => { let s = self.keys[k as usize].clone();
+                if is_index(&s) { let i = s.parse::<usize>().unwrap(); if self.arr_flags(x, i) & 4 != 0 { return false; } if let Some(e) = x.borrow_mut().get_mut(i) { *e = V::H; } if self.arr_flags(x, i) != 0 { self.arr_set_flags(x, i, 0); } }
+                else if k != self.k_length { let key = Rc::as_ptr(x) as usize;
+                    if self.arr_flags(x, usize::MAX - k as usize) & 4 != 0 || (self.arr_st(x) >= 2 && self.arr_extra(x).map_or(false, |ps| ps.iter().any(|p| p.0 == k))) { return false; }
+                    if let Some(e) = self.arr_props.get_mut(&key) { e.1.retain(|p| p.0 != k); }
+                    self.arr_set_flags(x, usize::MAX - k as usize, 0); }
+                true }
             _ => true,
         }
     }

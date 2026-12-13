@@ -113,12 +113,16 @@ impl VM {
             }
             V::A(a) => {
                 if k == self.k_length {
+                    if self.guard_arrs != 0 && self.arr_flags(a, usize::MAX - k as usize) & 1 != 0 { self.set_fail(o, k, 0); return; }
                     if self.guard_arrs != 0 && self.arr_st(a) >= 2 { let cur = a.borrow().len(); let n = self.num(&v); if n as usize != cur { self.set_fail(o, k, 0); return; } }
                     let n = self.num(&v); let cur = a.borrow().len(); if n < 0.0 || n != n.trunc() || n > 4.0e9 || n as usize > MAX_DENSE { self.throw_err(2, "Invalid array length"); return; }
+                    if (n as usize) < cur && self.arr_special(a) { if !self.arr_trim(a, n as usize) { self.set_fail(o, k, 0); return; } return; }
                     a.borrow_mut().resize(n as usize, V::H); return;
                 }
                 let t = &self.keys[k as usize];
                 if is_index(t) { let i: usize = t.parse().unwrap(); let cur = a.borrow().len(); if self.guard_arrs != 0 && self.arr_write_blocked(a, i, cur, &v) { return; } if i >= cur && !arr_grow_ok(cur, i.saturating_add(1)) { self.throw_err(2, "Invalid array length"); return; } let mut ab = a.borrow_mut(); if i >= ab.len() { ab.resize(i + 1, V::H); } ab[i] = v; return; }
+                if let Some(V::Acc(acc)) = self.arr_extra(a).and_then(|ps| ps.iter().find(|(x, _)| *x == k).map(|x| x.1.clone())) { if matches!(acc.1, V::U) { self.set_fail(o, k, 1); } else { self.call_setter(acc.1.clone(), o, v); } return; }
+                if self.guard_arrs != 0 && (self.arr_flags(a, usize::MAX - k as usize) & 1 != 0 || self.arr_st(a) >= 3) { self.set_fail(o, k, 0); return; }
                 let a = a.clone(); self.arr_set_extra(&a, k, v);
             }
             V::C(c) => { if k == self.kk.prototype { self.define_own(o, k, v, true); return; } let m = self.fobj(c); let mo = V::O(m); self.set_prop(&mo, k, v) }
@@ -141,7 +145,7 @@ impl VM {
     // delete: false, если свойство нельзя настроить (заморожен/запечатан/defineProperty без configurable)
     pub(super) fn delete_key(&mut self, o: &V, kid: u32) -> bool {
         if let Some(t) = self.fn_obj(o, kid) { return self.delete_key(&t, kid); }
-        let m = match o { V::O(m) => m.clone(), V::C(c) => match c.obj.get() { Some(m) => m.clone(), None => return true }, V::Re(r) => match r.obj.get() { Some(m) => m.clone(), None => return true }, V::A(_) | V::S(_) => return kid != self.k_length, _ => return true };
+        let m = match o { V::O(m) => m.clone(), V::C(c) => match c.obj.get() { Some(m) => m.clone(), None => return true }, V::Re(r) => match r.obj.get() { Some(m) => m.clone(), None => return true }, V::A(_) => return kid != self.k_length && self.del_prop(o, kid), V::S(_) => return kid != self.k_length, _ => return true };
         let mut mb = m.borrow_mut();
         if mb.props.pos(kid).is_none() { return true; }
         if mb.is_nc(kid) { return false; }
@@ -378,11 +382,13 @@ impl VM {
         if let Some(t) = self.fn_obj(o, self.k_length) { return self.own_keys(&t, enum_only); }
         let raw: Vec<u32> = match o {
             V::O(m) if matches!(m.borrow().kind, Kind::Proxy(_)) => { let m = m.clone(); self.px_own_keys(&m, enum_only) }
-            V::O(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() }
+            V::O(m) => { let mb = m.borrow(); let mut v: Vec<u32> = Vec::new();
+                if let Kind::Prim(V::S(s)) = &mb.kind { let n = s.encode_utf16().count(); drop(mb); for i in 0..n { v.push(self.ks(&i.to_string())); } if !enum_only { v.push(self.k_length); } }
+                let mb = m.borrow(); v.extend(mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k))); v }
             V::C(c) => match c.obj.get() { Some(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() } None => vec![] },
             V::Re(r) => match r.obj.get() { Some(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() } None => vec![] },
-            V::A(a) => { let sp = enum_only && self.arr_special(a); let idx: Vec<usize> = a.borrow().iter().enumerate().filter(|(_, x)| !matches!(x, V::H)).map(|(i, _)| i).filter(|i| !sp || self.arr_flags(a, *i) & 2 == 0).collect(); let mut v: Vec<u32> = idx.into_iter().map(|i| self.ks(&i.to_string())).collect(); if let Some(ps) = self.arr_extra(a) { v.extend(ps.iter().map(|x| x.0)) } if !enum_only { v.push(self.k_length) } v }
-            V::S(s) => (0..s.encode_utf16().count()).map(|i| self.ks(&i.to_string())).collect(),
+            V::A(a) => { let sp = enum_only && self.arr_special(a); let idx: Vec<usize> = a.borrow().iter().enumerate().filter(|(_, x)| !matches!(x, V::H)).map(|(i, _)| i).filter(|i| !sp || self.arr_flags(a, *i) & 2 == 0).collect(); let mut v: Vec<u32> = idx.into_iter().map(|i| self.ks(&i.to_string())).collect(); if let Some(ps) = self.arr_extra(a) { let ps: Vec<u32> = ps.iter().map(|x| x.0).collect(); for k in ps { if sp && self.arr_flags(a, usize::MAX - k as usize) & 2 != 0 { continue; } v.push(k); } } if !enum_only { v.push(self.k_length) } v }
+            V::S(s) => { let mut v: Vec<u32> = (0..s.encode_utf16().count()).map(|i| self.ks(&i.to_string())).collect(); if !enum_only { v.push(self.k_length); } v }
             _ => vec![],
         };
         let mut ints: Vec<(u64, u32)> = Vec::new(); let mut rest = Vec::new();
@@ -416,7 +422,9 @@ impl VM {
         let mut found: Option<(V, bool, bool, bool)> = None;
         let from_obj = |m: &Rc<RefCell<Obj>>| { let mb = m.borrow(); mb.props.at(k).map(|(_, v)| (v.clone(), !mb.hidden.contains(&k), !mb.is_ro(k), !mb.is_nc(k))) };
         match o {
-            V::O(m) => found = from_obj(m),
+            V::O(m) => { found = from_obj(m);
+                if found.is_none() { let sl = if let Kind::Prim(V::S(s)) = &m.borrow().kind { Some(s.encode_utf16().count()) } else { None };
+                    if let Some(n) = sl { let t = &self.keys[k as usize]; if k == self.k_length { found = Some((V::F(n as f64), false, false, false)); } else if is_index(t) && t.parse::<usize>().unwrap() < n { let v = self.get_prop(o, k); found = Some((v, true, false, false)); } } } }
             V::C(c) => {
                 if k == self.kk.prototype { let pv = self.fn_prototype(c); let m = self.fobj(c); let (w, cf) = { let mb = m.borrow(); (!mb.is_ro(k), !mb.is_nc(k)) }; found = Some((pv, false, w, cf && false)); }
                 else { found = c.obj.get().and_then(|m| from_obj(m)); if found.is_none() && (k == self.kk.name || k == self.k_length) { let v = self.get_prop(o, k); found = Some((v, false, false, true)); } }
@@ -429,9 +437,13 @@ impl VM {
                     let i: usize = ks.parse().unwrap(); let fl = self.arr_flags(a, i);
                     let raw = a.borrow().get(i).map_or(V::U, unh);
                     found = Some((raw, fl & 2 == 0, fl & 1 == 0 && st < 3, fl & 4 == 0 && st < 2));
+                } else if k != self.k_length && self.arr_special(a) {
+                    let fl = self.arr_flags(a, usize::MAX - k as usize);
+                    let raw = self.arr_extra(a).and_then(|ps| ps.iter().find(|(x, _)| *x == k).map(|x| x.1.clone())).unwrap_or(V::U);
+                    found = Some((raw, fl & 2 == 0, fl & 1 == 0 && st < 3, fl & 4 == 0 && st < 2));
                 } else {
                 let v = self.get_prop(o, k);
-                found = Some((v, k != self.k_length, if k == self.k_length { st < 3 } else { st < 3 }, k != self.k_length && st < 2));
+                found = Some((v, k != self.k_length, st < 3 && !(k == self.k_length && self.arr_flags(a, usize::MAX - k as usize) & 1 != 0), k != self.k_length && st < 2));
                 }
             },
             V::S(_) => if self.own_has(o, k) { let v = self.get_prop(o, k); found = Some((v, k != self.k_length, false, false)); },
@@ -461,6 +473,12 @@ impl VM {
     }
     pub(super) fn arr_special(&self, a: &Rc<RefCell<Vec<V>>>) -> bool {
         !self.arr_attr.is_empty() && matches!(self.arr_attr.get(&(Rc::as_ptr(a) as usize)), Some((w, v)) if w.strong_count() > 0 && !v.is_empty())
+    }
+    // уменьшение length: несмываемые (nonconfigurable) элементы не удаляются; false — остановились раньше
+    pub(super) fn arr_trim(&mut self, a: &Rc<RefCell<Vec<V>>>, n: usize) -> bool {
+        let cur = a.borrow().len(); let mut keep = n;
+        for i in (n..cur).rev() { if self.arr_flags(a, i) & 4 != 0 { keep = i + 1; break; } }
+        a.borrow_mut().truncate(keep); keep == n
     }
     pub(super) fn arr_set_flags(&mut self, a: &Rc<RefCell<Vec<V>>>, i: usize, f: u8) {
         let key = Rc::as_ptr(a) as usize;
@@ -502,6 +520,23 @@ impl VM {
         if let Some(t) = self.fn_obj(o, k) { return self.define_by_desc(&t, k, d); }
         if !matches!(d, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { self.throw_err(1, "Property description must be an object"); return; }
         if let V::O(m) = o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); if !self.px_define(&m, k, d) && self.exc.is_none() { let nm = self.key_disp(k); self.throw_err(1, &format!("'defineProperty' on proxy: trap returned falsish for property '{}'", nm)); } return; } }
+        if let V::A(a) = o { if k == self.k_length {
+            let lk = usize::MAX - self.k_length as usize; let ro = self.arr_flags(a, lk) & 1 != 0;
+            let (xg, xs, xe, xc, xw) = (self.has_prop(d, self.kk.get), self.has_prop(d, self.kk.set), self.has_prop(d, self.kk.enumerable), self.has_prop(d, self.kk.configurable), self.has_prop(d, self.kk.writable));
+            if xg || xs { self.throw_err(1, "Cannot redefine property: length"); return; }
+            if xe && { let e = self.get_prop(d, self.kk.enumerable); truthy(&e) } { self.throw_err(1, "Cannot redefine property: length"); return; }
+            if xc && { let e = self.get_prop(d, self.kk.configurable); truthy(&e) } { self.throw_err(1, "Cannot redefine property: length"); return; }
+            let wv = if xw { let e = self.get_prop(d, self.kk.writable); Some(truthy(&e)) } else { None };
+            if ro && wv == Some(true) { self.throw_err(1, "Cannot redefine property: length"); return; }
+            if ro && self.has_prop(d, self.kk.value) { let nv = self.get_prop(d, self.kk.value); let nn = self.num(&nv); if self.exc.is_some() { return; } if nn != a.borrow().len() as f64 { self.throw_err(1, "Cannot redefine property: length"); return; } }
+            if ro { return; }
+            let (hv, vd) = (self.has_prop(d, self.kk.value), self.get_prop(d, self.kk.value));
+            if hv && self.exc.is_none() { let n = self.num(&vd); if self.exc.is_some() { return; } let cur = a.borrow().len();
+                if n < 0.0 || n != n.trunc() || n > 4.0e9 || n as usize > MAX_DENSE { self.throw_err(2, "Invalid array length"); return; }
+                if (n as usize) < cur && self.arr_special(a) && !self.arr_trim(a, n as usize) { self.throw_err(1, "Cannot redefine property: length"); return; } }
+            if hv && self.exc.is_none() { self.set_prop(o, k, vd); if self.exc.is_some() { return; } }
+            if wv == Some(false) { self.arr_set_flags(a, lk, 1 | 4 | 2 | 8); }
+            return; } }
         let (kg, kset, kv, ke, kc, kw) = (self.kk.get, self.kk.set, self.kk.value, self.kk.enumerable, self.kk.configurable, self.kk.writable);
         let (hg, hs, hv, he, hc, hw) = (self.has_prop(d, kg), self.has_prop(d, kset), self.has_prop(d, kv), self.has_prop(d, ke), self.has_prop(d, kc), self.has_prop(d, kw));
         let gv = if hg { self.get_prop(d, kg) } else { V::U }; let sv = if hs { self.get_prop(d, kset) } else { V::U };
@@ -514,7 +549,7 @@ impl VM {
         let vv = if hv { self.get_prop(d, kv) } else { V::U };
         // объект, в котором лежат признаки свойства (у массивов и строк признаков нет)
         let cell: Option<Rc<RefCell<Obj>>> = match o { V::O(m) => Some(m.clone()), V::C(c) => Some(self.fobj(c)), V::Re(r) => Some(self.reobj(r)), _ => None };
-        let ai: Option<(Rc<RefCell<Vec<V>>>, usize)> = match o { V::A(a) if k != self.k_length => { let ks = &self.keys[k as usize]; if is_index(ks) { Some((a.clone(), ks.parse().unwrap())) } else { None } } _ => None };
+        let ai: Option<(Rc<RefCell<Vec<V>>>, usize)> = match o { V::A(a) if k != self.k_length => { let ks = &self.keys[k as usize]; if is_index(ks) { Some((a.clone(), ks.parse().unwrap())) } else { Some((a.clone(), usize::MAX - k as usize)) } } _ => None };
         let existed = self.own_has(o, k);
         let cur: Option<(V, bool, bool, bool)> = if existed { let dsc = self.descriptor(o, k); if matches!(dsc, V::U) { None } else { let (a, b, c, e) = (self.get_prop(&dsc, kv), self.get_prop(&dsc, ke), self.get_prop(&dsc, kw), self.get_prop(&dsc, kc)); let g = self.has_prop(&dsc, kg); let acc = if g { Some((self.get_prop(&dsc, kg), self.get_prop(&dsc, kset))) } else { None }; Some((if let Some((x, y)) = acc { V::Acc(Rc::new((x, y))) } else { a }, truthy(&b), truthy(&c), truthy(&e))) } } else { None };
         if let Some((cvv, cen, cwr, ccf)) = &cur {
@@ -529,7 +564,7 @@ impl VM {
         } else if let Some((a, _)) = &ai { if self.arr_st(a) >= 1 { self.throw_err(1, &format!("Cannot define property {}, object is not extensible", self.key_disp(k))); return; } } else if let Some(m) = &cell { if m.borrow().no_ext() { self.throw_err(1, &format!("Cannot define property {}, object is not extensible", self.key_disp(k))); return; } }
         let (cur_v, cen, cwr, ccf) = match &cur { Some(x) => (Some(x.0.clone()), x.1, x.2, x.3), None => (None, false, false, false) };
         let en = if he { ev } else { cen }; let cf = if hc { cv } else { ccf };
-        if hg || hs {
+        if hg || hs || (!hv && !hw && matches!(cur_v, Some(V::Acc(_)))) {
             let old = match &cur_v { Some(V::Acc(a)) => Some((a.0.clone(), a.1.clone())), _ => None };
             let g = if hg { gv } else { old.as_ref().map_or(V::U, |x| x.0.clone()) };
             let s = if hs { sv } else { old.as_ref().map_or(V::U, |x| x.1.clone()) };

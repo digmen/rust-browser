@@ -142,9 +142,6 @@ impl VM {
             OKeys | OValues | OEntries => {
                 let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); }
                 let ks = self.own_keys(&o, true); let mut out = Vec::with_capacity(ks.len());
-                // строка и String-обёртка: индексы символов идут первыми
-                let sv: Option<Rc<str>> = match &o { V::S(t) => Some(t.clone()), V::O(m) => match &m.borrow().kind { Kind::Prim(V::S(t)) => Some(t.clone()), _ => None }, _ => None };
-                if let Some(t) = sv { let cs: Vec<u16> = t.encode_utf16().collect(); for (i, c) in cs.iter().enumerate() { let kv = V::S(i.to_string().into()); let ch = V::S(String::from_utf16_lossy(&[*c]).into()); out.push(match n { OKeys => kv, OValues => ch, _ => arr(vec![kv, ch]) }); } }
                 for k in ks {
                     let kv = V::S(self.keys[k as usize].clone());
                     match n { OKeys => out.push(kv), _ => { let v = self.get_prop(&o, k); if self.exc.is_some() { return V::U; } out.push(if n == OValues { v } else { arr(vec![kv, v]) }) } }
@@ -171,6 +168,8 @@ impl VM {
             }
             ODefProps => {
                 let o = a(0); let d = a(1);
+                if !matches!(o, V::O(_) | V::C(_) | V::A(_) | V::Nat(_) | V::Re(_)) { return self.throw_err(1, "Object.defineProperties called on non-object"); }
+                if matches!(d, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); }
                 for k in self.own_keys(&d, true) { let x = self.get_prop(&d, k); self.define_by_desc(&o, k, &x); if self.exc.is_some() { return V::U; } }
                 o
             }
@@ -262,6 +261,28 @@ impl VM {
             OToString => {
                 if let V::O(_) = &this { let t = self.get_prop(&this, self.kk.tostringtag); if let V::S(s) = t { return V::S(format!("[object {}]", s).into()); } }
                 V::S(format!("[object {}]", self.obj_tag(&this)).into())
+            }
+            OToLocale => { if matches!(this, V::U | V::N) { return self.throw_err(1, "Object.prototype.toLocaleString called on null or undefined"); } let f = self.get_prop(&this, self.kk.tostring); if self.exc.is_some() { return V::U; } self.call_fn(&f, this, vec![]).unwrap_or(V::U) }
+            ODefAcc(g) => {
+                if matches!(this, V::U | V::N) { return self.throw_err(1, "Object.prototype.__defineGetter__ called on null or undefined"); }
+                let f = a(1); if !callable(&f) { return self.throw_err(1, "Object.prototype.__defineGetter__: Expecting function"); }
+                let k = self.prop_key(&a(0)); if self.exc.is_some() { return V::U; }
+                let d = new_o(&self.pr.object, Kind::Plain);
+                let (kg, ke, kc) = (self.ks(if g { "get" } else { "set" }), self.ks("enumerable"), self.ks("configurable"));
+                self.define_own(&d, kg, f, true); self.define_own(&d, ke, V::B(true), true); self.define_own(&d, kc, V::B(true), true);
+                self.define_by_desc(&this, k, &d); V::U
+            }
+            OLookupAcc(g) => {
+                if matches!(this, V::U | V::N) { return self.throw_err(1, "Object.prototype.__lookupGetter__ called on null or undefined"); }
+                let k = self.prop_key(&a(0)); if self.exc.is_some() { return V::U; }
+                let kg = self.ks(if g { "get" } else { "set" });
+                let mut p = this.clone();
+                for _ in 0..10000 {
+                    if matches!(p, V::U | V::N) { break; }
+                    if self.own_has(&p, k) { let d = self.descriptor(&p, k); return if matches!(d, V::O(_)) { self.get_prop(&d, kg) } else { V::U }; }
+                    p = self.proto_of(&p);
+                }
+                V::U
             }
             ValueOf => if matches!(this, V::U | V::N) { self.throw_err(1, "Cannot convert undefined or null to object") } else { this },
             NumValueOf | BoolValueOf => { let num = n == NumValueOf; match &this { V::F(_) if num => this, V::B(_) if !num => this, V::O(o) => match &o.borrow().kind { Kind::Prim(v @ V::F(_)) if num => v.clone(), Kind::Prim(v @ V::B(_)) if !num => v.clone(), _ => { return self.throw_err(1, if num { "Number.prototype.valueOf requires that 'this' be a Number" } else { "Boolean.prototype.valueOf requires that 'this' be a Boolean" }) } }, _ => self.throw_err(1, if num { "Number.prototype.valueOf requires that 'this' be a Number" } else { "Boolean.prototype.valueOf requires that 'this' be a Boolean" }) } }
