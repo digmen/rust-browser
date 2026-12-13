@@ -78,7 +78,8 @@ impl VM {
             ("freeze", OFreeze(3)), ("seal", OFreeze(2)), ("preventExtensions", OFreeze(1)), ("isFrozen", OIsFrozen(3)), ("isSealed", OIsFrozen(2)), ("isExtensible", OIsFrozen(1)), ("is", OIs), ("fromEntries", OFromEntries), ("groupBy", OGroupBy), ("hasOwn", ObjHasOwn)]);
         { let rf = new_o(&pr.object, Kind::Plain); let k = self.ks("Reflect"); let g = self.global.clone(); self.define_own(&g, k, rf.clone(), true);
           meths(self, &rf, &[("apply", RApply), ("construct", RConstruct), ("get", RGet), ("set", RSet), ("has", RHas), ("deleteProperty", RDelete), ("ownKeys", ROwnKeys), ("defineProperty", RDefProp),
-            ("getOwnPropertyDescriptor", OGetDesc), ("getPrototypeOf", OGetProto), ("setPrototypeOf", OSetProto), ("isExtensible", OIsFrozen(1)), ("preventExtensions", OFreeze(1))]); }
+            ("getOwnPropertyDescriptor", RGetDesc), ("getPrototypeOf", RGetProto), ("setPrototypeOf", RSetProto), ("isExtensible", RIsExt), ("preventExtensions", RPrevExt)]);
+          let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&rf, tt, V::S("Reflect".into()), true); if let V::O(m) = &rf { let mut mb = m.borrow_mut(); mb.set_flag(tt, RO_BIT, true); } }
         let array = ctor(self, ArrayCtor, &pr.array); meths(self, &array, &[("isArray", IsArray), ("from", ArrFrom), ("of", ArrOf)]);
         let string = ctor(self, StringCtor, &pr.string); meths(self, &string, &[("fromCharCode", FromCharCode), ("fromCodePoint", FromCodePoint), ("raw", StrRaw)]);
         let number = ctor(self, NumberCtor, &pr.number);

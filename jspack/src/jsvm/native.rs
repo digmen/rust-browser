@@ -230,17 +230,29 @@ impl VM {
                 let ks: Vec<u32> = match a(0) { V::O(m) => m.borrow().props.iter().map(|x| x.0).collect(), _ => vec![] };
                 arr(ks.into_iter().filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).map(V::Sym).collect())
             }
-            OGetProto => { let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } if let V::O(m) = &o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return self.px_get_proto(&m); } } self.proto_of(&o) }
+            OGetProto => { let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } self.get_proto(&o) }
+            RGetDesc => { if !self.r_obj(&a(0)) { return V::U; } let k = self.prop_key(&a(1)); if self.exc.is_some() { return V::U; } self.descriptor(&a(0), k) }
+            RGetProto => { if !self.r_obj(&a(0)) { return V::U; } self.get_proto(&a(0)) }
+            RSetProto => {
+                let (o, p) = (a(0), a(1));
+                if !self.r_obj(&o) { return V::U; }
+                if !matches!(p, V::O(_) | V::N | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { return self.throw_err(1, "Object prototype may only be an Object or null"); }
+                let r = self.set_proto(&o, &p); V::B(r && self.exc.is_none())
+            }
+            RIsExt => { if !self.r_obj(&a(0)) { return V::U; } let r = self.is_extensible(&a(0)); V::B(r && self.exc.is_none()) }
+            RPrevExt => { if !self.r_obj(&a(0)) { return V::U; } let r = self.prevent_ext(&a(0)); V::B(r && self.exc.is_none()) }
             OSetProto => {
                 let (o, p) = (a(0), a(1));
                 if matches!(o, V::U | V::N) { return self.throw_err(1, "Object.setPrototypeOf called on null or undefined"); }
                 if !matches!(p, V::O(_) | V::N | V::C(_)) { return self.throw_err(1, "Object prototype may only be an Object or null"); }
+                if is_proxy(&o) { if !self.set_proto(&o, &p) && self.exc.is_none() { return self.throw_err(1, "'setPrototypeOf' on proxy: trap returned falsish"); } return o; }
                 if let Some(m) = self.proto_set_error(&o, &p) { return self.throw_err(1, m); }
                 match &o { V::O(m) => m.borrow_mut().proto = p, V::C(c) => self.fobj(c).borrow_mut().proto = p, V::Re(r) => self.reobj(r).borrow_mut().proto = p, V::A(x) => self.set_arr_proto(x, p), _ => {} }
                 o
             }
             OFreeze(l) => {
                 let x = a(0);
+                if l == 1 && is_proxy(&x) { if !self.prevent_ext(&x) && self.exc.is_none() { return self.throw_err(1, "'preventExtensions' on proxy: trap returned falsish"); } return x; }
                 let cell = match &x { V::O(o) => Some(o.clone()), V::C(c) => Some(self.fobj(c)), V::Re(r) => Some(self.reobj(r)), V::Nat(n) => Some(self.nat_obj(*n)), _ => None };
                 if let Some(o) = cell { let mut ob = o.borrow_mut(); if !ob.hidden.contains(&NOEXT) { ob.hidden.push(NOEXT) } let f = if l == 3 { FROZEN } else if l == 2 { SEALED } else { 0 }; if f != 0 && !ob.hidden.contains(&f) { ob.hidden.push(f) } }
                 if let V::A(arr) = &x { self.arr_set_st(arr, l, true); }
@@ -248,6 +260,7 @@ impl VM {
             }
             OIsFrozen(l) => {
                 let x = a(0);
+                if l == 1 && is_proxy(&x) { let r = self.is_extensible(&x); return V::B(r && self.exc.is_none()); }
                 let cell = match &x { V::O(o) => Some(o.clone()), V::C(c) => c.obj.get().cloned(), V::Re(r) => r.obj.get().cloned(), V::Nat(n) => self.nat_objs.get(n).cloned(), _ => None };
                 let r = match &x {
                     V::A(arr) => { let st = self.arr_st(arr); match l { 3 => st >= 3 || (st >= 1 && arr.borrow().is_empty() && self.arr_extra(arr).is_none()), 2 => st >= 2 || (st >= 1 && arr.borrow().is_empty()), _ => st == 0 } }
@@ -280,30 +293,33 @@ impl VM {
             }
             ProtoGet => { if matches!(this, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } self.proto_of(&this) }
             ProtoSet => { let p = a(0); if matches!(p, V::O(_) | V::N | V::C(_)) { if let Some(m) = self.proto_set_error(&this, &p) { return self.throw_err(1, m); } match &this { V::O(m) => m.borrow_mut().proto = p, V::C(c) => self.fobj(c).borrow_mut().proto = p, V::Re(r) => self.reobj(r).borrow_mut().proto = p, V::A(x) => self.set_arr_proto(x, p), _ => {} } } V::U }
-            RApply => { let xs = match a(2) { V::U | V::N => vec![], v => match self.arr_like(&v) { Some(x) => x, None => return V::U } }; let f = a(0); if !callable(&f) { return self.throw_err(1, "Function.prototype.apply was called on a non-function"); } self.call_fn(&f, a(1), xs).unwrap_or(V::U) }
+            RApply => { let f = a(0); if !callable(&f) { return self.throw_err(1, "Function.prototype.apply was called on a non-function"); } let xs = match self.list_from(&a(2)) { Some(x) => x, None => return V::U }; self.call_fn(&f, a(1), xs).unwrap_or(V::U) }
             RConstruct => {
                 let f = a(0); if !self.is_ctor(&f) { return self.throw_err(1, "Reflect.construct target is not a constructor"); }
                 let nt = if args.len() > 2 { a(2) } else { f.clone() };
                 if !self.is_ctor(&nt) { return self.throw_err(1, "Reflect.construct newTarget is not a constructor"); }
-                let xs = match a(1) { V::U | V::N => vec![], v => match self.arr_like(&v) { Some(x) => x, None => return V::U } };
+                let xs = match self.list_from(&a(1)) { Some(x) => x, None => return V::U };
                 self.construct_with(f, xs, nt)
             }
-            RGet => { let (o, k) = (a(0), a(1)); if args.len() > 2 && matches!(o, V::O(_)) { let kid = match self.elem_key(&k) { Ok(i) => self.ks(&i.to_string()), Err(k) => k }; return self.get_prop_recv(&o, kid, &args[2]); } self.get_elem(&o, &k) }
+            RGet => { let (o, k) = (a(0), a(1)); if !self.r_obj(&o) { return V::U; } if args.len() > 2 && matches!(o, V::O(_)) { let kid = match self.elem_key(&k) { Ok(i) => self.ks(&i.to_string()), Err(k) => k }; return self.get_prop_recv(&o, kid, &args[2]); } self.get_elem(&o, &k) }
             RSet => {
                 let (o, k) = (a(0), a(1));
+                if !self.r_obj(&o) { return V::U; }
                 if !matches!(o, V::O(_)) { self.set_elem(&o, &k, a(2)); return V::B(self.exc.is_none()); }
                 let kid = match self.elem_key(&k) { Ok(i) => self.ks(&i.to_string()), Err(k) => k };
                 let r = if args.len() > 3 { Some(args[3].clone()) } else { None };
+                if let Some(rv) = &r { if !matches!(rv, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { return V::B(false); } }
                 V::B(self.reflect_set(&o, kid, a(2), r.as_ref()))
             }
-            RHas => { let (o, k) = (a(0), a(1)); self.op_in(&k, &o) }
+            RHas => { let (o, k) = (a(0), a(1)); if !self.r_obj(&o) { return V::U; } self.op_in(&k, &o) }
             RDelete => {
                 let (o, k) = (a(0), a(1));
+                if !self.r_obj(&o) { return V::U; }
                 let kid = match self.elem_key(&k) { Ok(i) => self.ks(&i.to_string()), Err(k) => k };
                 V::B(self.del_prop(&o, kid) && self.exc.is_none())
             }
-            ROwnKeys => { let o = a(0); if let V::O(m) = &o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); let ks = self.px_own_keys_all(&m); return arr(ks.into_iter().map(|k| self.key_v(k)).collect()); } } let ks = self.own_keys(&o, false); let mut v: Vec<V> = ks.into_iter().map(|k| V::S(self.keys[k as usize].clone())).collect(); if let V::O(m) = &o { let syms: Vec<u32> = m.borrow().props.iter().map(|x| x.0).filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).collect(); for k in syms { v.push(V::Sym(k)); } } arr(v) }
-            RDefProp => { let o = a(0); if !matches!(o, V::O(_) | V::C(_) | V::A(_) | V::Nat(_) | V::Re(_)) { return self.throw_err(1, "Reflect.defineProperty called on non-object"); } let k = self.prop_key(&a(1)); if let V::O(m) = &o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return V::B(self.px_define(&m, k, &a(2))); } if m.borrow().hidden.iter().any(|&h| h == FROZEN || h == NOEXT) && (m.borrow().hidden.contains(&FROZEN) || m.borrow().props.pos(k).is_none()) { return V::B(false); } } self.define_by_desc(&o, k, &a(2)); V::B(self.exc.take().is_none()) }
+            ROwnKeys => { let o = a(0); if !self.r_obj(&o) { return V::U; } if let V::O(m) = &o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); let ks = self.px_own_keys_all(&m); return arr(ks.into_iter().map(|k| self.key_v(k)).collect()); } } let ks = self.own_keys(&o, false); let mut v: Vec<V> = ks.into_iter().map(|k| V::S(self.keys[k as usize].clone())).collect(); if let V::O(m) = &o { let syms: Vec<u32> = m.borrow().props.iter().map(|x| x.0).filter(|k| self.sym_key(*k) && !self.keys[*k as usize].starts_with("\u{1}#")).collect(); for k in syms { v.push(V::Sym(k)); } } arr(v) }
+            RDefProp => { let o = a(0); if !matches!(o, V::O(_) | V::C(_) | V::A(_) | V::Nat(_) | V::Re(_)) { return self.throw_err(1, "Reflect.defineProperty called on non-object"); } let k = self.prop_key(&a(1)); if self.exc.is_some() { return V::U; } if !matches!(a(2), V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { return self.throw_err(1, "Property description must be an object"); } if let V::O(m) = &o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return V::B(self.px_define(&m, k, &a(2))); } if m.borrow().hidden.iter().any(|&h| h == FROZEN || h == NOEXT) && (m.borrow().hidden.contains(&FROZEN) || m.borrow().props.pos(k).is_none()) { return V::B(false); } } self.define_by_desc(&o, k, &a(2)); if let Some(e) = self.exc.clone() { let msg = self.get_prop(&e, self.kk.message); let ms = if let V::S(m) = msg { m.to_string() } else { String::new() }; if ms.starts_with("Cannot redefine property") || ms.starts_with("Cannot define property") || ms.contains("is not extensible") { self.exc = None; return V::B(false); } return V::U; } V::B(true) }
             StructClone => { let mut seen = FxHashMap::default(); match self.sclone(&a(0), &mut seen) { Some(v) => v, None => V::U } }
             TplStr => match a(0) { V::Sym(_) => self.throw_err(1, "Cannot convert a Symbol value to a string"), v => V::S(self.to_str(&v)) },
             ObjHasOwn => { let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } let k = self.prop_key(&a(1)); V::B(self.own_has(&o, k)) }

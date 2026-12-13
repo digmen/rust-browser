@@ -1,5 +1,5 @@
 true
 10 true false
 true
-[] 0
+0 0
 1

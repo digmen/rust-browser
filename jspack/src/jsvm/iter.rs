@@ -53,7 +53,7 @@ impl VM {
         match v {
             V::A(a) => { if self.guard_arrs != 0 && self.arr_special(a) { let a = a.clone(); return Some(self.arr_values(&a)); } Some(a.borrow().clone()) }
             V::O(_) if ta_of(v).is_some() => Some(ta_of(v).unwrap().vals_v()),
-            V::O(_) => {
+            V::O(_) | V::C(_) | V::Re(_) | V::Nat(_) => {
                 let l = self.get_prop(v, self.k_length); let n = self.num(&l); let n = if n.is_nan() { 0 } else { n as usize };
                 let mut out = Vec::with_capacity(n.min(1 << 20));
                 for i in 0..n { out.push(self.get_elem(v, &V::F(i as f64))); if self.exc.is_some() { return None; } }

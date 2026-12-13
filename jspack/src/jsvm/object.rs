@@ -598,10 +598,20 @@ impl VM {
     }
     // ошибка при смене прототипа: нерасширяемый объект или цикл в цепочке
     pub(super) fn proto_set_error(&self, o: &V, p: &V) -> Option<&'static str> {
-        if let V::O(m) = o { if !m.borrow().hidden.is_empty() && m.borrow().hidden.contains(&NOEXT) && !same_ref(&m.borrow().proto, p) { return Some("#<Object> is not extensible"); } }
+        if let V::O(m) = o { if !m.borrow().hidden.is_empty() && m.borrow().hidden.contains(&NOEXT) && !same_value(&m.borrow().proto, p) { return Some("#<Object> is not extensible"); } }
         let mut cur = p.clone();
         for _ in 0..100000 { if matches!(cur, V::N | V::U) { return None; } if same_ref(&cur, o) { return Some("Cyclic __proto__ value"); } cur = self.proto_of(&cur); }
         None
+    }
+    // список аргументов из array-like объекта; не объект — TypeError (Reflect.apply/construct)
+    pub(super) fn list_from(&mut self, v: &V) -> Option<Vec<V>> {
+        if !matches!(v, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { self.throw_err(1, "CreateListFromArrayLike called on non-object"); return None; }
+        let r = self.arr_like(v); if self.exc.is_some() { None } else { r }
+    }
+    // цель Reflect.* должна быть объектом
+    pub(super) fn r_obj(&mut self, v: &V) -> bool {
+        if matches!(v, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { return true; }
+        self.throw_err(1, "Reflect method called on non-object"); false
     }
     pub(super) fn prop_key(&mut self, v: &V) -> u32 { match v { V::Sym(k) => *k, v => { let s = self.to_str(v); self.ks(&s) } } }
 

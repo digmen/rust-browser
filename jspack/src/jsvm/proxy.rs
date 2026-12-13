@@ -2,7 +2,7 @@
 // getPrototypeOf/apply/construct. Прокси — обычный объект с видом Kind::Proxy(цель, обработчик); горячий путь свойств
 // его не знает: проверка стоит только там, где свойство не нашлось (промах), так что чтение и запись своих полей не замедляются.
 use super::*;
-use super::object::same_ref;
+use super::object::{same_ref, same_value};
 
 // бит «только для чтения» у ключа в списке hidden (рядом с метками FROZEN и NOEXT)
 
@@ -87,8 +87,68 @@ impl VM {
     }
     pub(super) fn px_get_proto(&mut self, m: &Rc<RefCell<Obj>>) -> V {
         let Some((t, h, tr)) = self.px_trap(m, "getPrototypeOf") else { return V::U };
-        if matches!(tr, V::U | V::N) { return self.proto_of(&t); }
-        self.call_fn(&tr, h, vec![t]).unwrap_or(V::U)
+        if matches!(tr, V::U | V::N) { return self.get_proto(&t); }
+        let Some(r) = self.call_fn(&tr, h, vec![t.clone()]) else { return V::U };
+        if !matches!(r, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_) | V::N) { return self.throw_err(1, "'getPrototypeOf' on proxy: trap returned neither object nor null"); }
+        if !self.is_extensible(&t) { if self.exc.is_some() { return V::U; } let tp = self.get_proto(&t); if !same_value(&tp, &r) { return self.throw_err(1, "'getPrototypeOf' on proxy: proxy target is non-extensible but the trap did not return its actual prototype"); } }
+        r
+    }
+    // прототип с учётом прокси
+    pub(super) fn get_proto(&mut self, o: &V) -> V {
+        if let V::O(m) = o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return self.px_get_proto(&m); } }
+        self.proto_of(o)
+    }
+    // расширяемость с учётом прокси
+    pub(super) fn is_extensible(&mut self, o: &V) -> bool {
+        match o {
+            V::O(m) => { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return self.px_is_ext(&m); } !m.borrow().no_ext() }
+            V::C(c) => c.obj.get().map_or(true, |m| !m.borrow().no_ext()),
+            V::Re(r) => r.obj.get().map_or(true, |m| !m.borrow().no_ext()),
+            V::Nat(n) => self.nat_objs.get(n).map_or(true, |m| !m.borrow().no_ext()),
+            V::A(a) => self.arr_st(a) == 0,
+            _ => false,
+        }
+    }
+    // preventExtensions с учётом прокси; результат «получилось»
+    pub(super) fn prevent_ext(&mut self, x: &V) -> bool {
+        if let V::O(m) = x { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return self.px_prevent_ext(&m); } }
+        let cell = match x { V::O(o) => Some(o.clone()), V::C(c) => Some(self.fobj(c)), V::Re(r) => Some(self.reobj(r)), V::Nat(n) => Some(self.nat_obj(*n)), _ => None };
+        if let Some(o) = cell { let mut ob = o.borrow_mut(); if !ob.hidden.contains(&NOEXT) { ob.hidden.push(NOEXT) } }
+        if let V::A(arr) = x { self.arr_set_st(arr, 1, true); }
+        true
+    }
+    // setPrototypeOf с учётом прокси; false — нельзя (не расширяем, цикл)
+    pub(super) fn set_proto(&mut self, o: &V, p: &V) -> bool {
+        if let V::O(m) = o { if matches!(m.borrow().kind, Kind::Proxy(_)) { let m = m.clone(); return self.px_set_proto(&m, p); } }
+        if self.proto_set_error(o, p).is_some() { return false; }
+        if !self.is_extensible(o) && !same_value(&self.proto_of(o), p) { return false; }
+        match o { V::O(m) => m.borrow_mut().proto = p.clone(), V::C(c) => self.fobj(c).borrow_mut().proto = p.clone(), V::Re(r) => self.reobj(r).borrow_mut().proto = p.clone(), V::A(x) => self.set_arr_proto(x, p.clone()), _ => {} }
+        true
+    }
+    pub(super) fn px_is_ext(&mut self, m: &Rc<RefCell<Obj>>) -> bool {
+        let Some((t, h, tr)) = self.px_trap(m, "isExtensible") else { return false };
+        if matches!(tr, V::U | V::N) { return self.is_extensible(&t); }
+        let Some(r) = self.call_fn(&tr, h, vec![t.clone()]) else { return false };
+        let r = truthy(&r);
+        let te = self.is_extensible(&t); if self.exc.is_some() { return false; }
+        if r != te { self.throw_err(1, &format!("'isExtensible' on proxy: trap result does not reflect extensibility of proxy target (which is '{}')", te)); return false; }
+        r
+    }
+    pub(super) fn px_prevent_ext(&mut self, m: &Rc<RefCell<Obj>>) -> bool {
+        let Some((t, h, tr)) = self.px_trap(m, "preventExtensions") else { return false };
+        if matches!(tr, V::U | V::N) { return self.prevent_ext(&t); }
+        let Some(r) = self.call_fn(&tr, h, vec![t.clone()]) else { return false };
+        if !truthy(&r) { return false; }
+        if self.is_extensible(&t) { if self.exc.is_none() { self.throw_err(1, "'preventExtensions' on proxy: trap returned truish but the proxy target is extensible"); } return false; }
+        true
+    }
+    pub(super) fn px_set_proto(&mut self, m: &Rc<RefCell<Obj>>, p: &V) -> bool {
+        let Some((t, h, tr)) = self.px_trap(m, "setPrototypeOf") else { return false };
+        if matches!(tr, V::U | V::N) { return self.set_proto(&t, p); }
+        let Some(r) = self.call_fn(&tr, h, vec![t.clone(), p.clone()]) else { return false };
+        if !truthy(&r) { return false; }
+        if !self.is_extensible(&t) { if self.exc.is_some() { return false; } let tp = self.get_proto(&t); if !same_value(&tp, p) { self.throw_err(1, "'setPrototypeOf' on proxy: trap returned truish for setting a new prototype on the non-extensible proxy target"); return false; } }
+        true
     }
     pub(super) fn px_call(&mut self, m: &Rc<RefCell<Obj>>, this: V, args: Vec<V>) -> V {
         let Some((t, h, tr)) = self.px_trap(m, "apply") else { return V::U };
@@ -148,7 +208,22 @@ impl VM {
                     if ne { return false; }
                 }
             }
-            if let Some(r) = recv { let r = proxy_target(r); if matches!(r, V::O(_)) && !same_ref(&r, o) { self.set_prop(&r, k, v); return self.exc.is_none(); } }
+            if let Some(r) = recv { let r = proxy_target(r); if matches!(r, V::O(_)) && !same_ref(&r, o) {
+                // получатель — другой объект: данные кладутся в него, а не в цель (OrdinarySet, шаги 2.c–2.e)
+                let d = self.descriptor(&r, k); if self.exc.is_some() { return false; }
+                let nd = new_o(&self.pr.object, Kind::Plain); let kv = self.kk.value;
+                if matches!(d, V::O(_)) {
+                    let (kg, ks_, kw) = (self.ks("get"), self.ks("set"), self.ks("writable"));
+                    if self.has_prop(&d, kg) || self.has_prop(&d, ks_) { return false; }
+                    let w = self.get_prop(&d, kw); if !truthy(&w) { return false; }
+                    self.define_own(&nd, kv, v, true);
+                } else {
+                    if !self.is_extensible(&r) { return false; }
+                    let (kw, ke, kc) = (self.ks("writable"), self.ks("enumerable"), self.ks("configurable"));
+                    self.define_own(&nd, kv, v, true); for kk in [kw, ke, kc] { self.define_own(&nd, kk, V::B(true), true); }
+                }
+                self.define_by_desc(&r, k, &nd); return self.exc.is_none();
+            } }
         }
         self.set_prop(o, k, v); self.exc.is_none()
     }
