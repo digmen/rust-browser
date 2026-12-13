@@ -17,7 +17,8 @@ impl VM {
             c
         };
         let it = self.kk.iter;
-        { let k = self.ks("__proto__"); let po = pr.object.clone(); self.define_own(&po, k, V::Acc(Rc::new((V::Nat(ProtoGet), V::Nat(ProtoSet)))), true); }
+        { let gn = self.ks("get __proto__"); let sn = self.ks("set __proto__"); self.nat_names.entry(ProtoGet).or_insert(gn); self.nat_names.entry(ProtoSet).or_insert(sn); self.nat_len.insert(ProtoSet, 1); } { let k = self.ks("__proto__"); let po = pr.object.clone(); self.define_own(&po, k, V::Acc(Rc::new((V::Nat(ProtoGet), V::Nat(ProtoSet)))), true); }
+        for n in ["caller", "arguments"] { let k = self.ks(n); let fo = pr.function.clone(); self.define_own(&fo, k, V::Acc(Rc::new((V::Nat(FRestrictGet), V::Nat(FRestrictSet)))), true); }
         meths(self, &pr.object, &[("hasOwnProperty", HasOwn), ("toString", OToString), ("toLocaleString", OToLocale), ("valueOf", ValueOf), ("__defineGetter__", ODefAcc(true)), ("__defineSetter__", ODefAcc(false)), ("__lookupGetter__", OLookupAcc(true)), ("__lookupSetter__", OLookupAcc(false)), ("isPrototypeOf", IsProtoOf), ("propertyIsEnumerable", PropIsEnum)]);
         meths(self, &pr.function, &[("call", FCall), ("apply", FApply), ("bind", FBind), ("toString", FToString)]);
         meths(self, &pr.array, &[("push", Push), ("pop", Pop), ("shift", Shift), ("unshift", Unshift), ("slice", Slice), ("splice", Splice), ("concat", ACat), ("join", Join),
@@ -34,6 +35,7 @@ impl VM {
             ("match", Match), ("matchAll", MatchAll), ("replace", Replace), ("replaceAll", ReplaceAll), ("split", Split), ("search", Search)]);
         self.define_own(&pr.string, it, V::Nat(StrIter), true); { let nm = self.ks("[Symbol.iterator]"); self.nat_names.entry(StrIter).or_insert(nm); }
         meths(self, &pr.number, &[("toString", NToString), ("toFixed", ToFixed), ("toPrecision", NToPrec), ("toExponential", NToExp), ("valueOf", NumValueOf), ("toLocaleString", NToString)]);
+        for n in [ToFixed, NToPrec, NToExp] { self.nat_len.insert(n, 1); }
         meths(self, &pr.boolean, &[("toString", BoolToString), ("valueOf", BoolValueOf)]);
         meths(self, &pr.bigint, &[("toString", BigToString), ("toLocaleString", BigToString), ("valueOf", BigValueOf)]);
         { let tt = self.ks("\u{1}Symbol.toStringTag"); let pb = pr.bigint.clone(); self.define_own(&pb, tt, V::S("BigInt".into()), true); if let V::O(m) = &pb { m.borrow_mut().set_flag(tt, RO_BIT, true); } }

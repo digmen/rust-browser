@@ -116,10 +116,22 @@ pub(super) fn locale_cmp(a: &str, b: &str) -> i32 {
 // toPrecision (prec = true, p знаков всего) и toExponential (p знаков после точки; None — сколько нужно)
 pub(super) fn to_prec_exp(x: f64, p: Option<usize>, prec: bool) -> String {
     if x < 0.0 { return format!("-{}", to_prec_exp(-x, p, prec)); }
+    let x = if x == 0.0 { 0.0 } else { x };
     let frac = if prec { p.unwrap().saturating_sub(1) } else { p.unwrap_or(usize::MAX) };
     let r = if frac == usize::MAX { format!("{:e}", x) } else { format!("{:.*e}", frac, x) };
-    let (m, e) = r.split_once('e').unwrap(); let e: i32 = e.parse().unwrap_or(0);
-    let digits: String = m.chars().filter(|c| *c != '.').collect();
+    let (m, e) = r.split_once('e').unwrap(); let mut e: i32 = e.parse().unwrap_or(0);
+    let mut digits: String = m.chars().filter(|c| *c != '.').collect();
+    // ровно посередине между двумя значениями выбирается большее (Rust округляет к чётному)
+    if frac != usize::MAX && x != 0.0 && format!("{:.*e}", frac + 1, x).split_once('e').map_or(false, |(m, _)| m.ends_with('5')) {
+        let r3 = format!("{:.*e}", 1100, x);
+        let (m3, e3) = r3.split_once('e').unwrap(); let d3: String = m3.chars().filter(|c| *c != '.').collect();
+        let n = frac + 1;
+        if d3.len() > n && d3.as_bytes()[n] == b'5' && d3[n + 1..].bytes().all(|b| b == b'0') {
+            let mut ds: Vec<u8> = d3.as_bytes()[..n].to_vec(); let mut e3: i32 = e3.parse().unwrap_or(0); let mut i = n;
+            loop { if i == 0 { ds.insert(0, b'1'); ds.pop(); e3 += 1; break; } i -= 1; if ds[i] == b'9' { ds[i] = b'0'; } else { ds[i] += 1; break; } }
+            digits = String::from_utf8(ds).unwrap(); e = e3;
+        }
+    }
     let sci = |digits: &str, e: i32| { let mut s = digits[..1].to_string(); if digits.len() > 1 { s.push('.'); s.push_str(&digits[1..]); } format!("{}e{}{}", s, if e < 0 { '-' } else { '+' }, e.abs()) };
     if !prec { return sci(&digits, e); }
     let p = p.unwrap() as i32;

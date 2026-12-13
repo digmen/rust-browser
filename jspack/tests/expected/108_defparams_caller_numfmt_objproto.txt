@@ -1,0 +1,28 @@
+0 5
+undefined true
+7 1
+function function true
+TypeError
+TypeError
+true true
+TypeError
+true
+0e+0 0.00e+0 0.00 0.00
+3 1.3e+0 1.4 123.5
+3e+1 4e+1 1.00e+21
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+false
+true true
+get __proto__ set __proto__ 1
+TypeError
+TypeError
+RangeError
+RangeError
+true
+[object BigInt] [object Symbol] [object Map]
+[object Object] [object Q]

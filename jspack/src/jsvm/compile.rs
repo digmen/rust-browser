@@ -372,7 +372,8 @@ impl Comp {
             if node["params"].as_array().unwrap().last().map_or(false, |p| ty(p) == "RestElement") { self.f().nparams = np - 1; self.f().rest = true; }
             for (_, p) in &pats { let mut ns = Vec::new(); pat_names(p, &mut ns); for n in ns { self.declare(n); } }
         }
-        let flags = if arrow { 0 } else { scan_fn(body, false, if program { 4 } else { 7 }) };
+        // значения параметров по умолчанию тоже видят arguments, new.target и this стрелок
+        let flags = if arrow { 0 } else { let need = if program { 4 } else { 7 }; let g = scan_fn(body, false, need); if program || g == need { g } else { g | scan_fn(&node["params"], false, need & !g) } };
         if !arrow && !program && flags & 1 != 0 { let s = self.declare("arguments"); self.f().args_slot = s; }
         if !arrow && !program && flags & 2 != 0 { let s = self.declare(" nt"); self.e(Op::NewTarget, 0); self.e(Op::Store, s); }
         if !arrow && flags & 4 != 0 { let s = self.declare(" this"); self.e(Op::This, 0); self.e(Op::Store, s); }

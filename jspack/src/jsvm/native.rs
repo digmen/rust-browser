@@ -305,8 +305,11 @@ impl VM {
                 for it in items { let k = self.get_elem(&it, &V::F(0.0)); let v = self.get_elem(&it, &V::F(1.0)); let k = self.prop_key(&k); self.define_own(&o, k, v, false); }
                 o
             }
-            ProtoGet => { if matches!(this, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } self.proto_of(&this) }
-            ProtoSet => { let p = a(0); if matches!(p, V::O(_) | V::N | V::C(_)) { if let Some(m) = self.proto_set_error(&this, &p) { return self.throw_err(1, m); } match &this { V::O(m) => m.borrow_mut().proto = p, V::C(c) => self.fobj(c).borrow_mut().proto = p, V::Re(r) => self.reobj(r).borrow_mut().proto = p, V::A(x) => self.set_arr_proto(x, p), _ => {} } } V::U }
+            ProtoGet => { if matches!(this, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } self.get_proto(&this) }
+            // Function.prototype.caller/arguments: у обычных нестрогих функций null, у остальных (строгие, стрелки, классы, методы, bind, встроенные) TypeError
+            FRestrictGet => match &this { V::C(c) if { let c = c.clone(); self.fns[c.fid as usize].sloppy && self.fn_has_proto(&c) } => V::N, _ => self.throw_err(1, "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them") },
+            FRestrictSet => self.throw_err(1, "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them"),
+            ProtoSet => { if matches!(this, V::U | V::N) { return self.throw_err(1, "Object.prototype.__proto__ called on null or undefined"); } let p = a(0); if matches!(p, V::O(_) | V::N | V::C(_)) { if let Some(m) = self.proto_set_error(&this, &p) { return self.throw_err(1, m); } match &this { V::O(m) => m.borrow_mut().proto = p, V::C(c) => self.fobj(c).borrow_mut().proto = p, V::Re(r) => self.reobj(r).borrow_mut().proto = p, V::A(x) => self.set_arr_proto(x, p), _ => {} } } V::U }
             RApply => { let f = a(0); if !callable(&f) { return self.throw_err(1, "Function.prototype.apply was called on a non-function"); } let xs = match self.list_from(&a(2)) { Some(x) => x, None => return V::U }; self.call_fn(&f, a(1), xs).unwrap_or(V::U) }
             RConstruct => {
                 let f = a(0); if !self.is_ctor(&f) { return self.throw_err(1, "Reflect.construct target is not a constructor"); }
@@ -361,9 +364,9 @@ impl VM {
             }
             TplStr => match a(0) { V::Sym(_) => self.throw_err(1, "Cannot convert a Symbol value to a string"), v => V::S(self.to_str(&v)) },
             ObjHasOwn => { let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } let k = self.prop_key(&a(1)); V::B(self.own_has(&o, k)) }
-            HasOwn => { let k = self.prop_key(&a(0)); V::B(self.own_has(&this, k)) }
+            HasOwn => { let k = self.prop_key(&a(0)); if self.exc.is_some() { return V::U; } if matches!(this, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } V::B(self.own_has(&this, k)) }
             OToString => {
-                if let V::O(_) | V::C(_) | V::Nat(_) | V::A(_) | V::Re(_) = &this { let t = self.get_prop(&this, self.kk.tostringtag); if let V::S(s) = t { return V::S(format!("[object {}]", s).into()); } }
+                if !matches!(this, V::U | V::N) { let t = self.get_prop(&this, self.kk.tostringtag); if self.exc.is_some() { return V::U; } if let V::S(s) = t { return V::S(format!("[object {}]", s).into()); } }
                 V::S(format!("[object {}]", self.obj_tag(&this)).into())
             }
             OToLocale => { if matches!(this, V::U | V::N) { return self.throw_err(1, "Object.prototype.toLocaleString called on null or undefined"); } let f = self.get_prop(&this, self.kk.tostring); if self.exc.is_some() { return V::U; } self.call_fn(&f, this, vec![]).unwrap_or(V::U) }
@@ -383,8 +386,9 @@ impl VM {
                 let mut p = this.clone();
                 for _ in 0..10000 {
                     if matches!(p, V::U | V::N) { break; }
+                    if self.exc.is_some() { return V::U; }
                     if self.own_has(&p, k) { let d = self.descriptor(&p, k); return if matches!(d, V::O(_)) { self.get_prop(&d, kg) } else { V::U }; }
-                    p = self.proto_of(&p);
+                    p = self.get_proto(&p);
                 }
                 V::U
             }
@@ -407,8 +411,8 @@ impl VM {
                 V::S(big_radix(&x, r).into())
             }
             BigAsN(signed) => { let bits = to_n(&a(0)); match big_of(&a(1)) { Some(x) if matches!(a(1), V::Big(_)) => V::Big(Rc::new(big_as_n(bits, &x, signed))), _ => self.throw_err(1, "Cannot convert to a BigInt") } }
-            IsProtoOf => { let v = a(0); let mut q = self.proto_of(&v); for _ in 0..10000 { if matches!(q, V::N | V::U) { break; } if seq_eq(&q, &this) { return V::B(true); } q = self.proto_of(&q); } V::B(false) }
-            PropIsEnum => { let k = self.prop_key(&a(0)); if self.exc.is_some() { return V::U; } if matches!(this, V::O(_) | V::A(_) | V::C(_)) { let d = self.descriptor(&this, k); if matches!(d, V::U) { return V::B(false); } let e = self.kk.enumerable; return V::B(truthy(&self.get_prop(&d, e))); } let ks = self.own_keys(&this, true); V::B(ks.contains(&k)) }
+            IsProtoOf => { let v = a(0); if !matches!(v, V::O(_) | V::A(_) | V::C(_) | V::Re(_) | V::Nat(_)) { return V::B(false); } if matches!(this, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } let mut q = self.get_proto(&v); for _ in 0..10000 { if self.exc.is_some() { return V::U; } if matches!(q, V::N | V::U) { break; } if seq_eq(&q, &this) { return V::B(true); } q = self.get_proto(&q); } V::B(false) }
+            PropIsEnum => { let k = self.prop_key(&a(0)); if self.exc.is_some() { return V::U; } if matches!(this, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); } if matches!(this, V::O(_) | V::A(_) | V::C(_)) { let d = self.descriptor(&this, k); if matches!(d, V::U) { return V::B(false); } let e = self.kk.enumerable; return V::B(truthy(&self.get_prop(&d, e))); } let ks = self.own_keys(&this, true); V::B(ks.contains(&k)) }
             FCall => { let th = a(0); self.new_target = false; self.call_fn(&this, th, args.iter().skip(1).cloned().collect()).unwrap_or(V::U) }
             FApply => {
                 let th = a(0); let xs = match a(1) { V::U | V::N => vec![], v => match self.arr_like(&v) { Some(x) => x, None => return V::U } };
@@ -427,19 +431,22 @@ impl VM {
             RetGlobal => self.global.clone(), Noop => V::U, RetThis | SpeciesGet => this,
             NToString | ToFixed | NToPrec | NToExp => {
                 let x = match &this { V::F(f) => *f, V::O(o) => match &o.borrow().kind { Kind::Prim(V::F(f)) => *f, _ => f64::NAN }, _ => return self.throw_err(1, "Number.prototype.toString requires that 'this' be a Number") };
+                if matches!(&this, V::O(o) if !matches!(o.borrow().kind, Kind::Prim(V::F(_)))) { return self.throw_err(1, "Number.prototype.toString requires that 'this' be a Number"); }
                 if n == NToString {
-                    let r = match a(0) { V::U => 10, v => to_n(&v) as u32 };
+                    let r = match a(0) { V::U => 10, v => { let t = self.num(&v); if self.exc.is_some() { return V::U; } t as u32 } };
                     if !(2..=36).contains(&r) { return self.throw_err(2, "toString() radix must be between 2 and 36"); }
                     V::S(radix_str(x, r).into())
                 } else if n == NToPrec || n == NToExp {
                     if matches!(a(0), V::U) && n == NToPrec { return V::S(num_str(x).into()); }
-                    let d = to_n(&a(0)); let d = if d.is_nan() { 0.0 } else { d.trunc() };
+                    let d = if matches!(a(0), V::Big(_)) { self.throw_err(1, "Cannot convert a BigInt value to a number"); f64::NAN } else { self.num(&a(0)) }; if self.exc.is_some() { return V::U; }
+                    let d = if d.is_nan() { 0.0 } else { d.trunc() };
                     if !x.is_finite() { return V::S(num_str(x).into()); }
                     if n == NToPrec { if !(1.0..=100.0).contains(&d) { return self.throw_err(2, "toPrecision() argument must be between 1 and 100"); } }
                     else if !(0.0..=100.0).contains(&d) { return self.throw_err(2, "toExponential() argument must be between 0 and 100"); }
                     V::S(to_prec_exp(x, if matches!(a(0), V::U) { None } else { Some(d as usize) }, n == NToPrec).into())
                 } else {
-                    let d = to_n(&a(0)); let d = if d.is_nan() { 0.0 } else { d.trunc() };
+                    let d = if matches!(a(0), V::Big(_)) { self.throw_err(1, "Cannot convert a BigInt value to a number"); f64::NAN } else { self.num(&a(0)) }; if self.exc.is_some() { return V::U; }
+                    let d = if d.is_nan() { 0.0 } else { d.trunc() };
                     if !(0.0..=100.0).contains(&d) { return self.throw_err(2, "toFixed() digits argument must be between 0 and 100"); }
                     V::S(to_fixed(x, d as usize).into())
                 }

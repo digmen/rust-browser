@@ -647,7 +647,13 @@ impl VM {
         if matches!(v, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { return true; }
         self.throw_err(1, "Reflect method called on non-object"); false
     }
-    pub(super) fn prop_key(&mut self, v: &V) -> u32 { match v { V::Sym(k) => *k, v => { let s = self.to_str(v); self.ks(&s) } } }
+    pub(super) fn prop_key(&mut self, v: &V) -> u32 {
+        match v {
+            V::Sym(k) => *k,
+            V::O(_) | V::A(_) | V::C(_) | V::Re(_) => { let p = self.to_prim(v, true); match &p { V::Sym(k) => *k, p => { let s = self.to_str(p); self.ks(&s) } } }
+            v => { let s = self.to_str(v); self.ks(&s) }
+        }
+    }
 
 }
 

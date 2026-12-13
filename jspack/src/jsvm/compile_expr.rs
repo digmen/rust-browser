@@ -387,7 +387,7 @@ impl Comp {
             " Def" => {
                 self.expr(&e["obj"]);
                 match self.class_key(&e["key"], tru(&e["computed"])) {
-                    Some(k) => { let kn = pdisp(&self.strs[k as usize]); self.name_next(&e["value"], &kn); self.expr(&e["value"]); self.e(Op::InitProp, k) }
+                    Some(k) => { let kn = pdisp(&self.strs[k as usize]); self.name_next(&e["value"], &kn); self.expr(&e["value"]); let pv = self.strs[k as usize].starts_with("\u{1}#") as u32; self.f().code.push(Ins { op: Op::InitProp, a: k, b: pv }) }
                     None => { let nm = anon_fn(&e["value"]); self.expr(&e["value"]); self.e(Op::InitElem, nm as u32) }
                 }
             }
