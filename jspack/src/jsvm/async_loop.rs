@@ -222,7 +222,6 @@ impl VM {
             let ex = self.natd(Nat::PFn(10), vec![bx.clone()]);
             let r = self.construct_with(c.clone(), vec![ex], c.clone());
             if self.exc.is_some() { return None; }
-            if prom_of(&r).is_some() { return Some((r.clone(), r)); }
             let (res, rej) = match &bx { V::A(b) => { let b = b.borrow(); (b[0].clone(), b[1].clone()) } _ => (V::U, V::U) };
             if !callable(&res) || !callable(&rej) { self.throw_err(1, "Promise resolve or reject function is not callable"); return None; }
             return Some((r, arr(vec![res, rej])));
@@ -234,7 +233,7 @@ impl VM {
     fn comb_finish(&mut self, any: bool, res: &Rc<RefCell<Vec<V>>>, d: &V) {
         let all = V::A(res.clone());
         if any { let e = self.make_err(7, "All promises were rejected"); let ke = self.ks("errors"); self.define_own(&e, ke, all, true); self.settle(d, false, e) }
-        else { self.settle(d, true, all) }
+        else { self.resolve_p(d, all) }
     }
     fn rec_next(&mut self, r: &V) -> Result<Option<V>, V> {
         match r {
@@ -272,7 +271,47 @@ impl VM {
         if kind != 2 {
             if let V::A(r) = &rem { let left = to_n(&r.borrow()[0]) - 1.0; r.borrow_mut()[0] = V::F(left); if left == 0.0 { self.comb_finish(kind == 3, &results, d); } }
         }
+        if let Some(e) = self.exc.take() { return Err(e); }
         Ok(())
+    }
+    // Promise.allKeyed / allSettledKeyed (kind 0/1): по собственным перечислимым ключам объекта, итог — объект без прототипа
+    fn keyed_run(&mut self, kind: u8, c: &V, obj: &V, d: &V) -> Result<(), V> {
+        let kres = self.ks("resolve");
+        let pr = self.get_prop(c, kres); if let Some(e) = self.exc.take() { return Err(e); }
+        if !callable(&pr) { return Err(self.make_err(1, "Promise resolve or reject function is not callable")); }
+        if !matches!(obj, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { return Err(self.make_err(1, &format!("{} is not an object", to_s(obj)))); }
+        let keys = self.native(Nat::ROwnKeys, V::U, &[obj.clone()], false); if let Some(e) = self.exc.take() { return Err(e); }
+        let keys: Vec<V> = match &keys { V::A(a) => a.borrow().clone(), _ => vec![] };
+        let (_, rej) = self.resolvers(d);
+        let kt = self.ks("then"); let ken = self.ks("enumerable");
+        let results = Rc::new(RefCell::new(Vec::new())); let rem = arr(vec![V::F(1.0)]);
+        let kept = Rc::new(RefCell::new(Vec::new())); let kv = V::A(kept.clone());
+        let mut idx = 0usize;
+        for key in keys {
+            let k = self.prop_key(&key);
+            let desc = self.native(Nat::RGetDesc, V::U, &[obj.clone(), key.clone()], false); if let Some(e) = self.exc.take() { return Err(e); }
+            if matches!(desc, V::U) { continue; }
+            let en = self.get_prop(&desc, ken); if !truthy(&en) { continue; }
+            let val = self.get_prop(obj, k); if let Some(e) = self.exc.take() { return Err(e); }
+            kept.borrow_mut().push(key); results.borrow_mut().push(V::U);
+            let np = match self.call_fn(&pr, c.clone(), vec![val]) { Some(v) => v, None => return Err(self.exc.take().unwrap_or(V::U)) };
+            if let V::A(r) = &rem { let n = to_n(&r.borrow()[0]) + 1.0; r.borrow_mut()[0] = V::F(n); }
+            let (iv, flag) = (V::F(idx as f64), arr(vec![V::B(false)])); idx += 1;
+            let rv = V::A(results.clone());
+            let mk = |vm: &VM, k: u8| vm.natd(Nat::PFn(k), vec![rv.clone(), rem.clone(), d.clone(), iv.clone(), flag.clone(), kv.clone()]);
+            let (f, r) = if kind == 0 { (mk(self, 2), rej.clone()) } else { (mk(self, 3), mk(self, 4)) };
+            let th = self.get_prop(&np, kt); if let Some(e) = self.exc.take() { return Err(e); }
+            if self.call_fn(&th, np, vec![f, r]).is_none() { return Err(self.exc.take().unwrap_or(V::U)); }
+        }
+        if let V::A(r) = &rem { let left = to_n(&r.borrow()[0]) - 1.0; r.borrow_mut()[0] = V::F(left); if left == 0.0 { self.keyed_finish(&kept, &results, d); } }
+        if let Some(e) = self.exc.take() { return Err(e); }
+        Ok(())
+    }
+    fn keyed_finish(&mut self, keys: &Rc<RefCell<Vec<V>>>, res: &Rc<RefCell<Vec<V>>>, d: &V) {
+        let o = new_o(&V::N, Kind::Plain);
+        let (ks, vs) = (keys.borrow().clone(), res.borrow().clone());
+        for (k, v) in ks.iter().zip(vs) { let k = self.prop_key(k); self.define_own(&o, k, v, false); }
+        self.resolve_p(d, o);
     }
     // SpeciesConstructor(promise, %Promise%): V::U — обычный Promise; Err — ошибка уже выставлена
     fn promise_species(&mut self, this: &V) -> Result<V, ()> {
@@ -351,6 +390,7 @@ impl VM {
             }
             PAll(kind) => {
                 let Some((out, d)) = self.promise_cap(&this) else { return V::U };
+                if kind >= 4 { if let Err(e) = self.keyed_run(kind - 4, &this, &a(0), &d) { self.settle(&d, false, e); } return out; }
                 if let Err(e) = self.comb_run(kind, &this, &a(0), &d) { self.settle(&d, false, e); }
                 out
             }
@@ -376,7 +416,7 @@ impl VM {
                         if truthy(&fl.borrow()[0]) { return V::U; } fl.borrow_mut()[0] = V::B(true);
                         res.borrow_mut()[i] = v;
                         let left = to_n(&rem.borrow()[0]) - 1.0; rem.borrow_mut()[0] = V::F(left);
-                        if left == 0.0 { self.comb_finish(k == 5, res, &d[2]); }
+                        if left == 0.0 { if let Some(V::A(ks)) = d.get(5) { self.keyed_finish(ks, res, &d[2]); } else { self.comb_finish(k == 5, res, &d[2]); } }
                         V::U
                     }
                     6 | 7 => {

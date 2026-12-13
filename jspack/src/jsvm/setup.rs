@@ -144,7 +144,7 @@ impl VM {
             for c in [&array, &regexp, &promise, &map, &set] { self.define_own(c, sp, V::Acc(Rc::new((V::Nat(SpeciesGet), V::U))), true); }
         }
         meths(self, &pr.promise, &[("then", PThen), ("catch", PCatch), ("finally", PFinally)]);
-        meths(self, &promise, &[("resolve", PResolveS), ("reject", PRejectS), ("all", PAll(0)), ("allSettled", PAll(1)), ("race", PAll(2)), ("any", PAll(3)), ("withResolvers", PWithResolvers), ("try", PTry)]);
+        meths(self, &promise, &[("resolve", PResolveS), ("reject", PRejectS), ("all", PAll(0)), ("allSettled", PAll(1)), ("race", PAll(2)), ("any", PAll(3)), ("allKeyed", PAll(4)), ("allSettledKeyed", PAll(5)), ("withResolvers", PWithResolvers), ("try", PTry)]);
         let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&pr.promise, tt, V::S("Promise".into()), true); if let V::O(m) = &pr.promise { m.borrow_mut().set_flag(tt, RO_BIT, true); }
         let perf = new_o(&pr.object, Kind::Plain); meths(self, &perf, &[("now", PerfNow)]);
         let console = new_o(&pr.object, Kind::Plain); meths(self, &console, &[("log", Log), ("info", Log), ("warn", LogErr), ("error", LogErr), ("debug", Log)]);
