@@ -4,8 +4,8 @@ use super::*;
 // выражение: исходник хранится всегда, разобранный вид строится при первом использовании и общий у всех копий одного литерала
 pub(super) type ReCell = Rc<std::cell::OnceCell<Result<jsre::Regex, String>>>;
 pub(super) struct ReObj {
-    pub(super) pat: Rc<str>,
-    pub(super) flags: Rc<str>,
+    pub(super) pat: Str,
+    pub(super) flags: Str,
     pub(super) comp: ReCell,
     pub(super) last: std::cell::Cell<usize>,
     // lastIndex, если там не целое неотрицательное число (объект с valueOf, строка и т.п.), и признак «нельзя записывать»
@@ -13,7 +13,7 @@ pub(super) struct ReObj {
     pub(super) lro: std::cell::Cell<bool>,
     pub(super) obj: std::cell::OnceCell<Rc<RefCell<Obj>>>,
 }
-pub(super) enum Txt { A(Rc<str>), W(Vec<u16>) }
+pub(super) enum Txt { A(Str), W(Vec<u16>) }
 pub(super) type Caps = Vec<Option<(usize, usize)>>;
 impl Txt {
     pub(super) fn of(v: &V) -> Txt { let s = match v { V::S(s) => s.clone(), v => to_s(v) }; if s.is_ascii() { Txt::A(s) } else { Txt::W(s.encode_utf16().collect()) } }
@@ -39,7 +39,7 @@ impl VM {
             Err(e) => { let m = format!("Invalid regular expression: /{}/: {}", r.pat, e); self.throw_err(3, &m); None }
         }
     }
-    pub(super) fn new_re(&mut self, pat: Rc<str>, flags: Rc<str>) -> Rc<ReObj> { Rc::new(ReObj { pat, flags, comp: Rc::new(std::cell::OnceCell::new()), last: std::cell::Cell::new(0), lraw: Default::default(), lro: Default::default(), obj: Default::default() }) }
+    pub(super) fn new_re(&mut self, pat: Str, flags: Str) -> Rc<ReObj> { Rc::new(ReObj { pat, flags, comp: Rc::new(std::cell::OnceCell::new()), last: std::cell::Cell::new(0), lraw: Default::default(), lro: Default::default(), obj: Default::default() }) }
     pub(super) fn re_last_get(r: &ReObj) -> V { match &*r.lraw.borrow() { Some(v) => v.clone(), None => V::F(r.last.get() as f64) } }
     pub(super) fn re_last_ro(r: &ReObj) -> bool { r.lro.get() || r.obj.get().map_or(false, |m| m.borrow().hidden.contains(&FROZEN)) }
     pub(super) fn re_last_store(r: &ReObj, v: V) {
@@ -97,7 +97,7 @@ impl VM {
         Some(out)
     }
     // ToString с TypeError на Symbol; при ошибке пустая строка (исключение уже записано)
-    pub(super) fn to_str_x(&mut self, v: &V) -> Rc<str> { self.to_str_t(v).unwrap_or_else(|| "".into()) }
+    pub(super) fn to_str_x(&mut self, v: &V) -> Str { self.to_str_t(v).unwrap_or_else(|| "".into()) }
     pub(super) fn to_re(&mut self, v: &V) -> Rc<ReObj> {
         match v { V::Re(r) => r.clone(), V::U => self.new_re("(?:)".into(), "".into()), v => { let p = to_s(v); self.new_re(p, "".into()) } }
     }
@@ -176,8 +176,8 @@ impl VM {
                     }
                     _ => (pat, fl),
                 };
-                let p: Rc<str> = if matches!(p, V::U) { "".into() } else { let s = self.to_str(&p); if self.exc.is_some() { return V::U; } s };
-                let f: Rc<str> = if matches!(f, V::U) { "".into() } else { let s = self.to_str(&f); if self.exc.is_some() { return V::U; } s };
+                let p: Str = if matches!(p, V::U) { "".into() } else { let s = self.to_str(&p); if self.exc.is_some() { return V::U; } s };
+                let f: Str = if matches!(f, V::U) { "".into() } else { let s = self.to_str(&f); if self.exc.is_some() { return V::U; } s };
                 let r = self.new_re(p, f); if self.compiled(&r).is_none() { return V::U; } V::Re(r)
             }
             Nat::ReTest => {

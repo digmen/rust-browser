@@ -67,9 +67,9 @@ pub(super) fn has_use_strict(body: &Value) -> bool {
 pub(super) const NOC: u32 = u32::MAX;
 
 // константа в таблице переводчика: строки делят память с таблицей исполнителя (V::S), своей копии нет
-pub(super) enum KC { F(f64), S(Rc<str>), Big(i128) }
+pub(super) enum KC { F(f64), S(Str), Big(i128) }
 #[derive(Default)]
-pub(super) struct Comp { pub(super) iters: Vec<(usize, usize, String)>, pub(super) withs: Vec<(usize, String)>, pub(super) strs: Vec<Rc<str>>, pub(super) str_id: FxHashMap<Rc<str>, u32>, pub(super) consts: Vec<KC>, pub(super) const_s: FxHashMap<Rc<str>, u32>, pub(super) const_n: FxHashMap<(bool, u64, i128), u32>,
+pub(super) struct Comp { pub(super) iters: Vec<(usize, usize, String)>, pub(super) withs: Vec<(usize, String)>, pub(super) strs: Vec<Str>, pub(super) str_id: FxHashMap<Str, u32>, pub(super) consts: Vec<KC>, pub(super) const_s: FxHashMap<Str, u32>, pub(super) const_n: FxHashMap<(bool, u64, i128), u32>,
     pub(super) fns: Vec<FnOut>, pub(super) fs: Vec<FnC>, pub(super) lazies: Vec<(u32, LazyInfo)>, pub(super) cur_src: Option<Rc<str>>, pub(super) cur_shift: i64, pub(super) slice: bool, pub(super) fn_base: usize, pub(super) bad: FxHashMap<String, usize>, pub(super) bad_nodes: usize, pub(super) last_top: Vec<(u32, u32)>,
     pub(super) unsup: FxHashMap<String, usize>, pub(super) unsup_nodes: usize, pub(super) chain: Vec<u32>, pub(super) tmp: u32, pub(super) regexes: Vec<String>,
     pub(super) cls: Vec<(Option<String>, Option<String>, bool)>, pub(super) privs: Vec<(u32, FxHashSet<String>)>, pub(super) npriv: u32, pub(super) ncls: u32, pub(super) fn_name: Option<String>, pub(super) meth_next: bool,
@@ -77,14 +77,14 @@ pub(super) struct Comp { pub(super) iters: Vec<(usize, usize, String)>, pub(supe
 impl Comp {
     pub(super) fn name(&mut self, s: &str) -> u32 {
         if let Some(&i) = self.str_id.get(s) { return i; }
-        let i = self.strs.len() as u32; let r: Rc<str> = Rc::from(s); self.strs.push(r.clone()); self.str_id.insert(r, i); i
+        let i = self.strs.len() as u32; let r: Str = Str::from(s); self.strs.push(r.clone()); self.str_id.insert(r, i); i
     }
     pub(super) fn konst(&mut self, k: K) -> u32 {
         let i = self.consts.len() as u32;
         match k {
             K::S(s) => {
                 if let Some(&i) = self.const_s.get(s.as_str()) { return i; }
-                let r: Rc<str> = Rc::from(s); self.consts.push(KC::S(r.clone())); self.const_s.insert(r, i);
+                let r: Str = Str::from(s); self.consts.push(KC::S(r.clone())); self.const_s.insert(r, i);
             }
             K::F(f) => {
                 if let Some(&i) = self.const_n.get(&(false, f.to_bits(), 0)) { return i; }

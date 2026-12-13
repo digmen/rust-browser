@@ -256,7 +256,7 @@ impl VM {
         let m = self.fobj(c);
         let (kl, kn) = (self.k_length, self.kk.name);
         let f = &self.fns[c.fid as usize]; let len = f.flen as f64; let n = f.name;
-        let nm: Rc<str> = if n == u32::MAX { "".into() } else { self.keys[n as usize].clone() };
+        let nm: Str = if n == u32::MAX { "".into() } else { self.keys[n as usize].clone() };
         let mut mb = m.borrow_mut(); mb.hidden.push(FMAT);
         for (k, v) in [(kl, V::F(len)), (kn, V::S(nm))] {
             if mb.props.pos(k).is_none() { mb.props.push((k, v)); mb.hidden.push(k); mb.set_flag(k, RO_BIT, true); }
@@ -267,8 +267,8 @@ impl VM {
         if let V::C(c) = v {
             if self.fns[c.fid as usize].name != u32::MAX { return; }
             self.mat_fn(c);
-            let nm: Rc<str> = if self.sym_key(key) { let d = self.sym_desc(key); if d.is_empty() { "".into() } else { format!("[{d}]").into() } } else { self.keys[key as usize].clone() };
-            let nm: Rc<str> = if pre.is_empty() { nm } else { format!("{pre}{nm}").into() };
+            let nm: Str = if self.sym_key(key) { let d = self.sym_desc(key); if d.is_empty() { "".into() } else { format!("[{d}]").into() } } else { self.keys[key as usize].clone() };
+            let nm: Str = if pre.is_empty() { nm } else { format!("{pre}{nm}").into() };
             let m = self.fobj(c); let kn = self.kk.name;
             let mut mb = m.borrow_mut();
             if let Some(e) = mb.props.at_mut(kn) { e.1 = V::S(nm); }
@@ -289,7 +289,7 @@ impl VM {
         let V::O(m) = new_o(&fp, Kind::Plain) else { unreachable!() };
         let (kl, kn) = (self.k_length, self.kk.name);
         let len = self.nat_len.get(&n).copied().unwrap_or(0) as f64;
-        let nm: Rc<str> = self.nat_names.get(&n).map_or("".into(), |&k| self.keys[k as usize].clone());
+        let nm: Str = self.nat_names.get(&n).map_or("".into(), |&k| self.keys[k as usize].clone());
         { let mut mb = m.borrow_mut(); for (k, v) in [(kl, V::F(len)), (kn, V::S(nm))] { mb.props.push((k, v)); mb.hidden.push(k); mb.set_flag(k, RO_BIT, true); } }
         self.nat_objs.insert(n, m.clone()); m
     }

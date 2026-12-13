@@ -74,7 +74,7 @@ impl VM {
                 arr(v)
             }
             Join | ArrToString => {
-                let sep: Rc<str> = match (n, a(0)) { (Join, V::U) | (ArrToString, _) => ",".into(), (_, s) => self.to_str(&s) };
+                let sep: Str = match (n, a(0)) { (Join, V::U) | (ArrToString, _) => ",".into(), (_, s) => self.to_str(&s) };
                 let items = arc.borrow().clone(); let mut out = String::new();
                 for (i, x) in items.iter().enumerate() {
                     if i > 0 { out.push_str(&sep) }

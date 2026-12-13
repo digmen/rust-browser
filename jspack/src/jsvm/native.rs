@@ -10,14 +10,14 @@ impl VM {
         r
     }
     // ToString, который бросает TypeError на Symbol
-    pub(super) fn to_str_t(&mut self, v: &V) -> Option<Rc<str>> {
+    pub(super) fn to_str_t(&mut self, v: &V) -> Option<Str> {
         if matches!(v, V::Sym(_)) { self.throw_err(1, "Cannot convert a Symbol value to a string"); return None; }
         if let V::O(_) = v { let p = self.to_prim(v, true); if self.exc.is_some() { return None; } if matches!(p, V::Sym(_)) { self.throw_err(1, "Cannot convert a Symbol value to a string"); return None; } return Some(to_s(&p)); }
         let r = self.to_str(v); if self.exc.is_some() { None } else { Some(r) }
     }
     // this и аргументы строкового метода в порядке спецификации: this в строку, затем аргументы слева направо
     // (строки: ToString, числа: ToIntegerOrInfinity), у includes/startsWith/endsWith ещё запрет RegExp
-    pub(super) fn str_prep(&mut self, n: Nat, this: &V, args: &[V]) -> Option<(Rc<str>, Vec<V>)> {
+    pub(super) fn str_prep(&mut self, n: Nat, this: &V, args: &[V]) -> Option<(Str, Vec<V>)> {
         use Nat::*;
         let st = self.to_str_t(this)?;
         // 0 — число, 1 — строка, 2 — строка с проверкой RegExp

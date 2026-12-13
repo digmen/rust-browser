@@ -27,8 +27,8 @@ pub(super) struct VM {
     pub(super) consts: Vec<V>,
     pub(super) gcache: Vec<u32>,
     pub(super) scripts: Vec<Rc<Frame>>,
-    pub(super) keys: Vec<Rc<str>>,
-    pub(super) key_id: FxHashMap<Rc<str>, u32>,
+    pub(super) keys: Vec<Str>,
+    pub(super) key_id: FxHashMap<Str, u32>,
     pub(super) k_length: u32,
     pub(super) st: Vec<V>,
     pub(super) out: String,
@@ -87,7 +87,7 @@ pub(super) struct VM {
     pub(super) itp: Vec<V>,
     pub(super) re_ctor: V,
 
-    pub(super) scache: Option<(Rc<str>, Option<Rc<[u16]>>)>,
+    pub(super) scache: Option<(Str, Option<Rc<[u16]>>)>,
 }
 pub(super) const MAX_DEPTH: i32 = 10000;
 impl VM {
@@ -113,7 +113,7 @@ impl VM {
         if self.exc.is_some() { None } else { Some(r) }
     }
     pub(super) fn sym_desc(&self, k: u32) -> String { let s = &self.keys[k as usize][1..]; match s.find(':') { Some(i) if !s.starts_with("Symbol.") => s[i + 1..].to_string(), _ => s.to_string() } }
-    pub(super) fn key(&mut self, s: Rc<str>) -> u32 {
+    pub(super) fn key(&mut self, s: Str) -> u32 {
         if let Some(&i) = self.key_id.get(&s) { return i; }
         let i = self.keys.len() as u32; self.keys.push(s.clone()); self.key_id.insert(s, i); i
     }

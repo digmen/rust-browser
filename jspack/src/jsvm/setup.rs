@@ -176,4 +176,4 @@ impl VM {
     }
 }
 pub(super) trait IntoV { fn into_v(self) -> V; }
-impl IntoV for Rc<str> { fn into_v(self) -> V { V::S(self) } }
+impl IntoV for Str { fn into_v(self) -> V { V::S(self) } }

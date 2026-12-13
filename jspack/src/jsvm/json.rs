@@ -148,7 +148,7 @@ impl VM {
                 let mut keys = self.own_keys(&v, true);
                 // JSON.stringify(x, [«список ключей»]): остаются только названные ключи, в порядке списка
                 if let V::A(w) = rep {
-                    let allow: Vec<Rc<str>> = w.borrow().iter().map(|x| self.to_str(x)).collect();
+                    let allow: Vec<Str> = w.borrow().iter().map(|x| self.to_str(x)).collect();
                     keys = allow.iter().map(|s| self.ks(s)).filter(|k| keys.contains(k)).collect();
                 }
                 let inner = format!("{}{}", cur, ind); out.push('{'); let mut first = true;

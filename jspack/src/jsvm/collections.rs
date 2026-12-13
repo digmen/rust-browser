@@ -3,7 +3,7 @@ use super::*;
 
 // ключ словаря Map/Set: равенство SameValueZero
 #[derive(Hash, PartialEq, Eq)]
-pub(super) enum MK { U, N, B(bool), F(u64), S(Rc<str>), P(usize), Nat(Nat), Sym(u32), Big(Bi) }
+pub(super) enum MK { U, N, B(bool), F(u64), S(Str), P(usize), Nat(Nat), Sym(u32), Big(Bi) }
 // ключ слабого словаря: не держит объект
 pub(super) enum WKey { O(Weak<RefCell<Obj>>), A(Weak<RefCell<Vec<V>>>), C(Weak<Clo>), Re(Weak<ReObj>) }
 impl WKey {

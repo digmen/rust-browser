@@ -3,7 +3,7 @@ use super::*;
 
 // ---------- значения ----------
 #[derive(Clone)]
-pub(super) enum V { U, H, N, B(bool), F(f64), S(Rc<str>), A(Rc<RefCell<Vec<V>>>), O(Rc<RefCell<Obj>>), C(Rc<Clo>), Nat(Nat), It(Rc<RefCell<(Vec<V>, usize)>>), Re(Rc<ReObj>),
+pub(super) enum V { U, H, N, B(bool), F(f64), S(Str), A(Rc<RefCell<Vec<V>>>), O(Rc<RefCell<Obj>>), C(Rc<Clo>), Nat(Nat), It(Rc<RefCell<(Vec<V>, usize)>>), Re(Rc<ReObj>),
     Sym(u32), Acc(Rc<(V, V)>), Big(Rc<Bi>) }
 // объект: свойства в порядке добавления, прототип, особый вид; hidden — неперечисляемые ключи
 // свойства объекта: список по порядку добавления; у больших объектов поверх него строится хэш-индекс
@@ -49,6 +49,7 @@ pub(super) struct IterSt { pub(super) xs: Vec<V>, pub(super) i: usize }
 pub(super) struct MapIt { pub(super) src: V, pub(super) pos: Rc<std::cell::Cell<usize>>, pub(super) mode: u8 }
 impl Kind { #[inline] pub(super) fn prim(&self) -> Option<&V> { if let Kind::Prim(p) = self { Some(&**p) } else { None } } }
 const _: () = assert!(std::mem::size_of::<Kind>() == 16);
+const _: () = assert!(std::mem::size_of::<V>() == 16);
 #[derive(Clone)]
 pub(super) struct Protos {
     pub(super) object: V,
