@@ -595,11 +595,23 @@ impl VM {
             MB(c) => {
                 let (kind, w) = (c >> 4, (c & 15) as usize);
                 let ok = match &this { V::O(m) => match &m.borrow().kind { Kind::Map(d) => kind == if d.weak.is_some() { 2 } else { 0 }, Kind::Set(d) => kind == if d.weak.is_some() { 3 } else { 1 }, _ => false }, _ => false };
-                const BASE: [Nat; 11] = [MGet, MSet, MHas, MDelete, MClear, MForEach, MKeys, MValues, MEntries, MSize, SAdd];
-                if !ok { return self.throw_err(1, &format!("Method {}.prototype.{} called on incompatible receiver {}", ["Map", "Set", "WeakMap", "WeakSet"][kind as usize], ["get", "set", "has", "delete", "clear", "forEach", "keys", "values", "entries", "size", "add"][w], to_s(&this))); }
+                const BASE: [Nat; 13] = [MGet, MSet, MHas, MDelete, MClear, MForEach, MKeys, MValues, MEntries, MSize, SAdd, MGetOrInsert, MGetOrInsertComputed];
+                if !ok { return self.throw_err(1, &format!("Method {}.prototype.{} called on incompatible receiver {}", ["Map", "Set", "WeakMap", "WeakSet"][kind as usize], ["get", "set", "has", "delete", "clear", "forEach", "keys", "values", "entries", "size", "add", "getOrInsert", "getOrInsertComputed"][w], to_s(&this))); }
                 self.native(BASE[w], this, args, nt)
             }
             SUnion | SInter | SDiff | SSymDiff | SSubset | SSuperset | SDisjoint => self.set_op(n, &this, args),
+            MGetOrInsert | MGetOrInsertComputed => {
+                let V::O(m) = &this else { return self.throw_err(1, "Method Map.prototype.getOrInsert called on incompatible receiver") };
+                let mut key = a(0); if let V::F(f) = key { if f == 0.0 { key = V::F(0.0); } }
+                let weak = matches!(&m.borrow().kind, Kind::Map(d) if d.weak.is_some());
+                if weak && !(matches!(key, V::O(_) | V::A(_) | V::C(_) | V::Re(_) | V::Nat(_)) || matches!(key, V::Sym(k) if !self.keys[k as usize].starts_with("\u{1}for:"))) { return self.throw_err(1, "Invalid value used as weak map key"); }
+                if n == MGetOrInsertComputed && !callable(&a(1)) { return self.throw_err(1, "callback is not a function"); }
+                let cur = match &m.borrow().kind { Kind::Map(d) => d.get(&key).cloned(), _ => None };
+                if let Some(v) = cur { return v; }
+                let v = if n == MGetOrInsertComputed { match self.call_fn(&a(1), V::U, vec![key.clone()]) { Some(v) => v, None => return V::U } } else { a(1) };
+                if let Kind::Map(d) = &mut m.borrow_mut().kind { d.set(key, v.clone()); }
+                v
+            }
             MGet | MSet | MHas | MDelete | MClear | MForEach | MKeys | MValues | MEntries | MSize | SAdd => {
                 let V::O(m) = &this else { return self.throw_err(1, "Method Map.prototype called on incompatible receiver") };
                 let mut mb = m.borrow_mut();

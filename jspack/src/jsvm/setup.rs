@@ -54,14 +54,14 @@ impl VM {
           let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&ps, tt, V::S("Symbol".into()), true); if let V::O(m) = &ps { m.borrow_mut().set_flag(tt, RO_BIT, true); } }
         {
             // методы коллекций: у каждого вида свой экземпляр с проверкой получателя (Map, Set, WeakMap, WeakSet)
-            const NM: [&str; 11] = ["get", "set", "has", "delete", "clear", "forEach", "keys", "values", "entries", "get size", "add"];
-            const LN: [u32; 11] = [1, 2, 1, 1, 0, 1, 0, 0, 0, 0, 1];
+            const NM: [&str; 13] = ["get", "set", "has", "delete", "clear", "forEach", "keys", "values", "entries", "get size", "add", "getOrInsert", "getOrInsertComputed"];
+            const LN: [u32; 13] = [1, 2, 1, 1, 0, 1, 0, 0, 0, 0, 1, 2, 2];
             let mut reg = |vm: &mut VM, o: &V, kind: u8, xs: &[(&str, usize)]| for (k, w) in xs {
                 let n = MB((kind << 4) | *w as u8); let nm = vm.ks(NM[*w]); vm.nat_names.entry(n).or_insert(nm); vm.nat_len.insert(n, LN[*w]);
                 let k = vm.ks(k); let v = if *w == 9 { V::Acc(Rc::new((V::Nat(n), V::U))) } else { V::Nat(n) }; vm.define_own(o, k, v, true);
             };
             let ents = |vm: &mut VM, o: &V, kind: u8, w: usize| { let n = V::Nat(MB((kind << 4) | w as u8)); vm.define_own(o, it, n, true); };
-            reg(self, &pr.map, 0, &[("get", 0), ("set", 1), ("has", 2), ("delete", 3), ("clear", 4), ("entries", 8), ("forEach", 5), ("keys", 6), ("values", 7), ("size", 9)]);
+            reg(self, &pr.map, 0, &[("get", 0), ("set", 1), ("has", 2), ("delete", 3), ("clear", 4), ("entries", 8), ("forEach", 5), ("keys", 6), ("values", 7), ("size", 9), ("getOrInsert", 11), ("getOrInsertComputed", 12)]);
             ents(self, &pr.map, 0, 8);
             meths(self, &pr.set, &[("union", SUnion), ("intersection", SInter), ("difference", SDiff), ("symmetricDifference", SSymDiff), ("isSubsetOf", SSubset), ("isSupersetOf", SSuperset), ("isDisjointFrom", SDisjoint)]);
             reg(self, &pr.set, 1, &[("has", 2), ("add", 10), ("delete", 3), ("clear", 4), ("entries", 8), ("forEach", 5), ("size", 9), ("values", 7), ("keys", 7)]);
@@ -123,7 +123,7 @@ impl VM {
         }
         let map = ctor(self, MapCtor(false), &pr.map); let set = ctor(self, MapCtor(true), &pr.set); meths(self, &map, &[("groupBy", MGroupBy)]);
         let wmap = { let p = new_o(&pr.object, Kind::Plain); let c = ctor(self, WMapCtor(false), &p);
-            for (k, w) in [("delete", 3usize), ("get", 0), ("set", 1), ("has", 2)] { let n = MB((2 << 4) | w as u8); let nm = self.ks(["get", "set", "has", "delete"][w]); self.nat_names.entry(n).or_insert(nm); self.nat_len.insert(n, if w == 1 { 2 } else { 1 }); let kk = self.ks(k); self.define_own(&p, kk, V::Nat(n), true); }
+            for (k, w) in [("delete", 3usize), ("get", 0), ("set", 1), ("has", 2), ("getOrInsert", 11), ("getOrInsertComputed", 12)] { let n = MB((2 << 4) | w as u8); let nm = self.ks(["get", "set", "has", "delete", "", "", "", "", "", "", "", "getOrInsert", "getOrInsertComputed"][w]); self.nat_names.entry(n).or_insert(nm); self.nat_len.insert(n, if w == 1 || w >= 11 { 2 } else { 1 }); let kk = self.ks(k); self.define_own(&p, kk, V::Nat(n), true); }
             let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&p, tt, V::S("WeakMap".into()), true); if let V::O(m) = &p { m.borrow_mut().set_flag(tt, RO_BIT, true); } c };
         let wset = { let p = new_o(&pr.object, Kind::Plain); let c = ctor(self, WMapCtor(true), &p);
             for (k, w) in [("delete", 3usize), ("has", 2), ("add", 10)] { let n = MB((3 << 4) | w as u8); let nm = self.ks(["get", "set", "has", "delete", "clear", "forEach", "keys", "values", "entries", "get size", "add"][w]); self.nat_names.entry(n).or_insert(nm); self.nat_len.insert(n, 1); let kk = self.ks(k); self.define_own(&p, kk, V::Nat(n), true); }
