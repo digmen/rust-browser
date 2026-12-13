@@ -240,9 +240,10 @@ impl VM {
         let conv = |o: &Value| -> Vec<(String, String)> {
             let mut out = Vec::new();
             if let Some(m) = o.as_object() {
-                for (k, a) in m {
+                for (k, a) in m.iter() {
+                    let k: &str = k;
                     let Some(a) = a.as_str() else { continue };
-                    let kk = if k.starts_with("./") || k.starts_with("../") || k.starts_with('/') || is_url(k) { match mod_key(base, k) { Ok(x) => x, Err(_) => continue } } else { k.clone() };
+                    let kk = if k.starts_with("./") || k.starts_with("../") || k.starts_with('/') || is_url(k) { match mod_key(base, k) { Ok(x) => x, Err(_) => continue } } else { k.to_string() };
                     let Ok(mut aa) = mod_key(base, a) else { continue };
                     if a.ends_with('/') && !aa.ends_with('/') { aa.push('/'); }
                     let kk = if k.ends_with('/') && !kk.ends_with('/') { kk + "/" } else { kk };
@@ -254,7 +255,7 @@ impl VM {
         let mut imp = conv(&v["imports"]);
         let mut scopes = Vec::new();
         if let Some(m) = v["scopes"].as_object() {
-            for (k, o) in m { if let Ok(mut pfx) = mod_key(base, k) { if k.ends_with('/') && !pfx.ends_with('/') { pfx.push('/'); } scopes.push((pfx, conv(o))); }
+            for (k, o) in m.iter() { let k: &str = k; if let Ok(mut pfx) = mod_key(base, k) { if k.ends_with('/') && !pfx.ends_with('/') { pfx.push('/'); } scopes.push((pfx, conv(o))); }
             }
         }
         self.host.mods.imports.append(&mut imp); self.host.mods.scopes.append(&mut scopes);
