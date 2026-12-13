@@ -28,7 +28,7 @@ pub(super) fn to_s(v: &V) -> Rc<str> {
         V::S(s) => s.clone(), V::F(f) => num_str(*f).into(), V::U | V::H => "undefined".into(), V::N => "null".into(),
         V::B(b) => (if *b { "true" } else { "false" }).into(),
         V::A(a) => a.borrow().iter().map(|x| match x { V::U | V::H | V::N => "".to_string(), x => to_s(x).to_string() }).collect::<Vec<_>>().join(",").into(),
-        V::Big(b) => b.to_string().into(), V::O(_) => "[object Object]".into(), V::Re(r) => format!("/{}/{}", r.pat, r.flags).into(), V::Sym(_) => "Symbol()".into(), _ => "function".into(),
+        V::Big(b) => b.to_string().into(), V::O(_) => "[object Object]".into(), V::Re(r) => format!("/{}/{}", super::regexp_proto::escape_source(&r.pat), r.flags).into(), V::Sym(_) => "Symbol()".into(), _ => "function".into(),
     }
 }
 pub(super) fn to_n(v: &V) -> f64 {

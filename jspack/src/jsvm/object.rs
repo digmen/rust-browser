@@ -56,8 +56,6 @@ impl VM {
             }
             V::Re(r) => match &*self.keys[k as usize] {
                 "lastIndex" => V::F(r.last.get() as f64),
-                "source" => V::S(r.pat.clone()), "flags" => V::S(r.flags.clone()), "global" => V::B(r.flags.contains('g')),
-                "ignoreCase" => V::B(r.flags.contains('i')), "multiline" => V::B(r.flags.contains('m')), "sticky" => V::B(r.flags.contains('y')), "unicode" => V::B(r.flags.contains('u')), "dotAll" => V::B(r.flags.contains('s')), "hasIndices" => V::B(r.flags.contains('d')), "unicodeSets" => V::B(r.flags.contains('v')),
                 _ => { let p = match r.obj.get() { Some(m) => V::O(m.clone()), None => self.pr.regexp.clone() }; self.lookup(p, k, o) }
             },
             V::Nat(n) if self.nat_objs.contains_key(n) => { let m = self.nat_objs[n].clone(); self.get_prop(&V::O(m), k) }

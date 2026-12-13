@@ -36,6 +36,16 @@ impl VM {
         meths(self, &pr.bigint, &[("toString", BigToString), ("toLocaleString", BigToString), ("valueOf", BigValueOf)]);
         { let tt = self.ks("\u{1}Symbol.toStringTag"); let pb = pr.bigint.clone(); self.define_own(&pb, tt, V::S("BigInt".into()), true); }
         meths(self, &pr.regexp, &[("test", ReTest), ("exec", ReExec), ("toString", ReToString)]);
+        for (i, nm) in ["hasIndices", "global", "ignoreCase", "multiline", "dotAll", "unicode", "unicodeSets", "sticky"].iter().enumerate() {
+            let k = self.ks(nm); let gn = self.ks(&format!("get {}", nm)); self.nat_names.entry(ReFlagGet(i as u8)).or_insert(gn);
+            self.define_own(&pr.regexp, k, V::Acc(Rc::new((V::Nat(ReFlagGet(i as u8)), V::U))), true);
+        }
+        getter(self, &pr.regexp, "flags", ReFlagsGet); getter(self, &pr.regexp, "source", ReSourceGet);
+        for (i, (nm, len)) in [("match", 1), ("matchAll", 1), ("replace", 2), ("search", 1), ("split", 2)].iter().enumerate() {
+            let k = self.ks(&format!("\u{1}Symbol.{}", nm)); let fnm = self.ks(&format!("[Symbol.{}]", nm));
+            self.nat_names.entry(ReSym(i as u8)).or_insert(fnm); self.nat_len.insert(ReSym(i as u8), *len);
+            self.define_own(&pr.regexp, k, V::Nat(ReSym(i as u8)), true);
+        }
         meths(self, &pr.symbol, &[("toString", SymToString)]); getter(self, &pr.symbol, "description", SymDesc);
         meths(self, &pr.map, &[("get", MGet), ("set", MSet), ("has", MHas), ("delete", MDelete), ("clear", MClear), ("forEach", MForEach), ("keys", MKeys), ("values", MValues), ("entries", MEntries)]);
         getter(self, &pr.map, "size", MSize); self.define_own(&pr.map, it, V::Nat(MEntries), true);
@@ -80,9 +90,9 @@ impl VM {
         { let mut ks = Vec::new(); for nm in ["GeneratorFunction", "AsyncFunction", "AsyncGeneratorFunction"] {
             let p = new_o(&fp, Kind::Plain); let c = ctor(self, FunctionCtor, &p); let kn = self.kk.name; self.define_own(&c, kn, V::S(nm.into()), true); ks.push(p);
         } self.pr.fkind = ks; }
-        let regexp = ctor(self, RegExpCtor, &pr.regexp);
+        let regexp = ctor(self, RegExpCtor, &pr.regexp); self.re_ctor = regexp.clone();
         let symbol = ctor(self, SymbolCtor, &pr.symbol); meths(self, &symbol, &[("for", SymFor), ("keyFor", SymKeyFor)]);
-        for s in ["iterator", "asyncIterator", "toStringTag", "hasInstance", "toPrimitive", "species", "dispose", "asyncDispose", "isConcatSpreadable", "unscopables", "match", "replace", "search", "split"] {
+        for s in ["iterator", "asyncIterator", "toStringTag", "hasInstance", "toPrimitive", "species", "dispose", "asyncDispose", "isConcatSpreadable", "unscopables", "match", "matchAll", "replace", "search", "split"] {
             let k = self.ks(&format!("\u{1}Symbol.{}", s)); val(self, &symbol, s, V::Sym(k));
         }
         let map = ctor(self, MapCtor(false), &pr.map); let set = ctor(self, MapCtor(true), &pr.set); meths(self, &map, &[("groupBy", MGroupBy)]);

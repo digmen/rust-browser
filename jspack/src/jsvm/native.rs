@@ -13,6 +13,7 @@ impl VM {
         use Nat::*;
         let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
         if matches!(n, ReTest | ReExec | Match | MatchAll | Replace | ReplaceAll | Split | Search | RegExpCtor) { return self.re_native(n, this, args); }
+        if matches!(n, ReToString | ReSym(_) | ReStrNext | ReFlagGet(_) | ReFlagsGet | ReSourceGet) { return self.re_proto_native(n, this, args); }
         if matches!(n, PromiseCtor | PThen | PCatch | PFinally | PResolveS | PRejectS | PAll(_) | PWithResolvers | PFn(_) | QueueMicro | SetTimer(_) | ClearTimer | PerfNow | IdleLeft) { return self.async_native(n, this, args, nt); }
         if matches!(n, HostParse | HostExec | HostFetch | HostFetchAsync | HostConstruct | HostSetProto | Eval) { return self.host_native(n, this, args); }
         if matches!(n, GenNext(_) | AsyncStep(_) | AgStep(_) | AgRet(_)) { return self.gen_native(n, this, args); }
@@ -127,7 +128,6 @@ impl VM {
                 for x in args { let f = self.num(x); if f < 0.0 || f > 1114111.0 || f != f.trunc() { return self.throw_err(2, &format!("Invalid code point {}", num_str(f))); } let c = f as u32; if c >= 0x10000 { let c = c - 0x10000; u.push(0xd800 + (c >> 10) as u16); u.push(0xdc00 + (c & 0x3ff) as u16); } else { u.push(c as u16) } }
                 mkstr(&u)
             }
-            ReToString => to_s(&this).into_v(),
             ObjectCtor => match a(0) { V::U | V::N => new_o(&self.pr.object, Kind::Plain), v @ (V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) => v, v => { let p = self.proto_of(&v); new_o(&p, Kind::Prim(v)) } },
             OKeys | OValues | OEntries => {
                 let o = a(0); if matches!(o, V::U | V::N) { return self.throw_err(1, "Cannot convert undefined or null to object"); }

@@ -1,0 +1,30 @@
+a\/b[/]\n
+gi
+true,true,false,false,false,false,false
+(?:)
+/\//
+(?:)
+undefined
+
+/(?:)/
+TypeError
+get global
+[Symbol.replace] 2
+a[b|a|cabc]ca[b|abca|c]c
+xaa
+a|1|b|2||2|c
+b
+11,23
+2
+null
+custom:abcZ
+exec abc
+true
+exec abc
+exec abc
+a-c
+true
+[object RegExp]
+[Symbol.matchAll]
+TypeError
+TypeError

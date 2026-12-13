@@ -139,71 +139,42 @@ impl VM {
                 let (p, f) = match (a(0), a(1)) { (V::Re(r), V::U) => (r.pat.clone(), r.flags.clone()), (V::Re(r), f) => (r.pat.clone(), to_s(&f)), (V::U, f) => ("(?:)".into(), if matches!(f, V::U) { "".into() } else { to_s(&f) }), (p, V::U) => (to_s(&p), "".into()), (p, f) => (to_s(&p), to_s(&f)) };
                 let r = self.new_re(p, f); if self.compiled(&r).is_none() { return V::U; } V::Re(r)
             }
-            Nat::ReTest | Nat::ReExec => {
+            Nat::ReTest => {
+                if let Some(r) = self.re_fast(&this) { let s = Txt::of(&a(0)); return V::B(self.re_exec(&r, &s).is_some()); }
+                if !matches!(this, V::O(_) | V::C(_) | V::A(_) | V::Re(_) | V::Nat(_)) { return self.throw_err(1, "RegExp.prototype.test called on incompatible receiver"); }
+                let sv = self.to_str(&a(0)); if self.exc.is_some() { return V::U; }
+                match self.re_exec_gen(&this, &V::S(sv)) { Some(r) => V::B(!matches!(r, V::N)), None => V::U }
+            }
+            Nat::ReExec => {
                 let V::Re(r) = &this else { return self.throw_err(1, "RegExp.prototype.exec called on incompatible receiver") };
-                let s = Txt::of(&a(0));
-                match self.re_exec(r, &s) { Some(m) => if n == Nat::ReTest { V::B(true) } else { let nm = self.re_names(r); self.match_val(&s, &m, &nm) }, None => if n == Nat::ReTest { V::B(false) } else { V::N } }
+                let sv = self.to_str(&a(0)); if self.exc.is_some() { return V::U; }
+                let s = Txt::of(&V::S(sv));
+                match self.re_exec(r, &s) { Some(m) => { let nm = self.re_names(r); self.exec_result(r, &s, &m, &nm) } None => V::N }
             }
-            Nat::Match | Nat::MatchAll | Nat::Search => {
-                let s = Txt::of(&this); let r = self.to_re(&a(0));
-                let Some(re) = self.compiled(&r) else { return V::U }; let (g, sticky) = (re.global, re.sticky);
-                if n == Nat::Search { let m = if sticky { None } else { s.exec(self.compiled(&r).unwrap(), 0) }; return V::F(m.map_or(-1.0, |m| m[0].unwrap().0 as f64)); }
-                if n == Nat::MatchAll {
-                    if !g { return self.throw_err(1, "String.prototype.matchAll called with a non-global RegExp argument"); }
-                    let Some(ms) = self.all_matches(&r, &s) else { return V::U };
-                    let nm = self.re_names(&r); let xs: Vec<V> = ms.iter().map(|m| self.match_val(&s, m, &nm)).collect(); return self.mk_iter_t(xs, 4);
-                }
-                if !g { r.last.set(0); let nm = self.re_names(&r); return match self.re_exec(&r, &s) { Some(m) => self.match_val(&s, &m, &nm), None => V::N }; }
-                let Some(ms) = self.all_matches(&r, &s) else { return V::U };
-                if ms.is_empty() { V::N } else { arr(ms.iter().map(|m| { let (x, y) = m[0].unwrap(); s.sub(x, y) }).collect()) }
-            }
-            Nat::Replace | Nat::ReplaceAll => {
+            Nat::Match | Nat::MatchAll | Nat::Search | Nat::Replace | Nat::ReplaceAll | Nat::Split => {
+                let kind = match n { Nat::Match => 0, Nat::MatchAll => 1, Nat::Replace | Nat::ReplaceAll => 2, Nat::Search => 3, _ => 4 };
+                match self.str_re_dispatch(kind, n == Nat::ReplaceAll, &this, args) { None => return V::U, Some(Some(v)) => return v, Some(None) => {} }
                 let s = Txt::of(&this);
-                match a(0) {
-                    V::Re(r) => {
-                        let Some(re) = self.compiled(&r) else { return V::U }; let g = re.global; let names = re.names.clone();
-                        if n == Nat::ReplaceAll && !g { return self.throw_err(1, "replaceAll must be called with a global RegExp"); }
-                        let ms = if g { let Some(ms) = self.all_matches(&r, &s) else { return V::U }; ms } else { self.re_exec(&r, &s).into_iter().collect() };
-                        self.replace_with(&s, ms, &a(1), &names)
-                    }
-                    p => {
-                        let p = Txt::of(&p); let mut ms = Vec::new(); let mut at = 0;
-                        while let Some(i) = s.find(&p, at) { ms.push(vec![Some((i, i + p.len()))]); if n == Nat::Replace { break; } at = i + p.len().max(1); if at > s.len() { break; } }
-                        self.replace_with(&s, ms, &a(1), &[])
-                    }
-                }
-            }
-            Nat::Split => {
-                let s = Txt::of(&this);
-                let lim = match a(1) { V::U => u32::MAX as usize, v => (to_n(&v) as i64 as u64 & 0xffff_ffff) as usize };
-                let mut out: Vec<V> = Vec::new();
-                if lim == 0 { return arr(out); }
-                match a(0) {
-                    V::U => out.push(s.whole()),
-                    V::Re(r) => {
-                        let Some(re) = self.compiled(&r) else { return V::U };
-                        if s.len() == 0 { if s.exec(re, 0).is_none() { out.push(s.whole()); } return arr(out); }
-                        let (mut p, mut q) = (0usize, 0usize);
-                        while q < s.len() {
-                            let Some(m) = s.exec(re, q) else { break };
-                            let (ms, e) = m[0].unwrap();
-                            if ms >= s.len() { break; }
-                            if e == p { q = ms + 1; continue; }
-                            out.push(s.sub(p, ms)); if out.len() == lim { return arr(out); }
-                            for g in &m[1..] { out.push(g.map_or(V::U, |(a, b)| s.sub(a, b))); if out.len() == lim { return arr(out); } }
-                            p = e; q = if e == ms { e + 1 } else { e };
+                if n == Nat::Split {
+                    let lim = match a(1) { V::U => u32::MAX as usize, v => { let x = self.num(&v); if self.exc.is_some() { return V::U; } (x as i64 as u64 & 0xffff_ffff) as usize } };
+                    let mut out: Vec<V> = Vec::new();
+                    if lim == 0 { return arr(out); }
+                    match a(0) {
+                        V::U => out.push(s.whole()),
+                        sep => {
+                            let sep = Txt::of(&sep);
+                            if sep.len() == 0 { for i in 0..s.len() { out.push(s.sub(i, i + 1)); if out.len() == lim { break; } } return arr(out); }
+                            let mut at = 0;
+                            while let Some(i) = s.find(&sep, at) { out.push(s.sub(at, i)); if out.len() == lim { return arr(out); } at = i + sep.len(); }
+                            out.push(s.sub(at, s.len()));
                         }
-                        out.push(s.sub(p, s.len()));
                     }
-                    sep => {
-                        let sep = Txt::of(&sep);
-                        if sep.len() == 0 { for i in 0..s.len() { out.push(s.sub(i, i + 1)); if out.len() == lim { break; } } return arr(out); }
-                        let mut at = 0;
-                        while let Some(i) = s.find(&sep, at) { out.push(s.sub(at, i)); if out.len() == lim { return arr(out); } at = i + sep.len(); }
-                        out.push(s.sub(at, s.len()));
-                    }
+                    out.truncate(lim); return arr(out);
                 }
-                out.truncate(lim); arr(out)
+                // replace / replaceAll со строкой-образцом
+                let p = Txt::of(&a(0)); let mut ms = Vec::new(); let mut at = 0;
+                while let Some(i) = s.find(&p, at) { ms.push(vec![Some((i, i + p.len()))]); if n == Nat::Replace { break; } at = i + p.len().max(1); if at > s.len() { break; } }
+                self.replace_with(&s, ms, &a(1), &[])
             }
             _ => unreachable!(),
         }

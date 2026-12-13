@@ -27,7 +27,7 @@ impl VM {
                 match &mut ob.kind {
                     Kind::Map(m) => return Some(m.items().into_iter().map(|(k, v)| arr(vec![k, v])).collect()),
                     Kind::Set(m) => return Some(m.items().into_iter().map(|(k, _)| k).collect()),
-                    Kind::Iter(xs, i) => { let r = xs[*i..].to_vec(); *i = xs.len(); return Some(r); }
+                    Kind::Iter(xs, i) if *i != usize::MAX => { let r = xs[*i..].to_vec(); *i = xs.len(); return Some(r); }
                     Kind::Typed(t) => return Some(t.vals_v()),
                     _ => {}
                 }
@@ -38,7 +38,7 @@ impl VM {
         if self.exc.is_some() { return None; }
         if !callable(&f) { self.throw_err(1, &format!("{} is not iterable", to_s(v))); return None; }
         let it = self.call_fn(&f, v.clone(), vec![])?;
-        if let V::O(o) = &it { if let Kind::Iter(xs, i) = &mut o.borrow_mut().kind { let r = xs[*i..].to_vec(); *i = xs.len(); return Some(r); } }
+        if let V::O(o) = &it { if let Kind::Iter(xs, i) = &mut o.borrow_mut().kind { if *i != usize::MAX { let r = xs[*i..].to_vec(); *i = xs.len(); return Some(r); } } }
         let nx = self.get_prop(&it, self.kk.next); if self.exc.is_some() { return None; }
         let mut out = Vec::new();
         for _ in 0..50_000_000 {
@@ -71,7 +71,7 @@ impl VM {
         let it = self.call_fn(&f, o.clone(), vec![])?;
         if !matches!(it, V::O(_) | V::C(_) | V::A(_)) { self.throw_err(1, "Result of the Symbol.iterator method is not an object"); return None; }
         if let Some(g) = gen_of(&it) { if g.borrow().kind == 1 { return Some(Some(it)); } }
-        if let V::O(ob) = &it { if let Kind::Iter(xs, i) = &mut ob.borrow_mut().kind { let r = xs[*i..].to_vec(); *i = xs.len(); return Some(Some(V::It(Rc::new(RefCell::new((r, 0)))))); } }
+        if let V::O(ob) = &it { if let Kind::Iter(xs, i) = &mut ob.borrow_mut().kind { if *i != usize::MAX { let r = xs[*i..].to_vec(); *i = xs.len(); return Some(Some(V::It(Rc::new(RefCell::new((r, 0)))))); } } }
         let nx = self.get_prop(&it, self.kk.next); if self.exc.is_some() { return None; }
         Some(Some(arr(vec![it, nx, V::B(false)])))
     }
