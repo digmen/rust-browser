@@ -2721,7 +2721,7 @@ G.Intl = G.Intl || {};
   def(Date.prototype, 'toLocaleTimeString', function (l, o) { return dfmt(this, loc(l), o, 'time'); });
   def(Date.prototype, 'toLocaleString', function (l, o) { return dfmt(this, loc(l), o, 'both'); });
   def(Array.prototype, 'toLocaleString', function (l, o) { return this.map((x) => x == null ? '' : x.toLocaleString(l, o)).join(','); });
-  def(String.prototype, 'localeCompare', function (b, l, o) { return Collator.prototype.compare.call({ _o: o || {} }, this, b); }, 1);
+  def(String.prototype, 'localeCompare', function (b, l, o) { if (this == null) throw new TypeError('String.prototype.localeCompare called on null or undefined'); return Collator.prototype.compare.call({ _o: o || {} }, String(this), b); }, 1);
   Object.defineProperty(G.Intl, Symbol.toStringTag, { value: 'Intl', configurable: true });
 })();
 

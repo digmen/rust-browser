@@ -90,6 +90,10 @@ pub(super) fn is_index(s: &str) -> bool { !s.is_empty() && s.len() < 11 && s.byt
 #[inline(always)] pub(super) fn unh(v: &V) -> V { if let V::H = v { V::U } else { v.clone() } }
 pub(super) fn arr(xs: Vec<V>) -> V { V::A(Rc::new(RefCell::new(xs))) }
 // индекс JS: отрицательный считается от конца
+// позиция из аргумента: NaN и отрицательные — 0, больше длины — длина (indexOf, includes, startsWith, endsWith)
+pub(super) fn clampi(x: Option<&V>, len: usize, def: usize) -> usize {
+    match x { None | Some(V::U) => def, Some(v) => { let f = to_n(v); let f = if f.is_nan() { 0.0 } else { f.trunc() }; if f < 0.0 { 0 } else { (f as usize).min(len) } } }
+}
 pub(super) fn rel(x: Option<&V>, len: usize, def: usize) -> usize {
     match x { None | Some(V::U) => def, Some(v) => { let f = to_n(v); let f = if f.is_nan() { 0.0 } else { f.trunc() };
         if f < 0.0 { (len as f64 + f).max(0.0) as usize } else { (f as usize).min(len) } } }

@@ -45,13 +45,13 @@ pub(super) fn str_native<T: Unit>(n: Nat, s: &[T], st: &str, args: &[V]) -> V {
     let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
     let len = s.len();
     match n {
-        IndexOf => { let from = rel(args.get(1), len, 0); V::F(find_u(s, &T::pat(&a(0)), from).map_or(-1.0, |i| i as f64)) }
+        IndexOf => { let from = clampi(args.get(1), len, 0); V::F(find_u(s, &T::pat(&a(0)), from).map_or(-1.0, |i| i as f64)) }
         LastIndexOf => {
             let p = T::pat(&a(0)); let from = match args.get(1).map(to_n) { Some(f) if !f.is_nan() => (f.max(0.0) as usize).min(len), _ => len };
             if p.len() > len { return V::F(-1.0); }
             V::F((0..=from.min(len - p.len())).rev().find(|&i| s[i..i + p.len()] == p[..]).map_or(-1.0, |i| i as f64))
         }
-        Includes => V::B(find_u(s, &T::pat(&a(0)), rel(args.get(1), len, 0)).is_some()),
+        Includes => V::B(find_u(s, &T::pat(&a(0)), clampi(args.get(1), len, 0)).is_some()),
         Slice => { let (b, e) = (rel(args.first(), len, 0), rel(args.get(1), len, len)); if b < e { T::mk(&s[b..e]) } else { V::S("".into()) } }
         Substring => {
             let c = |x: Option<&V>, d: usize| match x { None | Some(V::U) => d, Some(v) => { let f = to_n(v); if f.is_nan() || f < 0.0 { 0 } else { (f as usize).min(len) } } };
@@ -75,8 +75,8 @@ pub(super) fn str_native<T: Unit>(n: Nat, s: &[T], st: &str, args: &[V]) -> V {
             if (0xd800..0xdc00).contains(&c) && i + 1 < len && (0xdc00..0xe000).contains(&(s[i + 1].into())) { V::F((((c - 0xd800) << 10) + (Into::<u32>::into(s[i + 1]) - 0xdc00) + 0x10000) as f64) } else { V::F(c as f64) }
         }
         At => { let i = to_n(&a(0)); let i = if i.is_nan() { 0.0 } else { i.trunc() }; let i = if i < 0.0 { i + len as f64 } else { i }; if i >= 0.0 && (i as usize) < len { T::mk(&s[i as usize..i as usize + 1]) } else { V::U } }
-        StartsWith => { let p = T::pat(&a(0)); let at = rel(args.get(1), len, 0); V::B(s[at..].starts_with(&p)) }
-        EndsWith => { let p = T::pat(&a(0)); let e = rel(args.get(1), len, len); V::B(s[..e].ends_with(&p)) }
+        StartsWith => { let p = T::pat(&a(0)); let at = clampi(args.get(1), len, 0); V::B(s[at..].starts_with(&p)) }
+        EndsWith => { let p = T::pat(&a(0)); let e = clampi(args.get(1), len, len); V::B(s[..e].ends_with(&p)) }
         PadStart | PadEnd => {
             let want = to_n(&a(0)); let want = if want.is_nan() { 0 } else { want as usize };
             let fill = match a(1) { V::U => vec![T::sp()], v => T::pat(&v) };

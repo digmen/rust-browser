@@ -12,6 +12,7 @@ impl VM {
     // ToString, который бросает TypeError на Symbol
     pub(super) fn to_str_t(&mut self, v: &V) -> Option<Rc<str>> {
         if matches!(v, V::Sym(_)) { self.throw_err(1, "Cannot convert a Symbol value to a string"); return None; }
+        if let V::O(_) = v { let p = self.to_prim(v, true); if self.exc.is_some() { return None; } if matches!(p, V::Sym(_)) { self.throw_err(1, "Cannot convert a Symbol value to a string"); return None; } return Some(to_s(&p)); }
         let r = self.to_str(v); if self.exc.is_some() { None } else { Some(r) }
     }
     // this и аргументы строкового метода в порядке спецификации: this в строку, затем аргументы слева направо
@@ -46,6 +47,7 @@ impl VM {
     pub(super) fn str_method(&mut self, n: Nat, this: &V, args: &[V]) -> V {
         use Nat::*;
             if matches!(this, V::U | V::N) { return self.throw_err(1, "String.prototype method called on null or undefined"); }
+            if n == StrValue { return match this { V::S(_) => this.clone(), V::O(m) if matches!(&m.borrow().kind, Kind::Prim(V::S(_))) => { let Kind::Prim(p) = &m.borrow().kind else { unreachable!() }; p.clone() } _ => self.throw_err(1, "String.prototype.toString requires that 'this' be a String") }; }
             let (st, pargs) = match self.str_prep(n, this, args) { Some(x) => x, None => return V::U }; let args = &pargs[..]; let a = |i: usize| args.get(i).cloned().unwrap_or(V::U);
             if n == CharCodeAt && st.is_ascii() { let i = args.first().map_or(0.0, to_n); let i = if i.is_nan() { 0.0 } else { i.trunc() }; return if i >= 0.0 && (i as usize) < st.len() { V::F(st.as_bytes()[i as usize] as f64) } else if i.is_nan() && !st.is_empty() { V::F(st.as_bytes()[0] as f64) } else { V::F(f64::NAN) }; }
             // предел длины строки, как в V8: RangeError вместо гигабайтной аллокации
@@ -65,7 +67,7 @@ impl VM {
     pub(super) fn native_inner(&mut self, n: Nat, this: V, args: &[V], nt: bool) -> V {
         let orig = n;
         use Nat::*;
-        let n = match n { SIndexOf => IndexOf, SLastIndexOf => LastIndexOf, SIncludes => Includes, SSlice => Slice, SAt => At, o => { if matches!(o, CharCodeAt | Substring | Substr | ToLower | ToUpper | Trim | TrimStart | TrimEnd | CharAt | StartsWith | EndsWith | PadStart | PadEnd | Repeat | CodePointAt | LocaleCompare | Concat | Normalize | StrValue) { return self.str_method(o, &this, args); } o } };
+        let n = match n { SToLocLower => return self.str_method(ToLower, &this, args), SToLocUpper => return self.str_method(ToUpper, &this, args), SValueOf => return self.str_method(StrValue, &this, args), SIndexOf => IndexOf, SLastIndexOf => LastIndexOf, SIncludes => Includes, SSlice => Slice, SAt => At, o => { if matches!(o, CharCodeAt | Substring | Substr | ToLower | ToUpper | Trim | TrimStart | TrimEnd | CharAt | StartsWith | EndsWith | PadStart | PadEnd | Repeat | CodePointAt | LocaleCompare | Concat | Normalize | StrValue) { return self.str_method(o, &this, args); } o } };
         let sflag = matches!(orig, SIndexOf | SLastIndexOf | SIncludes | SSlice | SAt);
         if sflag { return self.str_method(n, &this, args); }
         // числовые аргументы-объекты: ToPrimitive один раз, до работы метода (valueOf/toString, TypeError)
@@ -159,7 +161,7 @@ impl VM {
                 let open = if attr.is_empty() { format!("<{}>", tag) } else { let v = self.to_str(&a(0)); format!("<{} {}=\"{}\">", tag, attr, v.replace('"', "&quot;")) };
                 V::S(format!("{}{}</{}>", open, st, tag).into())
             }
-            StrIter => { let s = self.to_str(&this); let xs = s.chars().map(|c| V::S(c.to_string().into())).collect(); self.mk_iter_t(xs, 1) }
+            StrIter => { if matches!(this, V::U | V::N) { return self.throw_err(1, "String.prototype[Symbol.iterator] called on null or undefined"); } let Some(s) = self.to_str_t(&this) else { return V::U }; let s = s; let xs = s.chars().map(|c| V::S(c.to_string().into())).collect(); self.mk_iter_t(xs, 1) }
             LogErr => { let mut s = String::new(); for (i, x) in args.iter().enumerate() { if i > 0 { s.push(' ') } let t = self.to_str(x); s.push_str(&t); } eprintln!("{}", s); V::U }
             Log => { let mut s = String::new(); for (i, x) in args.iter().enumerate() { if i > 0 { s.push(' ') } let t = self.to_str(x); s.push_str(&t); } self.out.push_str(&s); self.out.push('\n'); V::U }
             M1(c) => {

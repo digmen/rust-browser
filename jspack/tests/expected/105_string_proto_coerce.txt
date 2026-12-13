@@ -1,0 +1,21 @@
+ix sym TypeError
+ix Object(sym) TypeError
+ix prim->sym TypeError
+ix valueOf sym TypeError
+ix toStr sym TypeError
+pos prim not callable TypeError
+pos prim obj TypeError
+ts false TypeError
+ts sym TypeError
+ts obj TypeError
+vo 1 TypeError
+vo undefined TypeError
+lc undefined TypeError
+rep sym this TypeError
+repall sym this TypeError
+repall sym val TypeError
+repall sym search TypeError
+iter nonobj TypeError
+[Symbol.iterator] valueOf toLocaleLowerCase
+false false true true
+RangeError x

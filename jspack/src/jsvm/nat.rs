@@ -4,7 +4,7 @@
 pub(super) enum Nat {
     Log, M1(u8), Max, Min, Pow, Random, Imul, Atan2, Hypot,
     CharCodeAt, IndexOf, LastIndexOf, Slice, Substring, Substr, ToLower, ToUpper, Trim, TrimStart, TrimEnd, CharAt, StartsWith, EndsWith, Includes,
-    PadStart, PadEnd, Repeat, CodePointAt, At, LocaleCompare, Concat, Normalize, StrValue, StrIter, FromCharCode, FromCodePoint,
+    PadStart, PadEnd, Repeat, CodePointAt, At, LocaleCompare, Concat, Normalize, StrValue, SValueOf, SToLocLower, SToLocUpper, StrIter, FromCharCode, FromCodePoint,
     Match, MatchAll, Replace, ReplaceAll, Split, Search,
     ReTest, ReExec, ReToString, ReSym(u8), ReStrNext, ReFlagGet(u8), ReFlagsGet, ReSourceGet, ReEscape,
     Push, Pop, Shift, Unshift, Splice, Join, Reverse, Sort, ForEach, Map, Filter, Reduce, ReduceRight, ASome, Every, Find, FindIndex, FindLast, FindLastIndex,

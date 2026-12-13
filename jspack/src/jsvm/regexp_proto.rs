@@ -383,7 +383,7 @@ impl VM {
         let a = |k: usize| args.get(k).cloned().unwrap_or(V::U);
         let arg = a(0);
         if matches!(this, V::U | V::N) { return self.re_fail("String.prototype method called on null or undefined"); }
-        if !matches!(arg, V::U | V::N | V::S(_)) {
+        if isobj(&arg) {
             if kind == 1 || (kind == 2 && all) {
                 if self.is_regexp(&arg)? {
                     let f = self.gps(&arg, "flags")?;

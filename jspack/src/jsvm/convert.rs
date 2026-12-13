@@ -144,6 +144,7 @@ impl VM {
                 if let Kind::Prim(p) = &o.borrow().kind { if !matches!(p, V::Sym(_)) { return p.clone(); } }
                 let tpk = self.ks("\u{1}Symbol.toPrimitive");
                 let tp = self.get_prop(v, tpk); if self.exc.is_some() { return V::U; }
+                if !matches!(tp, V::U | V::N) && !callable(&tp) { return self.throw_err(1, "Symbol.toPrimitive is not a function"); }
                 if callable(&tp) {
                     let hint = if string { "string" } else if dflt { "default" } else { "number" };
                     return match self.call_fn(&tp, v.clone(), vec![V::S(hint.into())]) { None => V::U, Some(r) if !matches!(r, V::O(_) | V::C(_) | V::A(_) | V::Re(_)) => r, _ => self.throw_err(1, "Cannot convert object to primitive value") };
