@@ -1,0 +1,29 @@
+live-add 5
+live-delete 1,3
+readd 1,2,1,1,1
+clear-iter 9
+done-stays true
+forEach-add 4
+compact 50
+brand-set-on-map ERR TypeError
+brand-map-on-set ERR TypeError
+brand-weak-on-map ERR TypeError
+brand-size ERR TypeError
+brand-iter ERR TypeError
+iter-next-bad ERR TypeError
+adder-notcallable ERR TypeError
+adder-count 3
+entry-nonobj ERR TypeError
+close-on-fail 1
+lazy-infinite ERR RangeError
+tag-map [object Map]
+tag-set [object Set]
+tag-weakmap [object WeakMap]
+tag-weakset [object WeakSet]
+tag-mapiter [object Map Iterator]
+tag-setiter [object Set Iterator]
+weak-proto false
+weak-sym 1
+weak-regsym ERR TypeError
+weak-wellknown true
+weak-prim ERR TypeError

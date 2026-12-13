@@ -34,7 +34,7 @@ impl Census {
     fn new_ptr(&mut self, p: usize) -> bool { self.seen.insert(p) }
 }
 const KIND_NAMES: [&str; 15] = ["Plain", "Fn", "Bound", "NatD", "Promise", "Map", "Set", "Iter", "Date", "Err", "Prim", "Buf", "Typed", "Gen", "Proxy"];
-fn kind_idx(k: &Kind) -> usize { match k { Kind::Plain => 0, Kind::Fn(_) => 1, Kind::Bound(_) => 2, Kind::NatD(..) => 3, Kind::Promise(_) => 4, Kind::Map(_) => 5, Kind::Set(_) => 6, Kind::Iter(..) => 7, Kind::Date(_) => 8, Kind::Err => 9, Kind::Prim(_) => 10, Kind::Buf(_) => 11, Kind::Typed(_) | Kind::DView(_) => 12, Kind::Gen(_) => 13, Kind::Proxy(_) => 14 } }
+fn kind_idx(k: &Kind) -> usize { match k { Kind::Plain => 0, Kind::Fn(_) => 1, Kind::Bound(_) => 2, Kind::NatD(..) => 3, Kind::Promise(_) => 4, Kind::Map(_) => 5, Kind::Set(_) => 6, Kind::Iter(..) | Kind::MapIter(..) => 7, Kind::Date(_) => 8, Kind::Err => 9, Kind::Prim(_) => 10, Kind::Buf(_) => 11, Kind::Typed(_) | Kind::DView(_) => 12, Kind::Gen(_) => 13, Kind::Proxy(_) => 14 } }
 
 enum Item { V(V), F(Rc<Frame>) }
 
@@ -94,7 +94,7 @@ impl VM {
                                 for e in m.ents.iter().flatten() { work.push(Item::V(e.0.clone())); work.push(Item::V(e.1.clone())); }
                             }
                             Kind::Iter(vs, _) => { c.cat("Obj: Iter").add(vs.capacity() * 24); for x in vs.iter() { work.push(Item::V(x.clone())); } }
-                            Kind::Prim(x) => { work.push(Item::V(x.clone())); }
+                            Kind::Prim(x) | Kind::MapIter(x, _, _) => { work.push(Item::V(x.clone())); }
                             Kind::Buf(b) => { if c.new_ptr(Rc::as_ptr(b) as *const u8 as usize) { c.cat("Буферы байтов").addp(&[16 + 32, b.borrow().capacity()]); } }
                             Kind::Typed(t) | Kind::DView(t) => { if c.new_ptr(Rc::as_ptr(&t.buf) as *const u8 as usize) { c.cat("Буферы байтов").addp(&[16 + 32, t.buf.borrow().capacity()]); } }
                             Kind::Gen(g) => {

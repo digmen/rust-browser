@@ -422,7 +422,7 @@ impl VM {
         match v {
             V::U => "Undefined", V::N => "Null", V::A(_) => "Array", V::S(_) => "String", V::F(_) => "Number", V::B(_) => "Boolean",
             V::C(_) | V::Nat(_) => "Function", V::Re(_) => "RegExp", V::Sym(_) => "Symbol",
-            V::O(o) => match &o.borrow().kind { Kind::Proxy(p) => self.obj_tag(&p.0), Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..) => "Function", Kind::Promise(_) => "Promise", Kind::Err => "Error", Kind::Date(_) => "Date", Kind::Map(_) => "Map", Kind::Set(_) => "Set", Kind::Iter(..) => "Array Iterator", Kind::Prim(V::S(_)) => "String", Kind::Prim(V::F(_)) => "Number", Kind::Prim(V::B(_)) => "Boolean", _ => "Object" },
+            V::O(o) => match &o.borrow().kind { Kind::Proxy(p) => self.obj_tag(&p.0), Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..) => "Function", Kind::Promise(_) => "Promise", Kind::Err => "Error", Kind::Date(_) => "Date", Kind::Map(_) => "Map", Kind::Set(_) => "Set", Kind::Iter(..) => "Array Iterator", Kind::MapIter(m, _, _) => if matches!(m, V::O(o) if matches!(o.borrow().kind, Kind::Set(_))) { "Set Iterator" } else { "Map Iterator" }, Kind::Prim(V::S(_)) => "String", Kind::Prim(V::F(_)) => "Number", Kind::Prim(V::B(_)) => "Boolean", _ => "Object" },
             _ => "Object",
         }
     }

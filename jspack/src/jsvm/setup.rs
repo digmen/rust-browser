@@ -52,10 +52,22 @@ impl VM {
         { let k = self.ks("\u{1}Symbol.toPrimitive"); let nm = self.ks("[Symbol.toPrimitive]"); self.nat_names.entry(SymToPrim).or_insert(nm); self.nat_len.insert(SymToPrim, 1);
           let ps = pr.symbol.clone(); self.define_own(&ps, k, V::Nat(SymToPrim), true); if let V::O(m) = &ps { m.borrow_mut().set_flag(k, RO_BIT, true); }
           let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&ps, tt, V::S("Symbol".into()), true); if let V::O(m) = &ps { m.borrow_mut().set_flag(tt, RO_BIT, true); } }
-        meths(self, &pr.map, &[("get", MGet), ("set", MSet), ("has", MHas), ("delete", MDelete), ("clear", MClear), ("forEach", MForEach), ("keys", MKeys), ("values", MValues), ("entries", MEntries)]);
-        getter(self, &pr.map, "size", MSize); self.define_own(&pr.map, it, V::Nat(MEntries), true);
-        meths(self, &pr.set, &[("add", SAdd), ("union", SUnion), ("intersection", SInter), ("difference", SDiff), ("symmetricDifference", SSymDiff), ("isSubsetOf", SSubset), ("isSupersetOf", SSuperset), ("isDisjointFrom", SDisjoint), ("has", MHas), ("delete", MDelete), ("clear", MClear), ("forEach", MForEach), ("keys", MValues), ("values", MValues), ("entries", MEntries)]);
-        getter(self, &pr.set, "size", MSize); self.define_own(&pr.set, it, V::Nat(MValues), true);
+        {
+            // методы коллекций: у каждого вида свой экземпляр с проверкой получателя (Map, Set, WeakMap, WeakSet)
+            const NM: [&str; 11] = ["get", "set", "has", "delete", "clear", "forEach", "keys", "values", "entries", "get size", "add"];
+            const LN: [u32; 11] = [1, 2, 1, 1, 0, 1, 0, 0, 0, 0, 1];
+            let mut reg = |vm: &mut VM, o: &V, kind: u8, xs: &[(&str, usize)]| for (k, w) in xs {
+                let n = MB((kind << 4) | *w as u8); let nm = vm.ks(NM[*w]); vm.nat_names.entry(n).or_insert(nm); vm.nat_len.insert(n, LN[*w]);
+                let k = vm.ks(k); let v = if *w == 9 { V::Acc(Rc::new((V::Nat(n), V::U))) } else { V::Nat(n) }; vm.define_own(o, k, v, true);
+            };
+            let ents = |vm: &mut VM, o: &V, kind: u8, w: usize| { let n = V::Nat(MB((kind << 4) | w as u8)); vm.define_own(o, it, n, true); };
+            reg(self, &pr.map, 0, &[("get", 0), ("set", 1), ("has", 2), ("delete", 3), ("clear", 4), ("entries", 8), ("forEach", 5), ("keys", 6), ("values", 7), ("size", 9)]);
+            ents(self, &pr.map, 0, 8);
+            meths(self, &pr.set, &[("union", SUnion), ("intersection", SInter), ("difference", SDiff), ("symmetricDifference", SSymDiff), ("isSubsetOf", SSubset), ("isSupersetOf", SSuperset), ("isDisjointFrom", SDisjoint)]);
+            reg(self, &pr.set, 1, &[("has", 2), ("add", 10), ("delete", 3), ("clear", 4), ("entries", 8), ("forEach", 5), ("size", 9), ("values", 7), ("keys", 7)]);
+            ents(self, &pr.set, 1, 7);
+            for (p, t) in [(&pr.map, "Map"), (&pr.set, "Set")] { let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(p, tt, V::S(t.into()), true); if let V::O(m) = p { m.borrow_mut().set_flag(tt, RO_BIT, true); } }
+        }
         meths(self, &pr.iter, &[("next", ItNext)]); self.define_own(&pr.iter, it, V::Nat(RetThis), true);
         meths(self, &pr.genp, &[("next", GenNext(0)), ("return", GenNext(1)), ("throw", GenNext(2))]); self.define_own(&pr.genp, it, V::Nat(RetThis), true);
         { let tt = self.ks("\u{1}Symbol.toStringTag"); let pg = pr.genp.clone(); self.define_own(&pg, tt, V::S("Generator".into()), true); }
@@ -104,8 +116,12 @@ impl VM {
             let pk = self.ks(s); if let V::O(m) = &symbol { let mut mb = m.borrow_mut(); mb.set_flag(pk, RO_BIT, true); mb.set_flag(pk, NC_BIT, true); }
         }
         let map = ctor(self, MapCtor(false), &pr.map); let set = ctor(self, MapCtor(true), &pr.set); meths(self, &map, &[("groupBy", MGroupBy)]);
-        let wmap = { let p = new_o(&pr.map, Kind::Plain); ctor(self, WMapCtor(false), &p) };
-        let wset = { let p = new_o(&pr.set, Kind::Plain); ctor(self, WMapCtor(true), &p) };
+        let wmap = { let p = new_o(&pr.object, Kind::Plain); let c = ctor(self, WMapCtor(false), &p);
+            for (k, w) in [("delete", 3usize), ("get", 0), ("set", 1), ("has", 2)] { let n = MB((2 << 4) | w as u8); let nm = self.ks(["get", "set", "has", "delete"][w]); self.nat_names.entry(n).or_insert(nm); self.nat_len.insert(n, if w == 1 { 2 } else { 1 }); let kk = self.ks(k); self.define_own(&p, kk, V::Nat(n), true); }
+            let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&p, tt, V::S("WeakMap".into()), true); if let V::O(m) = &p { m.borrow_mut().set_flag(tt, RO_BIT, true); } c };
+        let wset = { let p = new_o(&pr.object, Kind::Plain); let c = ctor(self, WMapCtor(true), &p);
+            for (k, w) in [("delete", 3usize), ("has", 2), ("add", 10)] { let n = MB((3 << 4) | w as u8); let nm = self.ks(["get", "set", "has", "delete", "clear", "forEach", "keys", "values", "entries", "get size", "add"][w]); self.nat_names.entry(n).or_insert(nm); self.nat_len.insert(n, 1); let kk = self.ks(k); self.define_own(&p, kk, V::Nat(n), true); }
+            let tt = self.ks("\u{1}Symbol.toStringTag"); self.define_own(&p, tt, V::S("WeakSet".into()), true); if let V::O(m) = &p { m.borrow_mut().set_flag(tt, RO_BIT, true); } c };
         let date = ctor(self, DateCtor, &pr.date); meths(self, &date, &[("now", DateNow), ("UTC", DateM(30)), ("parse", DateM(31))]);
         let math = new_o(&pr.object, Kind::Plain);
         let m1 = ["floor", "ceil", "round", "trunc", "sqrt", "abs", "sin", "cos", "tan", "atan", "exp", "log", "sign", "log2", "log10", "cbrt", "asin", "acos", "fround", "clz32", "sinh", "cosh", "tanh", "log1p", "expm1", "asinh", "acosh", "atanh"];

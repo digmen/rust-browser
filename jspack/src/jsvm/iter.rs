@@ -9,6 +9,61 @@ impl VM {
     pub(super) fn mk_iter(&self, xs: Vec<V>) -> V { new_o(&self.pr.iter, Kind::Iter(xs, 0)) }
     // t: 0 Array, 1 String, 2 Map, 3 Set, 4 RegExp String — разный toStringTag
     pub(super) fn mk_iter_t(&self, xs: Vec<V>, t: usize) -> V { new_o(&self.itp[t], Kind::Iter(xs, 0)) }
+    // шаг живого итератора Map/Set: Some(значение) или None в конце (после конца итератор остаётся завершённым)
+    pub(super) fn map_iter_step(&mut self, it: &Rc<RefCell<Obj>>) -> Option<V> {
+        let (src, pos, mode) = match &it.borrow().kind { Kind::MapIter(s, p, m) => (s.clone(), p.clone(), *m), _ => return None };
+        let i0 = pos.get(); if i0 == usize::MAX { return None; }
+        let V::O(so) = &src else { return None };
+        let sb = so.borrow();
+        let (d, set) = match &sb.kind { Kind::Map(d) => (d, false), Kind::Set(d) => (d, true), _ => return None };
+        let mut i = i0;
+        while i < d.ents.len() {
+            if let Some((k, v)) = &d.ents[i] {
+                pos.set(i + 1);
+                let k = k.clone(); let v = v.clone(); drop(sb);
+                return Some(match (mode, set) { (0, _) | (1, true) => k, (1, false) => v, (_, true) => arr(vec![k.clone(), k]), _ => arr(vec![k, v]) });
+            }
+            i += 1;
+        }
+        pos.set(usize::MAX); None
+    }
+    // остаток живого итератора разом (spread, Array.from, new Set(it))
+    pub(super) fn map_iter_rest(&mut self, it: &Rc<RefCell<Obj>>) -> Vec<V> {
+        let mut out = Vec::new(); while let Some(v) = self.map_iter_step(it) { out.push(v); } out
+    }
+    // можно ли держать значение слабой ссылкой (ключ WeakMap, значение WeakSet): объект или незарегистрированный символ
+    pub(super) fn can_weak(&self, v: &V) -> bool {
+        matches!(v, V::O(_) | V::A(_) | V::C(_) | V::Re(_) | V::Nat(_)) || matches!(v, V::Sym(k) if !self.keys[*k as usize].starts_with("\u{1}for:"))
+    }
+    // по шагам обойти итерируемое: f вызывается на каждом значении; false — исключение (итератор при этом закрыт)
+    pub(super) fn each_lazy(&mut self, src: &V, f: &mut dyn FnMut(&mut VM, V) -> bool) -> bool {
+        let r = match self.iter_open(src) {
+            None => return false,
+            Some(None) => { self.throw_err(1, &format!("{} is not iterable", to_s(src))); return false }
+            Some(Some(r)) => r,
+        };
+        match &r {
+            V::It(c) => loop {
+                let v = { let mut b = c.borrow_mut(); if b.1 < b.0.len() { b.1 += 1; Some(b.0[b.1 - 1].clone()) } else { None } };
+                match v { Some(v) => { if !f(self, v) { return false } } None => break }
+            },
+            V::A(rec) => loop {
+                match self.iter_step(rec) {
+                    Ok(Some(v)) => { if !f(self, v) { let saved = self.exc.take(); let _ = self.iter_close_one(&r); self.exc = saved; return false } }
+                    Ok(None) => break,
+                    Err(e) => { self.exc = Some(e); return false }
+                }
+            },
+            g => loop {
+                match self.gen_resume(g, GIn::Next(V::U)) {
+                    Ok(GStep::Yielded(v)) => { if !f(self, v) { let saved = self.exc.take(); let _ = self.iter_close_one(g); self.exc = saved; return false } }
+                    Ok(GStep::Done(_)) => break,
+                    Err(e) => { self.exc = Some(e); return false }
+                }
+            },
+        }
+        true
+    }
     pub(super) fn iter_result(&self, v: V, done: bool) -> V {
         V::O(Rc::new(RefCell::new(Obj { props: Props::from_vec(vec![(self.kk.value, v), (self.kk.done, V::B(done))]), proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Hidden::new() })))
     }
@@ -31,6 +86,7 @@ impl VM {
                     Kind::Typed(t) => return Some(t.vals_v()),
                     _ => {}
                 }
+                if matches!(ob.kind, Kind::MapIter(..)) { drop(ob); return Some(self.map_iter_rest(o)); }
             }
             _ => {}
         }
@@ -39,6 +95,7 @@ impl VM {
         if !callable(&f) { self.throw_err(1, &format!("{} is not iterable", to_s(v))); return None; }
         let it = self.call_fn(&f, v.clone(), vec![])?;
         if let V::O(o) = &it { if let Kind::Iter(xs, i) = &mut o.borrow_mut().kind { if *i != usize::MAX { let r = xs[*i..].to_vec(); *i = xs.len(); return Some(r); } } }
+        if let V::O(o) = &it { if matches!(o.borrow().kind, Kind::MapIter(..)) { return Some(self.map_iter_rest(o)); } }
         let nx = self.get_prop(&it, self.kk.next); if self.exc.is_some() { return None; }
         let mut out = Vec::new();
         for _ in 0..50_000_000 {
@@ -77,7 +134,7 @@ impl VM {
     }
     // подходит ли значение для ленивого перебора (то, что не имеет быстрого пути в iterate)
     pub(super) fn iter_lazy_kind(o: &V) -> bool {
-        matches!(o, V::O(ob) if !matches!(ob.borrow().kind, Kind::Map(_) | Kind::Set(_) | Kind::Iter(..) | Kind::Typed(_) | Kind::Gen(_)))
+        matches!(o, V::O(ob) if !matches!(ob.borrow().kind, Kind::Iter(..) | Kind::Typed(_) | Kind::Gen(_)))
     }
     pub(super) fn open_add(&mut self, v: &V, tok: u64, h: usize) {
         if matches!(v, V::It(_)) { return; }
@@ -91,6 +148,8 @@ impl VM {
         let (it, nx) = { let r = rec.borrow(); (r[0].clone(), r[1].clone()) };
         let me = V::A(rec.clone());
         let fail = |vm: &mut VM, me: &V| { rec.borrow_mut()[2] = V::B(true); vm.open_remove(me); };
+        // живой итератор Map/Set со стандартным next: без объекта-результата
+        if let (V::Nat(Nat::ItNext), V::O(o)) = (&nx, &it) { if matches!(o.borrow().kind, Kind::MapIter(..)) { return match self.map_iter_step(o) { Some(v) => Ok(Some(v)), None => { fail(self, &me); Ok(None) } }; } }
         let Some(r) = self.call_fn(&nx, it, vec![]) else { fail(self, &me); return Err(self.exc.take().unwrap_or(V::U)); };
         if !matches!(r, V::O(_) | V::A(_) | V::C(_)) { fail(self, &me); let m = format!("Iterator result {} is not an object", to_s(&r)); self.throw_err(1, &m); return Err(self.exc.take().unwrap_or(V::U)); }
         let d = self.get_prop(&r, self.kk.done);

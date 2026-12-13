@@ -63,6 +63,7 @@ fn edges(n: &N, f: &mut dyn FnMut(E)) -> bool {
             val_edges(&b.proto, 0, f);
             match &b.kind {
                 Kind::Prim(x) => val_edges(x, 0, f),
+                Kind::MapIter(x, _, _) => val_edges(x, 0, f),
                 Kind::Map(m) | Kind::Set(m) => { for e in m.ents.iter().flatten() { val_edges(&e.0, 0, f); val_edges(&e.1, 0, f); } }
                 Kind::Bound(x) if Rc::strong_count(x) == 1 => { val_edges(&x.0, 0, f); val_edges(&x.1, 0, f); for a in x.2.iter() { val_edges(a, 0, f); } }
                 _ => {}

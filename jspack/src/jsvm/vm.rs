@@ -144,7 +144,7 @@ pub(super) fn new_vm() -> VM {
     let base = vm.pr.iter.clone();
     for tag in ["Array Iterator", "String Iterator", "Map Iterator", "Set Iterator", "RegExp String Iterator"] {
         let p = if tag == "Array Iterator" { base.clone() } else { new_o(&base, Kind::Plain) };
-        vm.define_own(&p, tt, V::S(tag.into()), true); vm.itp.push(p);
+        vm.define_own(&p, tt, V::S(tag.into()), true); if let V::O(m) = &p { m.borrow_mut().set_flag(tt, RO_BIT, true); } vm.itp.push(p);
     }
     { let nk = vm.kk.next; let p = vm.itp[4].clone(); vm.nat_names.entry(Nat::ReStrNext).or_insert(nk); vm.define_own(&p, nk, V::Nat(Nat::ReStrNext), true); }
     vm

@@ -529,26 +529,51 @@ impl VM {
                 m
             }
             MapCtor(set) | WMapCtor(set) => {
-                if !nt { return self.throw_err(1, "Constructor Map requires 'new'"); }
+                if !nt { return self.throw_err(1, if set { "Constructor Set requires 'new'" } else { "Constructor Map requires 'new'" }); }
                 let weak = matches!(n, WMapCtor(_));
                 let o = if let V::O(_) = this { this } else { new_o(&self.pr.map, Kind::Plain) };
                 if let V::O(m) = &o { m.borrow_mut().kind = { let d = Box::new(if weak { MapData::new_weak() } else { MapData::default() }); if set { Kind::Set(d) } else { Kind::Map(d) } }; }
                 if !matches!(a(0), V::U | V::N) {
-                    let Some(items) = self.iterate(&a(0)) else { return V::U };
+                    let key = self.ks(if set { "add" } else { "set" });
+                    let adder = self.get_prop(&o, key); if self.exc.is_some() { return V::U; }
+                    if !callable(&adder) { let ad = self.to_str(&adder); return self.throw_err(1, &format!("'{}' returned for property '{}' of object '#<{}>' is not a function", ad, if set { "add" } else { "set" }, match (weak, set) { (false, false) => "Map", (false, true) => "Set", (true, false) => "WeakMap", _ => "WeakSet" })); }
+                    let code = ((((weak as u8) << 1) | set as u8) << 4) | if set { 10 } else { 1 };
                     let V::O(m) = &o else { unreachable!() };
-                    for it in items {
-                        if set { if let Kind::Set(d) = &mut m.borrow_mut().kind { d.set(it, V::U) } }
-                        else { if !matches!(it, V::O(_) | V::A(_)) { let sv = self.to_str(&it); return self.throw_err(1, &format!("Iterator value {} is not an entry object", sv)); } let k = self.get_elem(&it, &V::F(0.0)); let v = self.get_elem(&it, &V::F(1.0)); if let Kind::Map(d) = &mut m.borrow_mut().kind { d.set(k, v) } }
+                    if matches!(&adder, V::Nat(MB(c)) if *c == code) && matches!(a(0), V::A(_) | V::S(_) | V::O(_)) && (!matches!(a(0), V::O(_)) || matches!(&a(0), V::O(ob) if matches!(ob.borrow().kind, Kind::Map(_) | Kind::Set(_)))) {
+                        let Some(items) = self.iterate(&a(0)) else { return V::U };
+                        for it in items {
+                            if set { if weak && !self.can_weak(&it) { return self.throw_err(1, "Invalid value used in weak set"); } if let Kind::Set(d) = &mut m.borrow_mut().kind { d.set(it, V::U) } }
+                            else { if !matches!(it, V::O(_) | V::A(_) | V::C(_) | V::Re(_) | V::Nat(_)) { let sv = self.to_str(&it); return self.throw_err(1, &format!("Iterator value {} is not an entry object", sv)); } let k = self.get_elem(&it, &V::F(0.0)); let v = self.get_elem(&it, &V::F(1.0)); if self.exc.is_some() { return V::U; } if weak && !self.can_weak(&k) { return self.throw_err(1, "Invalid value used as weak map key"); } if let Kind::Map(d) = &mut m.borrow_mut().kind { d.set(k, v) } }
+                        }
+                    } else {
+                        let o2 = o.clone();
+                        let ok = self.each_lazy(&a(0), &mut |vm: &mut VM, it: V| {
+                            let args = if set { vec![it] } else {
+                                if !matches!(it, V::O(_) | V::A(_) | V::C(_) | V::Re(_) | V::Nat(_)) { let sv = vm.to_str(&it); vm.throw_err(1, &format!("Iterator value {} is not an entry object", sv)); return false; }
+                                let k = vm.get_elem(&it, &V::F(0.0)); if vm.exc.is_some() { return false; }
+                                let v = vm.get_elem(&it, &V::F(1.0)); if vm.exc.is_some() { return false; }
+                                vec![k, v]
+                            };
+                            vm.call_fn(&adder, o2.clone(), args).is_some()
+                        });
+                        if !ok { return V::U; }
                     }
                 }
                 o
+            }
+            MB(c) => {
+                let (kind, w) = (c >> 4, (c & 15) as usize);
+                let ok = match &this { V::O(m) => match &m.borrow().kind { Kind::Map(d) => kind == if d.weak.is_some() { 2 } else { 0 }, Kind::Set(d) => kind == if d.weak.is_some() { 3 } else { 1 }, _ => false }, _ => false };
+                const BASE: [Nat; 11] = [MGet, MSet, MHas, MDelete, MClear, MForEach, MKeys, MValues, MEntries, MSize, SAdd];
+                if !ok { return self.throw_err(1, &format!("Method {}.prototype.{} called on incompatible receiver {}", ["Map", "Set", "WeakMap", "WeakSet"][kind as usize], ["get", "set", "has", "delete", "clear", "forEach", "keys", "values", "entries", "size", "add"][w], to_s(&this))); }
+                self.native(BASE[w], this, args, nt)
             }
             SUnion | SInter | SDiff | SSymDiff | SSubset | SSuperset | SDisjoint => self.set_op(n, &this, args),
             MGet | MSet | MHas | MDelete | MClear | MForEach | MKeys | MValues | MEntries | MSize | SAdd => {
                 let V::O(m) = &this else { return self.throw_err(1, "Method Map.prototype called on incompatible receiver") };
                 let mut mb = m.borrow_mut();
                 let (d, set) = match &mut mb.kind { Kind::Map(d) => (d, false), Kind::Set(d) => (d, true), _ => { drop(mb); return self.throw_err(1, "Method Map.prototype called on incompatible receiver"); } };
-                if matches!(n, MSet | SAdd) && d.weak.is_some() && !matches!(a(0), V::O(_) | V::A(_) | V::C(_) | V::Re(_)) {
+                if matches!(n, MSet | SAdd) && d.weak.is_some() && !(matches!(a(0), V::O(_) | V::A(_) | V::C(_) | V::Re(_) | V::Nat(_)) || matches!(a(0), V::Sym(k) if !self.keys[k as usize].starts_with("\u{1}for:"))) {
                     drop(mb); return self.throw_err(1, if set { "Invalid value used in weak set" } else { "Invalid value used as weak map key" });
                 }
                 match n {
@@ -556,12 +581,12 @@ impl VM {
                     MSet | SAdd => { if set { d.set(a(0), V::U) } else { d.set(a(0), a(1)) } drop(mb); this }
                     MHas => V::B(d.get(&a(0)).is_some()),
                     MDelete => V::B(d.del(&a(0))),
-                    MClear => { **d = if d.weak.is_some() { MapData::new_weak() } else { MapData::default() }; V::U }
+                    MClear => { d.clear(); V::U }
                     MSize => V::F(d.live() as f64),
                     MKeys | MValues | MEntries => {
-                        let items = d.items(); drop(mb);
-                        let xs = items.into_iter().map(|(k, v)| match (n, set) { (MKeys, _) | (MValues, true) => k, (MValues, false) => v, (_, true) => arr(vec![k.clone(), k]), _ => arr(vec![k, v]) }).collect();
-                        self.mk_iter_t(xs, if set { 3 } else { 2 })
+                        let pos = Rc::new(std::cell::Cell::new(0usize)); d.track(&pos); drop(mb);
+                        let mode = match n { MKeys => 0u8, MValues => 1, _ => 2 };
+                        new_o(&self.itp[if set { 3 } else { 2 }], Kind::MapIter(this.clone(), pos, mode))
                     }
                     MForEach => {
                         // живой обход: элементы, добавленные в ходе обхода, тоже посещаются, удалённые — нет
@@ -585,6 +610,8 @@ impl VM {
             }
             ItNext => {
                 let V::O(m) = &this else { return self.throw_err(1, "next called on incompatible receiver") };
+                if matches!(m.borrow().kind, Kind::MapIter(..)) { return match self.map_iter_step(m) { Some(v) => self.iter_result(v, false), None => self.iter_result(V::U, true) }; }
+                if !matches!(m.borrow().kind, Kind::Iter(..)) { return self.throw_err(1, "next method called on incompatible receiver"); }
                 let r = match &mut m.borrow_mut().kind { Kind::Iter(xs, i) => if *i < xs.len() { *i += 1; Some(xs[*i - 1].clone()) } else { None }, _ => None };
                 match r { Some(v) => self.iter_result(v, false), None => self.iter_result(V::U, true) }
             }

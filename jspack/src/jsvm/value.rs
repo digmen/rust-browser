@@ -41,7 +41,7 @@ impl Hidden {
 impl std::ops::Deref for Hidden { type Target = [u32]; fn deref(&self) -> &[u32] { match &self.0 { Some(v) => &v[..], None => &[] } } }
 impl IntoIterator for Hidden { type Item = u32; type IntoIter = std::vec::IntoIter<u32>; fn into_iter(self) -> Self::IntoIter { self.0.map_or_else(Vec::new, |b| *b).into_iter() } }
 pub(super) struct Obj { pub(super) props: Props, pub(super) proto: V, pub(super) kind: Kind, pub(super) hidden: Hidden }
-pub(super) enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), NatD(Nat, Rc<Vec<V>>), Promise(Rc<RefCell<Prom>>), Map(Box<MapData>), Set(Box<MapData>), Iter(Vec<V>, usize), Date(f64), Err, Prim(V), Buf(Bytes), Typed(TA), DView(TA), Gen(Rc<RefCell<GenSt>>), Proxy(Box<(V, V)>) }
+pub(super) enum Kind { Plain, Fn(Nat), Bound(Rc<(V, V, Vec<V>)>), NatD(Nat, Rc<Vec<V>>), Promise(Rc<RefCell<Prom>>), Map(Box<MapData>), Set(Box<MapData>), Iter(Vec<V>, usize), MapIter(V, Rc<std::cell::Cell<usize>>, u8), Date(f64), Err, Prim(V), Buf(Bytes), Typed(TA), DView(TA), Gen(Rc<RefCell<GenSt>>), Proxy(Box<(V, V)>) }
 #[derive(Clone)]
 pub(super) struct Protos {
     pub(super) object: V,

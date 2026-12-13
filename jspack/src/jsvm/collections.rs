@@ -25,7 +25,7 @@ impl WKey {
 // для WeakMap/WeakSet: ключи-объекты лежат слабыми ссылками (параллельно ents), мёртвые записи вычищаются при росте
 pub(super) struct WeakInfo { wk: Vec<Option<WKey>>, gc: usize }
 #[derive(Default)]
-pub(super) struct MapData { pub(super) ents: Vec<Option<(V, V)>>, pub(super) idx: FxHashMap<MK, usize>, pub(super) lock: u32, pub(super) weak: Option<Box<WeakInfo>> }
+pub(super) struct MapData { pub(super) ents: Vec<Option<(V, V)>>, pub(super) idx: FxHashMap<MK, usize>, pub(super) lock: u32, pub(super) weak: Option<Box<WeakInfo>>, pub(super) iters: Vec<Weak<std::cell::Cell<usize>>> }
 pub(super) fn mk(v: &V) -> MK {
     match v {
         V::U | V::H => MK::U, V::N => MK::N, V::B(b) => MK::B(*b),
@@ -64,10 +64,28 @@ impl MapData {
             None => false,
         }
     }
+    // живой итератор запоминает позицию в ents; запись о нём хранится слабо
+    pub(super) fn track(&mut self, p: &Rc<std::cell::Cell<usize>>) {
+        self.iters.retain(|w| w.strong_count() > 0); self.iters.push(Rc::downgrade(p));
+    }
+    // clear(): записи пустеют, список сохраняется — итераторы видят только то, что добавят после
+    pub(super) fn clear(&mut self) {
+        self.iters.retain(|w| w.strong_count() > 0);
+        if self.lock > 0 { for e in self.ents.iter_mut() { *e = None; } self.idx.clear(); if let Some(w) = &mut self.weak { for k in w.wk.iter_mut() { *k = None; } } return; }
+        self.ents.clear(); self.idx.clear(); if let Some(w) = &mut self.weak { w.wk.clear(); }
+        for w in &self.iters { if let Some(c) = w.upgrade() { if c.get() != usize::MAX { c.set(0); } } }
+    }
     pub(super) fn compact(&mut self) {
         let old_w = self.weak.as_mut().map(|w| std::mem::take(&mut w.wk));
         let old = std::mem::take(&mut self.ents); self.idx.clear();
         let mut nw = Vec::new();
+        // позиции живых итераторов сдвигаются на число выброшенных записей перед ними
+        self.iters.retain(|w| w.strong_count() > 0);
+        if !self.iters.is_empty() {
+            let mut before = Vec::with_capacity(old.len() + 1); let mut n = 0usize;
+            for e in old.iter() { before.push(n); if e.is_some() { n += 1; } } before.push(n);
+            for w in &self.iters { if let Some(c) = w.upgrade() { let p = c.get(); if p != usize::MAX { c.set(before[p.min(old.len())]); } } }
+        }
         for (i, e) in old.into_iter().enumerate() {
             let Some(e) = e else { continue };
             let wk = old_w.as_ref().and_then(|w| w[i].as_ref()).map(|w| (w.ptr(), WKey::clone_ref(w)));
@@ -179,6 +197,7 @@ impl VM {
         if !matches!(o, V::O(_) | V::A(_) | V::C(_) | V::Re(_)) { self.throw_err(1, "The \"other\" argument must be an object"); return None; }
         let (ksz, kh, kk) = (self.ks("size"), self.ks("has"), self.ks("keys"));
         let raw = self.get_prop(o, ksz); if self.exc.is_some() { return None; }
+        if matches!(raw, V::Big(_)) { self.throw_err(1, "Cannot convert a BigInt value to a number"); return None; }
         let n = self.num(&raw); if self.exc.is_some() { return None; }
         if n.is_nan() { self.throw_err(1, "The 'size' property must be a number"); return None; }
         let n = n.trunc();
