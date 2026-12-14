@@ -232,7 +232,9 @@ impl<'a> L<'a> {
         } else {
             let kids = self.kids(n);
             let mut best = 0.0f32;
-            if matches!(s.display, Disp::Flex | Disp::InlineFlex) && !s.column {
+            if s.display == Disp::Table {
+                best = self.table_intrinsic(n, maxc);
+            } else if matches!(s.display, Disp::Flex | Disp::InlineFlex) && !s.column {
                 let gap = s.gap_col.resolve(None).unwrap_or(0.0);
                 let mut sum = 0.0f32;
                 let mut cnt = 0;

@@ -16,7 +16,7 @@ impl<'a> L<'a> {
                 _ => iw,
             };
             self.clamp_w(k, self.bw(k, w, cw), Some(cw))
-        } else if s.float != 0 || self.dom[k].tag == "table" {
+        } else if s.float != 0 || s.display == Disp::Table || self.dom[k].tag == "table" {
             self.fit(k, cw - m[1] - m[3])
         } else {
             self.clamp_w(k, cw - m[1] - m[3], Some(cw))

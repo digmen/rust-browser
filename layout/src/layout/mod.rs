@@ -11,6 +11,7 @@ mod flex;
 mod grid;
 mod inline;
 mod sizing;
+mod table;
 pub(crate) use sizing::SELECT_ARROW;
 
 use crate::html::Node;
@@ -276,6 +277,7 @@ impl<'a> L<'a> {
             match s.display {
                 Disp::Flex | Disp::InlineFlex => self.flex(n, cx, cy, cw, ch),
                 Disp::Grid | Disp::InlineGrid => self.grid(n, cx, cy, cw, ch),
+                Disp::Table => self.table(n, cx, cy, cw, ch),
                 _ => self.flow(n, cx, cy, cw, ch),
             }
         };

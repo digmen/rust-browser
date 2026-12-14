@@ -38,6 +38,14 @@ pub(super) fn presentation_hints(nd: &Node, dom: &[Node], e: usize) -> Vec<crate
         if let Some(b) = nd.attr("border").and_then(|b| b.trim().parse::<f32>().ok()).filter(|b| *b > 0.0) {
             add("border", format!("{b}px solid #808080"));
         }
+        if let Some(cs) = nd.attr("cellspacing").filter(|c| !c.trim().is_empty()) {
+            add("border-spacing", px(cs));
+        }
+    }
+    if matches!(tag, "td" | "th" | "tr") {
+        if let Some(a) = nd.attr("valign") {
+            add("vertical-align", a.to_string());
+        }
     }
     if matches!(tag, "td" | "th") {
         // родительская таблица: border и cellpadding
@@ -50,14 +58,17 @@ pub(super) fn presentation_hints(nd: &Node, dom: &[Node], e: usize) -> Vec<crate
             t = dom[t].parent;
             up += 1;
         }
+        // по умолчанию ячейка с отступом 1px; cellpadding таблицы меняет его (правило CSS перекрывает атрибут)
+        let mut pad = "1px".to_string();
         if dom[t].tag == "table" {
             if dom[t].attr("border").and_then(|b| b.trim().parse::<f32>().ok()).map_or(false, |b| b > 0.0) {
                 add("border", "1px solid #808080".into());
             }
-            if let Some(cp) = dom[t].attr("cellpadding") {
-                add("padding", px(cp));
+            if let Some(cp) = dom[t].attr("cellpadding").filter(|c| !c.trim().is_empty()) {
+                pad = px(cp);
             }
         }
+        add("padding", pad);
     }
     let _ = e;
     v

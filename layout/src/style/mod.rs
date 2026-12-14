@@ -122,6 +122,10 @@ pub enum Disp {
     InlineGrid,
     Contents,
     WebkitBox,
+    /// `display: table`: таблица с общими колонками (раскладка в layout/table.rs)
+    Table,
+    TableRow,
+    TableCell,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Pos {
@@ -172,6 +176,12 @@ pub struct Style {
     pub align_self: u8,
     pub gap_row: Val,
     pub gap_col: Val,
+    /// vertical-align ячейки: 0 — не задано (в таблице по центру), 1 top, 2 middle, 3 bottom, 4 baseline
+    pub valign: u8,
+    /// border-spacing таблицы в px; None — по умолчанию 2px
+    pub spacing: Option<f32>,
+    /// border-collapse: collapse — между ячейками нет промежутков
+    pub collapse: bool,
     pub order: i32,
     pub font_size: f32,
     pub line_height: f32,
@@ -247,6 +257,9 @@ impl Style {
             align_self: 255,
             gap_row: Val::Px(0.0),
             gap_col: Val::Px(0.0),
+            valign: 0,
+            spacing: None,
+            collapse: false,
             order: 0,
             font_size: 16.0,
             line_height: LH_NORMAL,

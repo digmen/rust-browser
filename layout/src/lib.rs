@@ -40,10 +40,10 @@ textarea { padding: 2px; border: 1px solid; font-family: monospace }
 img, svg, video, canvas, iframe { display: inline-block }
 svg:not(:root) { overflow: hidden }
 iframe { border: 2px inset }
-table { display: block; box-sizing: border-box }
+table { display: table; box-sizing: border-box }
 thead, tbody, tfoot, caption { display: block }
-tr { display: flex }
-td, th { display: block; flex: 1 1 0; padding: 1px; min-width: 0 }
+tr { display: table-row }
+td, th { display: table-cell; min-width: 0 }
 th { font-weight: bold; text-align: center }
 caption { text-align: center }
 center { text-align: -webkit-center }
