@@ -11,7 +11,7 @@ use crate::loadbar::{draw_bar, Load, LOADING_COLOR};
 use crate::protocol::Progress;
 use crate::source::{self, Command, Event, PageSource};
 use crate::testreport::show;
-use crate::VIEWPORT;
+use crate::report_json;
 use layout::paint::{Canvas, Scene, View};
 use std::collections::HashMap;
 use layout::Page;
@@ -23,11 +23,14 @@ fn dbg(name: &str) -> bool {
     std::env::var_os(name).is_some()
 }
 
-pub fn run(url: &str, actions: Vec<String>) {
+pub fn run(url: &str, actions: Vec<String>, opts: report_json::Opts) {
     let t0 = Instant::now();
+    // размер окна и dpr флагов --viewport и --dpr действуют на весь режим
+    opts.apply();
     // картинки не качаются заново при каждой отрисовке (см. layout::paint::keep_loaded_bytes)
     layout::paint::keep_loaded_bytes(true);
-    let mut faces = match Typefaces::load() {
+    let loaded = if opts.bundled { Typefaces::load_bundled() } else { Typefaces::load() };
+    let mut faces = match loaded {
         Ok(f) => f,
         Err(e) => {
             println!("{e}");
@@ -49,10 +52,31 @@ pub fn run(url: &str, actions: Vec<String>) {
     // переходы страницы подряд с последнего действия пользователя (предел и защита от петли, как у окна)
     let mut chain: Vec<String> = vec![];
     let mut queue: VecDeque<String> = actions.into();
+    // отчёт снимается после всех действий, когда страница «готова» (сеть и дерево успокоились)
+    if opts.report.is_some() {
+        queue.push_back(READY.to_string());
+    }
     if let Some(n) = asked {
         queue.push_front(format!("auto:{n}"));
     }
     while let Some(action) = queue.pop_front() {
+        if action == READY {
+            let mut asked = None;
+            wait_ready(&rx, &mut *src, &mut page, t0, &mut asked);
+            // страница могла сменить адрес сама (ссылка, history.pushState): строка адреса следует за ней
+            if !page.url.is_empty() && page.url != current {
+                history.push((std::mem::replace(&mut current, page.url.clone()), scroll));
+                forward.clear();
+                println!("адресная строка: {current}");
+            }
+            scene = show(&page, &mut faces, &View { scroll, boxes: boxes.clone() });
+            if let Some(n) = asked {
+                // страница ушла дальше: выполняем переход и ждём готовности уже там
+                queue.push_front(format!("auto:{n}"));
+                queue.push_back(READY.to_string());
+            }
+            continue;
+        }
         let user_action = action == "back"
             || action == "forward"
             || action == "reload"
@@ -176,7 +200,7 @@ pub fn run(url: &str, actions: Vec<String>) {
                         println!("колесо {x},{y}: блок {n} прокрутка {next:.0}");
                     }
                     None => {
-                        scroll = (scroll + d).clamp(0.0, (scene.h - VIEWPORT.1 as f32).max(0.0));
+                        scroll = (scroll + d).clamp(0.0, (scene.h - crate::viewport().1 as f32).max(0.0));
                         println!("колесо {x},{y}: страница {scroll:.0}");
                     }
                 }
@@ -209,6 +233,58 @@ pub fn run(url: &str, actions: Vec<String>) {
                 scroll = y;
                 scene = show(&page, &mut faces, &View { scroll, boxes: boxes.clone() });
             }
+        }
+    }
+    if opts.report.is_some() {
+        if let Err(e) = report_json::finish(&opts, &page, &current, &mut faces) {
+            eprintln!("ОШИБКА: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+/// Служебное действие очереди: дождаться, пока страница «готова» (его кладёт сам режим отчёта).
+const READY: &str = "report:ready";
+
+/// Шаг ожидания готовности и пределы правила «страница готова»: сеть тиха не меньше 1 с,
+/// дерево не менялось не меньше 500 мс, всего не дольше 15 с от начала открытия.
+const READY_STEP_MS: u64 = 250;
+const NET_QUIET: Duration = Duration::from_secs(1);
+const DOM_QUIET: Duration = Duration::from_millis(500);
+const READY_LIMIT: Duration = Duration::from_secs(15);
+
+/// Ждёт готовности страницы короткими шагами движка (таймеры и запросы страницы идут), потом возвращается.
+/// Причина записывается в отчёт: «quiet», «timeout» или «gone».
+fn wait_ready(
+    rx: &Receiver<Event>,
+    src: &mut dyn PageSource,
+    page: &mut Page,
+    t0: Instant,
+    asked: &mut Option<String>,
+) {
+    loop {
+        let step = Instant::now();
+        let (net, dom) = report_json::quiet_for();
+        if net >= NET_QUIET && dom >= DOM_QUIET {
+            report_json::set_ready("quiet");
+            return;
+        }
+        if report_json::since_open() >= READY_LIMIT {
+            report_json::set_ready("timeout");
+            return;
+        }
+        src.submit(Command::Tick(READY_STEP_MS as u32));
+        if !wait_done(rx, src, page, t0, asked) {
+            report_json::set_ready("gone");
+            return;
+        }
+        if asked.is_some() {
+            return;
+        }
+        // источник без движка отвечает сразу: шаг всё равно длится столько же, чтобы время шло
+        let spent = step.elapsed();
+        if spent < Duration::from_millis(READY_STEP_MS) {
+            std::thread::sleep(Duration::from_millis(READY_STEP_MS) - spent);
         }
     }
 }
@@ -248,7 +324,8 @@ fn open_page(nav: &str, faces: &mut Typefaces, t0: Instant) -> (Box<dyn PageSour
     let (url, post) = source::parse_nav(nav);
     let url = url.as_str();
     let (tx, rx) = channel();
-    let mut src = match source::open(url, VIEWPORT, move |ev| {
+    report_json::mark_open();
+    let mut src = match source::open(url, crate::viewport(), move |ev| {
         let _ = tx.send(ev);
     }, post.as_ref()) {
         Ok(s) => s,
@@ -290,6 +367,7 @@ fn first_frame(rx: &Receiver<Event>, faces: &mut Typefaces, t0: Instant) -> Resu
     loop {
         match rx.recv_timeout(Duration::from_secs(180)) {
             Ok(Event::Frame(f)) => {
+                report_json::note_frame(&f.title);
                 println!(
                     "страница за {:.1} с: «{}» {} узлов {}",
                     t0.elapsed().as_secs_f64(),
@@ -306,6 +384,7 @@ fn first_frame(rx: &Receiver<Event>, faces: &mut Typefaces, t0: Instant) -> Resu
                 if dbg("PROG_DBG") {
                     println!("  ход {} мс: {} {} {}", p.ms, p.stage, p.a, p.b);
                 }
+                report_json::note_prog(&p);
                 load.apply(&p);
                 if dbg("BAR_DBG") && p.ms / 1000 > last_bar {
                     last_bar = p.ms / 1000;
@@ -352,6 +431,7 @@ fn wait_done(
         }
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(Event::Frame(f)) => {
+                report_json::note_frame(&f.title);
                 println!(
                     "кадр {:.1} с: «{}» {} узлов {} переходы {:?}",
                     t0.elapsed().as_secs_f64(),
@@ -374,6 +454,7 @@ fn wait_done(
                 return false;
             }
             Ok(Event::Prog(p)) => {
+                report_json::note_prog(&p);
                 if dbg("PROG_DBG") {
                     println!("  ход {} мс: {} {} {}", p.ms, p.stage, p.a, p.b);
                 }
