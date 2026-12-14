@@ -79,6 +79,8 @@ pub struct App {
     hover: Option<HoverTarget>,
     /// последний элемент, о наведении на который сообщили странице
     hover_sent: Option<u32>,
+    /// якорь (#раздел), к которому прокрутить, когда построится сцена новой кадра
+    anchor: Option<String>,
     cursor: input::CursorKind,
     opened_at: Instant,
     /// после щелчка по полю ввода клавиши идут странице
@@ -117,6 +119,7 @@ impl App {
             mouse: (0.0, 0.0),
             hover: None,
             hover_sent: None,
+            anchor: None,
             cursor: input::CursorKind::Default,
             opened_at: Instant::now(),
             typing: false,
@@ -251,6 +254,13 @@ impl App {
         }
         if debug_frames() {
             eprintln!("кадр {:.1} с: {} узлов", self.opened_at.elapsed().as_secs_f64(), f.page.dom.len());
+        }
+        // переход на якорь этой же страницы (#раздел): страница та же, прокрутим к элементу
+        let same_page = self.url.split('#').next().unwrap_or("").to_string();
+        if let Some((base, frag)) = f.url.split_once('#') {
+            if base == same_page && !frag.is_empty() {
+                self.anchor = Some(frag.to_string());
+            }
         }
         self.page = Some(Arc::new(f.page));
         self.dirty = true;

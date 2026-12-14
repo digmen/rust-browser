@@ -5,7 +5,7 @@ use crate::loadbar::draw_bar;
 use crate::overlay::draw_status;
 use crate::scenebuild::{Built, Job, SceneBuilder};
 use crate::toolbar::{self, TOOLBAR_H};
-use layout::paint::Canvas;
+use layout::paint::{Canvas, Scene};
 use std::num::NonZeroU32;
 use winit::window::Window;
 
@@ -45,6 +45,11 @@ impl App {
             })
         });
         loader.request_scene(&b.scene);
+        if let Some(frag) = self.anchor.take() {
+            if let Some(y) = anchor_y(&b.page.dom, &b.scene, &frag) {
+                self.scroll = y;
+            }
+        }
         self.scene = Some(b.scene);
         self.scene_page = Some(b.page);
         self.redraw();
@@ -119,4 +124,32 @@ impl App {
 pub(super) fn debug_frames() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("FRAME_DBG").is_some())
+}
+
+/// Где на странице элемент с `id` (или `name`) из якоря `#frag`: его верх в координатах страницы.
+fn anchor_y(dom: &[layout::html::Node], scene: &Scene, frag: &str) -> Option<f32> {
+    let want = percent_decode(frag);
+    let n = dom.iter().position(|x| x.attr("id") == Some(want.as_str()) || x.attr("name") == Some(want.as_str()))?;
+    scene.hits.iter().filter(|h| h.1 == n && !h.3).map(|h| h.2.y).reduce(f32::min)
+}
+
+/// Снимает %XX из адреса якоря (кириллица приходит закодированной).
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok());
+        match (b[i], hex.and_then(|h| u8::from_str_radix(h, 16).ok())) {
+            (b'%', Some(v)) => {
+                out.push(v);
+                i += 3;
+            }
+            _ => {
+                out.push(b[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
