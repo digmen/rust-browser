@@ -261,8 +261,9 @@ fn layout_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c:
         let first = v.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
         s.display = match first.as_str() {
             "none" => Disp::None,
-            "block" | "list-item" | "flow-root" | "table" | "table-row-group" | "table-header-group"
+            "block" | "list-item" | "flow-root" | "table-row-group" | "table-header-group"
             | "table-footer-group" | "table-caption" | "block flow" | "block flow-root" | "ruby" => Disp::Block,
+            "table" | "block table" => Disp::Table,
             "inline" | "inline flow" => Disp::Inline,
             "inline-block" | "inline-table" | "inline flow-root" | "-webkit-inline-box" => Disp::InlineBlock,
             "flex" | "-webkit-flex" | "block flex" | "-ms-flexbox" => Disp::Flex,
@@ -271,8 +272,8 @@ fn layout_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c:
             "inline-grid" | "inline grid" => Disp::InlineGrid,
             "contents" => Disp::Contents,
             "-webkit-box" => Disp::WebkitBox,
-            "table-row" => Disp::Flex,
-            "table-cell" => Disp::Block,
+            "table-row" => Disp::TableRow,
+            "table-cell" => Disp::TableCell,
             _ => Disp::Inline,
         };
     }
@@ -371,6 +372,18 @@ fn layout_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c:
         Some("normal") | None => Val::Px(0.0),
         Some(v) => parse_len(v, &c).unwrap_or(Val::Px(0.0)),
     };
+    s.valign = match kw(map, "vertical-align").as_deref() {
+        Some("top") => 1,
+        Some("middle") => 2,
+        Some("bottom") => 3,
+        Some("baseline") => 4,
+        _ => 0,
+    };
+    s.spacing = kw(map, "border-spacing")
+        .and_then(|v| v.split_whitespace().next().map(str::to_string))
+        .and_then(|v| parse_len(&v, c))
+        .and_then(|v| v.resolve(Some(0.0)));
+    s.collapse = kw(map, "border-collapse").as_deref() == Some("collapse");
     grid_props(map, parent, s, c);
     s.order = map.get("order").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
 }
