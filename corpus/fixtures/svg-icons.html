@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Inline SVG icons</title>
+<style>
+@font-face{font-family:"Roboto Local";font-weight:400;src:url(../../layout/tests/fonts/Roboto-Regular.ttf)}
+@font-face{font-family:"Roboto Local";font-weight:500;src:url(../../layout/tests/fonts/Roboto-Medium.ttf)}
+@font-face{font-family:"Roboto Local";font-weight:700;src:url(../../layout/tests/fonts/Roboto-Bold.ttf)}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Roboto Local",sans-serif;color:#222;background:#fff}
+body{padding:24px}
+h1{font-size:24px;margin:0 0 16px}
+.bar{display:flex;gap:8px;margin-bottom:24px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border:1px solid #bbb;border-radius:6px;background:#f6f8fa;font-weight:500}
+.btn svg{width:18px;height:18px;fill:currentColor}
+.row{display:flex;gap:24px;align-items:center;margin-bottom:24px}
+.big{width:64px;height:64px}
+.red{color:#d62828}.green{color:#2a9d8f}.blue{color:#1d4ed8}
+.stroke{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+</style></head><body>
+<h1>Icons</h1>
+<div class="bar">
+<span class="btn red"><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.6-9.5-9C0.7 8.600 2.600 5 6 5c2.200 0 3.600 1.200 6 3.500C14.400 6.200 15.800 5 18 5c3.400 0 5.300 3.600 3.500 7-2.500 4.400-9.500 9-9.500 9z"/></svg>Like</span>
+<span class="btn green"><svg viewBox="0 0 24 24"><path d="M9 16.200 4.800 12l-1.400 1.400L9 19 21 7l-1.400-1.400z"/></svg>Done</span>
+<span class="btn blue"><svg viewBox="0 0 24 24"><path d="M3 5h18v2H3zm0 6h18v2H3zm0 6h18v2H3z"/></svg>Menu</span>
+</div>
+<div class="row">
+<svg class="big red" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="currentColor"/><rect x="18" y="28" width="28" height="8" fill="#fff"/></svg>
+<svg class="big green" viewBox="0 0 64 64"><polygon points="32,4 60,56 4,56" fill="currentColor"/></svg>
+<svg class="big blue" viewBox="0 0 64 64"><rect x="6" y="6" width="52" height="52" rx="12" fill="currentColor"/><circle cx="32" cy="32" r="12" fill="#fff"/></svg>
+<svg class="big stroke" viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></svg>
+<svg class="big stroke red" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/></svg>
+</div>
+<div class="row">
+<svg width="200" height="60" viewBox="0 0 200 60"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e63946"/><stop offset="1" stop-color="#1d3557"/></linearGradient></defs><rect width="200" height="60" rx="8" fill="url(#g)"/><text x="100" y="38" text-anchor="middle" font-family="Roboto Local" font-size="22" fill="#fff">SVG text</text></svg>
+</div>
+</body></html>

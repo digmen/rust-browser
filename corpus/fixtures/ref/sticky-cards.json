@@ -1,0 +1,1080 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/158.0.8127.36",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 1280,
+   "h": 800
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1081,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///REPO/corpus/fixtures/sticky-cards.html",
+ "title": "Sticky header and card grid",
+ "nodes": 151,
+ "nodes_elements": 88,
+ "nodes_text": 62,
+ "doc_h": 1006,
+ "doc_w": 1280,
+ "load_ms": 42,
+ "selectors": {
+  "header": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "header",
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 56
+    }
+   ]
+  },
+  ".grid": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 64,
+     "y": 138,
+     "w": 1152,
+     "h": 844
+    }
+   ]
+  },
+  ".card": {
+   "count": 12,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 64,
+     "y": 138,
+     "w": 273,
+     "h": 268
+    },
+    {
+     "tag": "div",
+     "x": 357,
+     "y": 138,
+     "w": 273,
+     "h": 268
+    },
+    {
+     "tag": "div",
+     "x": 650,
+     "y": 138,
+     "w": 273,
+     "h": 268
+    },
+    {
+     "tag": "div",
+     "x": 943,
+     "y": 138,
+     "w": 273,
+     "h": 268
+    },
+    {
+     "tag": "div",
+     "x": 64,
+     "y": 426,
+     "w": 273,
+     "h": 268
+    },
+    {
+     "tag": "div",
+     "x": 357,
+     "y": 426,
+     "w": 273,
+     "h": 268
+    },
+    {
+     "tag": "div",
+     "x": 650,
+     "y": 426,
+     "w": 273,
+     "h": 268
+    },
+    {
+     "tag": "div",
+     "x": 943,
+     "y": 426,
+     "w": 273,
+     "h": 268
+    },
+    {
+     "tag": "div",
+     "x": 64,
+     "y": 714,
+     "w": 273,
+     "h": 268
+    },
+    {
+     "tag": "div",
+     "x": 357,
+     "y": 714,
+     "w": 273,
+     "h": 268
+    },
+    {
+     "tag": "div",
+     "x": 650,
+     "y": 714,
+     "w": 273,
+     "h": 268
+    },
+    {
+     "tag": "div",
+     "x": 943,
+     "y": 714,
+     "w": 273,
+     "h": 268
+    }
+   ]
+  },
+  ".card .pic": {
+   "count": 12,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 65,
+     "y": 139,
+     "w": 271,
+     "h": 120
+    },
+    {
+     "tag": "div",
+     "x": 358,
+     "y": 139,
+     "w": 271,
+     "h": 120
+    },
+    {
+     "tag": "div",
+     "x": 651,
+     "y": 139,
+     "w": 271,
+     "h": 120
+    },
+    {
+     "tag": "div",
+     "x": 944,
+     "y": 139,
+     "w": 271,
+     "h": 120
+    },
+    {
+     "tag": "div",
+     "x": 65,
+     "y": 427,
+     "w": 271,
+     "h": 120
+    },
+    {
+     "tag": "div",
+     "x": 358,
+     "y": 427,
+     "w": 271,
+     "h": 120
+    },
+    {
+     "tag": "div",
+     "x": 651,
+     "y": 427,
+     "w": 271,
+     "h": 120
+    },
+    {
+     "tag": "div",
+     "x": 944,
+     "y": 427,
+     "w": 271,
+     "h": 120
+    },
+    {
+     "tag": "div",
+     "x": 65,
+     "y": 715,
+     "w": 271,
+     "h": 120
+    },
+    {
+     "tag": "div",
+     "x": 358,
+     "y": 715,
+     "w": 271,
+     "h": 120
+    },
+    {
+     "tag": "div",
+     "x": 651,
+     "y": 715,
+     "w": 271,
+     "h": 120
+    },
+    {
+     "tag": "div",
+     "x": 944,
+     "y": 715,
+     "w": 271,
+     "h": 120
+    }
+   ]
+  },
+  ".card button": {
+   "count": 12,
+   "rects": [
+    {
+     "tag": "button",
+     "x": 79,
+     "y": 358,
+     "w": 60.86,
+     "h": 31
+    },
+    {
+     "tag": "button",
+     "x": 372,
+     "y": 358,
+     "w": 60.86,
+     "h": 31
+    },
+    {
+     "tag": "button",
+     "x": 665,
+     "y": 358,
+     "w": 60.86,
+     "h": 31
+    },
+    {
+     "tag": "button",
+     "x": 958,
+     "y": 358,
+     "w": 60.86,
+     "h": 31
+    },
+    {
+     "tag": "button",
+     "x": 79,
+     "y": 646,
+     "w": 60.86,
+     "h": 31
+    },
+    {
+     "tag": "button",
+     "x": 372,
+     "y": 646,
+     "w": 60.86,
+     "h": 31
+    },
+    {
+     "tag": "button",
+     "x": 665,
+     "y": 625,
+     "w": 60.86,
+     "h": 31
+    },
+    {
+     "tag": "button",
+     "x": 958,
+     "y": 646,
+     "w": 60.86,
+     "h": 31
+    },
+    {
+     "tag": "button",
+     "x": 79,
+     "y": 934,
+     "w": 60.86,
+     "h": 31
+    },
+    {
+     "tag": "button",
+     "x": 372,
+     "y": 913,
+     "w": 60.86,
+     "h": 31
+    },
+    {
+     "tag": "button",
+     "x": 665,
+     "y": 934,
+     "w": 60.86,
+     "h": 31
+    },
+    {
+     "tag": "button",
+     "x": 958,
+     "y": 934,
+     "w": 60.86,
+     "h": 31
+    }
+   ]
+  },
+  "h1,h2,h3,h4,h5,h6": {
+   "count": 13,
+   "rects": [
+    {
+     "tag": "h1",
+     "x": 64,
+     "y": 80,
+     "w": 1152,
+     "h": 42
+    },
+    {
+     "tag": "h2",
+     "x": 79,
+     "y": 271,
+     "w": 243,
+     "h": 27
+    },
+    {
+     "tag": "h2",
+     "x": 372,
+     "y": 271,
+     "w": 243,
+     "h": 27
+    },
+    {
+     "tag": "h2",
+     "x": 665,
+     "y": 271,
+     "w": 243,
+     "h": 27
+    },
+    {
+     "tag": "h2",
+     "x": 958,
+     "y": 271,
+     "w": 243,
+     "h": 27
+    },
+    {
+     "tag": "h2",
+     "x": 79,
+     "y": 559,
+     "w": 243,
+     "h": 27
+    },
+    {
+     "tag": "h2",
+     "x": 372,
+     "y": 559,
+     "w": 243,
+     "h": 27
+    },
+    {
+     "tag": "h2",
+     "x": 665,
+     "y": 559,
+     "w": 243,
+     "h": 27
+    },
+    {
+     "tag": "h2",
+     "x": 958,
+     "y": 559,
+     "w": 243,
+     "h": 27
+    },
+    {
+     "tag": "h2",
+     "x": 79,
+     "y": 847,
+     "w": 243,
+     "h": 27
+    },
+    {
+     "tag": "h2",
+     "x": 372,
+     "y": 847,
+     "w": 243,
+     "h": 27
+    },
+    {
+     "tag": "h2",
+     "x": 665,
+     "y": 847,
+     "w": 243,
+     "h": 27
+    },
+    {
+     "tag": "h2",
+     "x": 958,
+     "y": 847,
+     "w": 243,
+     "h": 27
+    }
+   ]
+  },
+  "p": {
+   "count": 12,
+   "rects": [
+    {
+     "tag": "p",
+     "x": 79,
+     "y": 304,
+     "w": 243,
+     "h": 42
+    },
+    {
+     "tag": "p",
+     "x": 372,
+     "y": 304,
+     "w": 243,
+     "h": 42
+    },
+    {
+     "tag": "p",
+     "x": 665,
+     "y": 304,
+     "w": 243,
+     "h": 42
+    },
+    {
+     "tag": "p",
+     "x": 958,
+     "y": 304,
+     "w": 243,
+     "h": 42
+    },
+    {
+     "tag": "p",
+     "x": 79,
+     "y": 592,
+     "w": 243,
+     "h": 42
+    },
+    {
+     "tag": "p",
+     "x": 372,
+     "y": 592,
+     "w": 243,
+     "h": 42
+    },
+    {
+     "tag": "p",
+     "x": 665,
+     "y": 592,
+     "w": 243,
+     "h": 21
+    },
+    {
+     "tag": "p",
+     "x": 958,
+     "y": 592,
+     "w": 243,
+     "h": 42
+    },
+    {
+     "tag": "p",
+     "x": 79,
+     "y": 880,
+     "w": 243,
+     "h": 42
+    },
+    {
+     "tag": "p",
+     "x": 372,
+     "y": 880,
+     "w": 243,
+     "h": 21
+    },
+    {
+     "tag": "p",
+     "x": 665,
+     "y": 880,
+     "w": 243,
+     "h": 42
+    },
+    {
+     "tag": "p",
+     "x": 958,
+     "y": 880,
+     "w": 243,
+     "h": 42
+    }
+   ]
+  },
+  "a": {
+   "count": 4,
+   "rects": [
+    {
+     "tag": "a",
+     "x": 998.56,
+     "y": 17,
+     "w": 42.98,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 1061.55,
+     "y": 17,
+     "w": 55.34,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 1136.89,
+     "y": 17,
+     "w": 42.98,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 1199.88,
+     "y": 17,
+     "w": 56.13,
+     "h": 21
+    }
+   ]
+  }
+ },
+ "text_first_viewport": "Cardbox Home Catalog About Contact Featured items Red lantern A small paper lantern for quiet evenings and slow tea. Open Amber jar Glass jar with a wooden lid, fits about two cups of grain. Open Green kettle Enamel kettle that whistles politely when the water is ready. Open Grey scarf Soft wool scarf, long enough to wrap twice around. Open Orange mug Heavy ceramic mug with a wide handle. Open Teal notebook One hundred pages, dotted, lies flat when open. Open Slate coaster Natural stone coaster, set of four. Open Crimson pen Smooth ink, medium tip, refillable barrel. Open",
+ "text_rects": [
+  {
+   "text": "Cardbox",
+   "rects": [
+    {
+     "x": 24,
+     "y": 15,
+     "w": 74.92,
+     "h": 26
+    }
+   ]
+  },
+  {
+   "text": "Home",
+   "rects": [
+    {
+     "x": 998.56,
+     "y": 17,
+     "w": 42.98,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Catalog",
+   "rects": [
+    {
+     "x": 1061.55,
+     "y": 17,
+     "w": 55.34,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "About",
+   "rects": [
+    {
+     "x": 1136.89,
+     "y": 17,
+     "w": 42.98,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Contact",
+   "rects": [
+    {
+     "x": 1199.88,
+     "y": 17,
+     "w": 56.13,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Featured items",
+   "rects": [
+    {
+     "x": 64,
+     "y": 82,
+     "w": 189.38,
+     "h": 37
+    }
+   ]
+  },
+  {
+   "text": "Red lantern",
+   "rects": [
+    {
+     "x": 79,
+     "y": 272,
+     "w": 92.81,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "A small paper lantern for quiet evenings and slow tea.",
+   "rects": [
+    {
+     "x": 79,
+     "y": 305,
+     "w": 187.69,
+     "h": 19
+    },
+    {
+     "x": 79,
+     "y": 326,
+     "w": 141.5,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Open",
+   "rects": [
+    {
+     "x": 93,
+     "y": 364,
+     "w": 32.86,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Amber jar",
+   "rects": [
+    {
+     "x": 372,
+     "y": 272,
+     "w": 79.5,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "Glass jar with a wooden lid, fits about two cups of grain.",
+   "rects": [
+    {
+     "x": 372,
+     "y": 305,
+     "w": 231.02,
+     "h": 19
+    },
+    {
+     "x": 372,
+     "y": 326,
+     "w": 111.19,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Open",
+   "rects": [
+    {
+     "x": 386,
+     "y": 364,
+     "w": 32.86,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Green kettle",
+   "rects": [
+    {
+     "x": 665,
+     "y": 272,
+     "w": 98.86,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "Enamel kettle that whistles politely when the water is ready.",
+   "rects": [
+    {
+     "x": 665,
+     "y": 305,
+     "w": 215.3,
+     "h": 19
+    },
+    {
+     "x": 665,
+     "y": 326,
+     "w": 150.39,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Open",
+   "rects": [
+    {
+     "x": 679,
+     "y": 364,
+     "w": 32.86,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Grey scarf",
+   "rects": [
+    {
+     "x": 958,
+     "y": 272,
+     "w": 83.56,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "Soft wool scarf, long enough to wrap twice around.",
+   "rects": [
+    {
+     "x": 958,
+     "y": 305,
+     "w": 227.27,
+     "h": 19
+    },
+    {
+     "x": 958,
+     "y": 326,
+     "w": 83.94,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Open",
+   "rects": [
+    {
+     "x": 972,
+     "y": 364,
+     "w": 32.86,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Orange mug",
+   "rects": [
+    {
+     "x": 79,
+     "y": 560,
+     "w": 98.89,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "Heavy ceramic mug with a wide handle.",
+   "rects": [
+    {
+     "x": 79,
+     "y": 593,
+     "w": 196.36,
+     "h": 19
+    },
+    {
+     "x": 79,
+     "y": 614,
+     "w": 45.45,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Open",
+   "rects": [
+    {
+     "x": 93,
+     "y": 652,
+     "w": 32.86,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Teal notebook",
+   "rects": [
+    {
+     "x": 372,
+     "y": 560,
+     "w": 115.95,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "One hundred pages, dotted, lies flat when open.",
+   "rects": [
+    {
+     "x": 372,
+     "y": 593,
+     "w": 218.56,
+     "h": 19
+    },
+    {
+     "x": 372,
+     "y": 614,
+     "w": 71.52,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Open",
+   "rects": [
+    {
+     "x": 386,
+     "y": 652,
+     "w": 32.86,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Slate coaster",
+   "rects": [
+    {
+     "x": 665,
+     "y": 560,
+     "w": 106.64,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "Natural stone coaster, set of four.",
+   "rects": [
+    {
+     "x": 665,
+     "y": 593,
+     "w": 206.45,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Open",
+   "rects": [
+    {
+     "x": 679,
+     "y": 631,
+     "w": 32.86,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Crimson pen",
+   "rects": [
+    {
+     "x": 958,
+     "y": 560,
+     "w": 102.64,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "Smooth ink, medium tip, refillable barrel.",
+   "rects": [
+    {
+     "x": 958,
+     "y": 593,
+     "w": 206.19,
+     "h": 19
+    },
+    {
+     "x": 958,
+     "y": 614,
+     "w": 39.45,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Open",
+   "rects": [
+    {
+     "x": 972,
+     "y": 652,
+     "w": 32.86,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Brick bookend",
+   "rects": [
+    {
+     "x": 79,
+     "y": 848,
+     "w": 116.38,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "Two bookends that hold a row of heavy volumes upright.",
+   "rects": [
+    {
+     "x": 79,
+     "y": 881,
+     "w": 242.98,
+     "h": 19
+    },
+    {
+     "x": 79,
+     "y": 902,
+     "w": 103.69,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Open",
+   "rects": [
+    {
+     "x": 93,
+     "y": 940,
+     "w": 32.86,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Honey spoon",
+   "rects": [
+    {
+     "x": 372,
+     "y": 848,
+     "w": 106.06,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "Carved from pear wood, deep bowl.",
+   "rects": [
+    {
+     "x": 372,
+     "y": 881,
+     "w": 219.52,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Open",
+   "rects": [
+    {
+     "x": 386,
+     "y": 919,
+     "w": 32.86,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Moss planter",
+   "rects": [
+    {
+     "x": 665,
+     "y": 848,
+     "w": 105.95,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "Shallow planter for small ferns and moss.",
+   "rects": [
+    {
+     "x": 665,
+     "y": 881,
+     "w": 216.27,
+     "h": 19
+    },
+    {
+     "x": 665,
+     "y": 902,
+     "w": 38.39,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Open",
+   "rects": [
+    {
+     "x": 679,
+     "y": 940,
+     "w": 32.86,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Fog blanket",
+   "rects": [
+    {
+     "x": 958,
+     "y": 848,
+     "w": 94.69,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "Light blanket for cool evenings on the balcony.",
+   "rects": [
+    {
+     "x": 958,
+     "y": 881,
+     "w": 232.69,
+     "h": 19
+    },
+    {
+     "x": 958,
+     "y": 902,
+     "w": 52.22,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Open",
+   "rects": [
+    {
+     "x": 972,
+     "y": 940,
+     "w": 32.86,
+     "h": 19
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "js_errors": [],
+ "net": {
+  "requests": 4,
+  "failed": 0,
+  "bytes": 1544694
+ },
+ "png": {
+  "file": "sticky-cards.png",
+  "width_px": 1280,
+  "height_px": 800,
+  "sha256": "18d00ca7dcbf553a088ee4833acf116ea2d935667149043ef2ccf7d0ad5a247d"
+ }
+}

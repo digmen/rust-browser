@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Local @font-face Roboto</title>
+<style>
+@font-face{font-family:"Roboto Local";font-weight:400;src:url(../../layout/tests/fonts/Roboto-Regular.ttf)}
+@font-face{font-family:"Roboto Local";font-weight:500;src:url(../../layout/tests/fonts/Roboto-Medium.ttf)}
+@font-face{font-family:"Roboto Local";font-weight:700;src:url(../../layout/tests/fonts/Roboto-Bold.ttf)}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Roboto Local",sans-serif;color:#222;background:#fff}
+body{padding:24px}
+h1{font-size:28px;margin:0 0 12px}
+.w4{font-weight:400}.w5{font-weight:500}.w7{font-weight:700}
+.s12{font-size:12px}.s16{font-size:16px}.s24{font-size:24px}.s40{font-size:40px;line-height:1.2}
+p{margin:0 0 10px}
+.ls{letter-spacing:2px}.ws{word-spacing:10px}
+.up{text-transform:uppercase}
+.fallback{font-family:"No Such Font",serif}
+.mono{font-family:monospace}
+.num{font-variant-numeric:tabular-nums}
+</style></head><body>
+<h1>Roboto from local files</h1>
+<p class="w4 s24">Regular 24px: The quick brown fox jumps over the lazy dog.</p>
+<p class="w5 s24">Medium 24px: The quick brown fox jumps over the lazy dog.</p>
+<p class="w7 s24">Bold 24px: The quick brown fox jumps over the lazy dog.</p>
+<p class="w4 s12">Small 12px text: pack my box with five dozen liquor jugs 0123456789.</p>
+<p class="w4 s16 ls">Letter spacing two pixels on a sixteen pixel line.</p>
+<p class="w5 s16 ws">Word spacing ten pixels between every single word here.</p>
+<p class="w7 s16 up">Uppercase transform with bold weight</p>
+<p class="w4 s40">Big 40px headline text</p>
+<p class="w4 s16 num">Digits 1111 and 8888 and 0000, 1,234,567.89</p>
+<p class="w4 s16"><i>Italic requested</i> and <b>bold tag</b> and <i><b>both</b></i> (italic is synthesized, no italic file).</p>
+<p class="fallback s16">Fallback to a generic serif when the family does not exist.</p>
+<p class="mono s16">Monospace fallback: iiii WWWW 0O1l</p>
+</body></html>

@@ -1,0 +1,503 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/158.0.8127.36",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 1280,
+   "h": 800
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1081,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///REPO/corpus/fixtures/responsive-grid.html",
+ "title": "Responsive grid",
+ "nodes": 83,
+ "nodes_elements": 42,
+ "nodes_text": 40,
+ "doc_h": 800,
+ "doc_w": 1280,
+ "load_ms": 21,
+ "selectors": {
+  ".wrap": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 70,
+     "w": 1240,
+     "h": 218
+    }
+   ]
+  },
+  ".tile": {
+   "count": 7,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 70,
+     "w": 235.19,
+     "h": 101
+    },
+    {
+     "tag": "div",
+     "x": 271.19,
+     "y": 70,
+     "w": 235.2,
+     "h": 101
+    },
+    {
+     "tag": "div",
+     "x": 522.39,
+     "y": 70,
+     "w": 486.41,
+     "h": 101
+    },
+    {
+     "tag": "div",
+     "x": 1024.8,
+     "y": 70,
+     "w": 235.19,
+     "h": 101
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 187,
+     "w": 235.19,
+     "h": 101
+    },
+    {
+     "tag": "div",
+     "x": 271.19,
+     "y": 187,
+     "w": 235.2,
+     "h": 101
+    },
+    {
+     "tag": "div",
+     "x": 522.39,
+     "y": 187,
+     "w": 235.2,
+     "h": 101
+    }
+   ]
+  },
+  ".tile.wide": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 522.39,
+     "y": 70,
+     "w": 486.41,
+     "h": 101
+    }
+   ]
+  },
+  ".layout": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 312,
+     "w": 1240,
+     "h": 132
+    }
+   ]
+  },
+  ".side": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 312,
+     "w": 240,
+     "h": 132
+    }
+   ]
+  },
+  ".content": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 276,
+     "y": 312,
+     "w": 984,
+     "h": 132
+    }
+   ]
+  },
+  ".flexrow": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 468,
+     "w": 1240,
+     "h": 68
+    }
+   ]
+  },
+  ".flexrow div": {
+   "count": 5,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 468,
+     "w": 240,
+     "h": 68
+    },
+    {
+     "tag": "div",
+     "x": 270,
+     "y": 468,
+     "w": 240,
+     "h": 68
+    },
+    {
+     "tag": "div",
+     "x": 520,
+     "y": 468,
+     "w": 240,
+     "h": 68
+    },
+    {
+     "tag": "div",
+     "x": 770,
+     "y": 468,
+     "w": 240,
+     "h": 68
+    },
+    {
+     "tag": "div",
+     "x": 1020,
+     "y": 468,
+     "w": 240,
+     "h": 68
+    }
+   ]
+  }
+ },
+ "text_first_viewport": "Dashboard tiles 128 Open orders 46 New customers 3.2% Conversion rate this week, spans two columns on wide windows 17 Refunds 9.8k Page views 212 Subscribers 4 Open tickets Sidebar Fixed 240 px column at this width. Content The content column takes the rest of the row. Below 900 px the two columns stack, which this window does not trigger, so only the wide rule is measured. Flex item one with a little text. Flex item two with a bit more text inside of it, to wrap. Item three. Flex item four, short. Flex item five with some words.",
+ "text_rects": [
+  {
+   "text": "Dashboard tiles",
+   "rects": [
+    {
+     "x": 20,
+     "y": 22,
+     "w": 168.59,
+     "h": 32
+    }
+   ]
+  },
+  {
+   "text": "128",
+   "rects": [
+    {
+     "x": 36,
+     "y": 89,
+     "w": 51.64,
+     "h": 39
+    }
+   ]
+  },
+  {
+   "text": "Open orders",
+   "rects": [
+    {
+     "x": 36,
+     "y": 134,
+     "w": 76.08,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "46",
+   "rects": [
+    {
+     "x": 287.19,
+     "y": 89,
+     "w": 34.44,
+     "h": 39
+    }
+   ]
+  },
+  {
+   "text": "New customers",
+   "rects": [
+    {
+     "x": 287.19,
+     "y": 134,
+     "w": 97.72,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "3.2%",
+   "rects": [
+    {
+     "x": 538.39,
+     "y": 89,
+     "w": 65.3,
+     "h": 39
+    }
+   ]
+  },
+  {
+   "text": "Conversion rate this week, spans two columns on wide windows",
+   "rects": [
+    {
+     "x": 538.39,
+     "y": 134,
+     "w": 398,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "17",
+   "rects": [
+    {
+     "x": 1040.8,
+     "y": 89,
+     "w": 34.44,
+     "h": 39
+    }
+   ]
+  },
+  {
+   "text": "Refunds",
+   "rects": [
+    {
+     "x": 1040.8,
+     "y": 134,
+     "w": 51.47,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "9.8k",
+   "rects": [
+    {
+     "x": 36,
+     "y": 206,
+     "w": 59.17,
+     "h": 39
+    }
+   ]
+  },
+  {
+   "text": "Page views",
+   "rects": [
+    {
+     "x": 36,
+     "y": 251,
+     "w": 70.45,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "212",
+   "rects": [
+    {
+     "x": 287.19,
+     "y": 206,
+     "w": 51.64,
+     "h": 39
+    }
+   ]
+  },
+  {
+   "text": "Subscribers",
+   "rects": [
+    {
+     "x": 287.19,
+     "y": 251,
+     "w": 73.8,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "4",
+   "rects": [
+    {
+     "x": 538.39,
+     "y": 206,
+     "w": 17.22,
+     "h": 39
+    }
+   ]
+  },
+  {
+   "text": "Open tickets",
+   "rects": [
+    {
+     "x": 538.39,
+     "y": 251,
+     "w": 77.7,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Sidebar",
+   "rects": [
+    {
+     "x": 34,
+     "y": 327,
+     "w": 55.17,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Fixed 240 px column at this width.",
+   "rects": [
+    {
+     "x": 34,
+     "y": 367,
+     "w": 194.98,
+     "h": 21
+    },
+    {
+     "x": 34,
+     "y": 391,
+     "w": 43.19,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Content",
+   "rects": [
+    {
+     "x": 290,
+     "y": 327,
+     "w": 56.91,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "The content column takes the rest of the row. Below 900 px the two columns stack, which this window does not trigger, so only the wide rule is measured.",
+   "rects": [
+    {
+     "x": 290,
+     "y": 367,
+     "w": 922.75,
+     "h": 21
+    },
+    {
+     "x": 290,
+     "y": 391,
+     "w": 159.42,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Flex item one with a little text.",
+   "rects": [
+    {
+     "x": 30,
+     "y": 479,
+     "w": 211.23,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Flex item two with a bit more text inside of it, to wrap.",
+   "rects": [
+    {
+     "x": 280,
+     "y": 479,
+     "w": 204.66,
+     "h": 21
+    },
+    {
+     "x": 280,
+     "y": 503,
+     "w": 169.16,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Item three.",
+   "rects": [
+    {
+     "x": 530,
+     "y": 479,
+     "w": 76.66,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Flex item four, short.",
+   "rects": [
+    {
+     "x": 780,
+     "y": 479,
+     "w": 145.16,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Flex item five with some words.",
+   "rects": [
+    {
+     "x": 1030,
+     "y": 479,
+     "w": 171.5,
+     "h": 21
+    },
+    {
+     "x": 1030,
+     "y": 503,
+     "w": 48.05,
+     "h": 21
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "js_errors": [],
+ "net": {
+  "requests": 3,
+  "failed": 0,
+  "bytes": 1031822
+ },
+ "png": {
+  "file": "responsive-grid.png",
+  "width_px": 1280,
+  "height_px": 800,
+  "sha256": "4fd12cfff37ea1d6cbb8e3ba496e3bf6e828517531dae994750600e37071e653"
+ }
+}

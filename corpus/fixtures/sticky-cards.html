@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sticky header and card grid</title>
+<style>
+@font-face{font-family:"Roboto Local";font-weight:400;src:url(../../layout/tests/fonts/Roboto-Regular.ttf)}
+@font-face{font-family:"Roboto Local";font-weight:500;src:url(../../layout/tests/fonts/Roboto-Medium.ttf)}
+@font-face{font-family:"Roboto Local";font-weight:700;src:url(../../layout/tests/fonts/Roboto-Bold.ttf)}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Roboto Local",sans-serif;color:#222;background:#fff}
+header{position:sticky;top:0;background:#1d3557;color:#fff;height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;z-index:10}
+header .logo{font-weight:700;font-size:20px}
+header nav a{color:#f1faee;text-decoration:none;margin-left:20px;font-weight:500}
+main{padding:24px;max-width:1200px;margin:0 auto}
+h1{font-size:28px;margin:0 0 16px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.card{border:1px solid #d0d7de;border-radius:8px;overflow:hidden;background:#fafbfc}
+.card .pic{height:120px}
+.card .body{padding:12px 14px 16px}
+.card h2{font-size:18px;margin:0 0 6px}
+.card p{margin:0 0 12px;font-size:14px;color:#555}
+.card button{font:500 14px "Roboto Local",sans-serif;background:#457b9d;color:#fff;border:0;border-radius:4px;padding:6px 14px}
+.c1 .pic{background:#e63946}.c2 .pic{background:#f4a261}.c3 .pic{background:#2a9d8f}.c4 .pic{background:#8d99ae}
+</style></head><body>
+<header><div class="logo">Cardbox</div><nav><a href="#a">Home</a><a href="#b">Catalog</a><a href="#c">About</a><a href="#d">Contact</a></nav></header>
+<main><h1>Featured items</h1>
+<div class="grid">
+<div class="card c1"><div class="pic"></div><div class="body"><h2>Red lantern</h2><p>A small paper lantern for quiet evenings and slow tea.</p><button>Open</button></div></div>
+<div class="card c2"><div class="pic"></div><div class="body"><h2>Amber jar</h2><p>Glass jar with a wooden lid, fits about two cups of grain.</p><button>Open</button></div></div>
+<div class="card c3"><div class="pic"></div><div class="body"><h2>Green kettle</h2><p>Enamel kettle that whistles politely when the water is ready.</p><button>Open</button></div></div>
+<div class="card c4"><div class="pic"></div><div class="body"><h2>Grey scarf</h2><p>Soft wool scarf, long enough to wrap twice around.</p><button>Open</button></div></div>
+<div class="card c2"><div class="pic"></div><div class="body"><h2>Orange mug</h2><p>Heavy ceramic mug with a wide handle.</p><button>Open</button></div></div>
+<div class="card c3"><div class="pic"></div><div class="body"><h2>Teal notebook</h2><p>One hundred pages, dotted, lies flat when open.</p><button>Open</button></div></div>
+<div class="card c4"><div class="pic"></div><div class="body"><h2>Slate coaster</h2><p>Natural stone coaster, set of four.</p><button>Open</button></div></div>
+<div class="card c1"><div class="pic"></div><div class="body"><h2>Crimson pen</h2><p>Smooth ink, medium tip, refillable barrel.</p><button>Open</button></div></div>
+<div class="card c1"><div class="pic"></div><div class="body"><h2>Brick bookend</h2><p>Two bookends that hold a row of heavy volumes upright.</p><button>Open</button></div></div>
+<div class="card c2"><div class="pic"></div><div class="body"><h2>Honey spoon</h2><p>Carved from pear wood, deep bowl.</p><button>Open</button></div></div>
+<div class="card c3"><div class="pic"></div><div class="body"><h2>Moss planter</h2><p>Shallow planter for small ferns and moss.</p><button>Open</button></div></div>
+<div class="card c4"><div class="pic"></div><div class="body"><h2>Fog blanket</h2><p>Light blanket for cool evenings on the balcony.</p><button>Open</button></div></div>
+</div></main></body></html>

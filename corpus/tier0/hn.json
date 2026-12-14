@@ -1,0 +1,57 @@
+{
+  "name": "hn",
+  "tier": "tier0",
+  "gate": "tier0",
+  "kind": "site",
+  "url": "https://news.ycombinator.com/",
+  "lang": "en",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "dpr": 1,
+  "ready": {
+    "load": true,
+    "net_quiet_ms": 1000,
+    "dom_quiet_ms": 500,
+    "max_wait_ms": 15000
+  },
+  "check": {
+    "selectors": [
+      "tr.athing",
+      ".titleline > a",
+      ".subtext",
+      "#hnmain",
+      "a",
+      "td"
+    ],
+    "must_phrases": [
+      "Hacker News",
+      "new",
+      "past",
+      "comments",
+      "submit"
+    ],
+    "focus": [
+      "layout",
+      "text",
+      "table",
+      "colors"
+    ],
+    "important": [
+      "Страница почти без CSS-возможностей: таблицы и текст, это самая простая цель. Должна совпасть до пикселя."
+    ]
+  },
+  "store": "local_only",
+  "network": {
+    "mode": "record_replay",
+    "archive": "hn"
+  },
+  "notes": "Заголовки новостей меняются каждые минуты, поэтому в must_phrases только слова интерфейса. Состав и порядок строк между снимками разный: сравнивать только внутри одного архива сети (replay). Сайт ограничивает частоту запросов: не снимать пачкой.",
+  "probe": {
+    "date": "2026-12-14",
+    "chrome": "Chrome/158.0.8127.36",
+    "result": "blocked",
+    "detail": "Сайт ответил «Sorry, we're not able to serve your requests this quickly» (два запроса с интервалом в минуту); селекторы tr.athing, .titleline > a, .subtext, #hnmain не проверены: их на странице отказа нет. Фразы new/past/comments/submit тоже не проверены."
+  }
+}

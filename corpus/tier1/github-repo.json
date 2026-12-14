@@ -1,0 +1,60 @@
+{
+  "name": "github-repo",
+  "tier": "tier1",
+  "gate": "tier1",
+  "kind": "site",
+  "url": "https://github.com/rust-lang/book",
+  "lang": "en",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "dpr": 1,
+  "ready": {
+    "load": true,
+    "net_quiet_ms": 1000,
+    "dom_quiet_ms": 500,
+    "max_wait_ms": 15000
+  },
+  "check": {
+    "selectors": [
+      "header",
+      "nav",
+      "h1",
+      "h2",
+      "article",
+      "a",
+      "img",
+      "button",
+      "svg"
+    ],
+    "must_phrases": [
+      "rust-lang",
+      "book",
+      "Code"
+    ],
+    "focus": [
+      "layout",
+      "scripts",
+      "svg",
+      "fonts",
+      "flex",
+      "js_errors"
+    ],
+    "important": [
+      "Страница на современных компонентах: svg-иконки (175 svg у Chrome), шапка с меню, кнопки. Проверяет JS-рендер и отсутствие ошибок скриптов."
+    ]
+  },
+  "store": "local_only",
+  "network": {
+    "mode": "record_replay",
+    "archive": "github-repo"
+  },
+  "notes": "Вход не нужен: снимаем без входа (у вошедшего вид другой).",
+  "probe": {
+    "date": "2026-12-14",
+    "chrome": "Chrome/158.0.8127.36",
+    "result": "ok",
+    "detail": "Открылась без ошибок JS, фразы и селекторы нашлись, готово за 3,8 с."
+  }
+}

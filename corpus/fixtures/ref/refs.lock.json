@@ -1,0 +1,115 @@
+{
+  "note": "sha256 эталонов Chrome; снято corpus/run.mjs --ref",
+  "files": {
+    "sticky-cards": {
+      "json_sha256": "af332c8905106b5706ccede4d78cfd3366da1d5a37ddeb612fe5197df8123c36",
+      "png_sha256": "18d00ca7dcbf553a088ee4833acf116ea2d935667149043ef2ccf7d0ad5a247d",
+      "chrome": "Chrome/158.0.8127.36",
+      "flagset": "A",
+      "viewport": {
+        "w": 1280,
+        "h": 800
+      },
+      "dpr": 1
+    },
+    "article-typography": {
+      "json_sha256": "8028d473dc09c7d99a15c0f1b485b1a45aa16314f7fa2d60d244b2eb52aa0537",
+      "png_sha256": "db55b68fe28d3fd28ffab0f8127f567b60fb1847f345929e38ad4574e2ceb28c",
+      "chrome": "Chrome/158.0.8127.36",
+      "flagset": "A",
+      "viewport": {
+        "w": 1280,
+        "h": 800
+      },
+      "dpr": 1
+    },
+    "forms": {
+      "json_sha256": "dc25307d57d4bc2ec90f82be17dc9a726c4f520c4f61f9861c30216972d32542",
+      "png_sha256": "31cc97880ee7421d8bfb4264e5cf7afa3226f5ef3ce1fa1031aefc02c7c0fd32",
+      "chrome": "Chrome/158.0.8127.36",
+      "flagset": "A",
+      "viewport": {
+        "w": 1280,
+        "h": 800
+      },
+      "dpr": 1
+    },
+    "table": {
+      "json_sha256": "c6e696631975d941d3a51761020cedfc485ceb38136951dc17bde0514b52c835",
+      "png_sha256": "ed1af85f44ce2674e3ad2b99cedd171b541cf7276199f0578adb30573d70f100",
+      "chrome": "Chrome/158.0.8127.36",
+      "flagset": "A",
+      "viewport": {
+        "w": 1280,
+        "h": 800
+      },
+      "dpr": 1
+    },
+    "svg-icons": {
+      "json_sha256": "436208801d4b26b3b77199efc27f50aa549f68e4e7201563bd540448b0ad0c43",
+      "png_sha256": "132c291e34bf7c009803c1266856451b8be0ea314045848d41f502e46ef93884",
+      "chrome": "Chrome/158.0.8127.36",
+      "flagset": "A",
+      "viewport": {
+        "w": 1280,
+        "h": 800
+      },
+      "dpr": 1
+    },
+    "font-face": {
+      "json_sha256": "3e1e5f8a0ca1c5fefd2999dd8ccec092e2acaa036f478eed30f4c28b9c72853b",
+      "png_sha256": "29d548f5cb66b26d6afbc070cc70d5d6a58721407394602d6159fc139d291a2c",
+      "chrome": "Chrome/158.0.8127.36",
+      "flagset": "A",
+      "viewport": {
+        "w": 1280,
+        "h": 800
+      },
+      "dpr": 1
+    },
+    "feed-list": {
+      "json_sha256": "755d5d0ed979fef4ac7334e016c781996d62fc9beea49568819b4ba62ce213de",
+      "png_sha256": "beb0c4c33cdc93ddb1eeafabea2bfe29681200e5447961ea24c2bba433db0265",
+      "chrome": "Chrome/158.0.8127.36",
+      "flagset": "A",
+      "viewport": {
+        "w": 1280,
+        "h": 800
+      },
+      "dpr": 1
+    },
+    "footer": {
+      "json_sha256": "4c28172d3d5a9d9bb43a15dba085a0ab12ba46c2ff71f5f920f2573a8f5e5707",
+      "png_sha256": "d022c443f4f74dcedadcc516f0588c967f1134de48289975e844a348914332f2",
+      "chrome": "Chrome/158.0.8127.36",
+      "flagset": "A",
+      "viewport": {
+        "w": 1280,
+        "h": 800
+      },
+      "dpr": 1
+    },
+    "responsive-grid": {
+      "json_sha256": "c6ced942cf4a8306feb32440a0cc8e56979d10bad2bc77a6ae18bd29d0facf7a",
+      "png_sha256": "4fd12cfff37ea1d6cbb8e3ba496e3bf6e828517531dae994750600e37071e653",
+      "chrome": "Chrome/158.0.8127.36",
+      "flagset": "A",
+      "viewport": {
+        "w": 1280,
+        "h": 800
+      },
+      "dpr": 1
+    },
+    "cyrillic": {
+      "json_sha256": "d0c52cf82c83cc13ac7df3ef54384a68597c70f03c05495754e95f9ca7f9205e",
+      "png_sha256": "27e38e0e92bf5c849305376ab1f13fc536a3fb1180c004ca299dd92e9398e3b2",
+      "chrome": "Chrome/158.0.8127.36",
+      "flagset": "A",
+      "viewport": {
+        "w": 1280,
+        "h": 800
+      },
+      "dpr": 1
+    }
+  }
+}

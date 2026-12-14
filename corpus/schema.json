@@ -1,0 +1,236 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "rust-browser/corpus/schema.json",
+  "title": "Описание одной страницы корпуса (сайт или имитатор)",
+  "description": "Одна запись = одна страница, которую сравниваем с Chrome. Не путать с tools/accept/corpus/schema.json: там формат ОТЧЁТА страницы (--report-json и chrome_ref.mjs), здесь формат ОПИСАНИЯ того, что снимать и что проверять. Файлы: corpus/tier0/*.json, corpus/tier1/*.json, corpus/tier2/*.json по одной записи; имитаторы наших страниц перечислены списком в corpus/fixtures/index.json (массив таких записей). Чужое содержимое сайтов в git не кладётся: описание хранит только адрес и правила, снимки и эталоны чужих сайтов лежат локально (store = local_only).",
+  "type": "object",
+  "required": [
+    "name",
+    "tier",
+    "url",
+    "viewport",
+    "dpr",
+    "ready",
+    "check",
+    "store"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "короткое имя без пробелов, совпадает с именем файла"
+    },
+    "tier": {
+      "enum": [
+        "tier0",
+        "tier1",
+        "tier2",
+        "fixture"
+      ],
+      "description": "ярус; он же имя яруса порогов в tools/accept/thresholds.toml (tier2 сравнивается порогами live или frozen, см. gate)"
+    },
+    "gate": {
+      "enum": [
+        "tier0",
+        "tier1",
+        "frozen",
+        "live",
+        "fixture"
+      ],
+      "description": "ярус порогов compare.mjs --tier, который применяется к этой странице"
+    },
+    "kind": {
+      "enum": [
+        "site",
+        "fixture"
+      ],
+      "description": "site: живой сайт, нужен снимок сети; fixture: наша страница из corpus/fixtures, сеть не нужна"
+    },
+    "url": {
+      "type": "string",
+      "minLength": 1,
+      "description": "для сайта: адрес https://…; для fixture: путь от корня репозитория, например corpus/fixtures/table.html"
+    },
+    "lang": {
+      "type": "string",
+      "description": "основной язык страницы (ru, en, …)"
+    },
+    "viewport": {
+      "type": "object",
+      "required": [
+        "w",
+        "h"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "w": {
+          "type": "integer",
+          "minimum": 320
+        },
+        "h": {
+          "type": "integer",
+          "minimum": 240
+        }
+      },
+      "description": "окно в css-пикселях; у нас и у Chrome одинаковое"
+    },
+    "dpr": {
+      "type": "number",
+      "minimum": 0.5,
+      "description": "device pixel ratio; для ярусов 0-1 это 1"
+    },
+    "ready": {
+      "type": "object",
+      "required": [
+        "load",
+        "net_quiet_ms",
+        "dom_quiet_ms",
+        "max_wait_ms"
+      ],
+      "additionalProperties": false,
+      "description": "правило «страница готова» (то же, что в tools/accept/README.md): событие load было, сеть тиха net_quiet_ms, дерево не менялось dom_quiet_ms, но не дольше max_wait_ms",
+      "properties": {
+        "load": {
+          "type": "boolean"
+        },
+        "net_quiet_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dom_quiet_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_wait_ms": {
+          "type": "integer",
+          "minimum": 1000
+        },
+        "wait_selector": {
+          "type": "string",
+          "description": "необязательно: страница считается готовой, только когда этот селектор нашёлся"
+        }
+      }
+    },
+    "check": {
+      "type": "object",
+      "required": [
+        "selectors",
+        "must_phrases",
+        "focus"
+      ],
+      "additionalProperties": false,
+      "description": "что именно важно проверять на этой странице",
+      "properties": {
+        "selectors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "css-селекторы, по которым снимаются число и прямоугольники (одинаково у нас и у Chrome)"
+        },
+        "must_phrases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "фразы, которые обязаны быть в тексте первого экрана (spec.must_phrases для compare.mjs). Для живого сайта только устойчивые слова интерфейса, а не заголовки новостей"
+        },
+        "focus": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "layout",
+              "text",
+              "fonts",
+              "images",
+              "svg",
+              "forms",
+              "table",
+              "scripts",
+              "sticky",
+              "grid",
+              "flex",
+              "i18n",
+              "colors",
+              "js_errors"
+            ]
+          },
+          "description": "возможности движка, которые эта страница проверяет"
+        },
+        "important": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "словами: что здесь самое важное и почему"
+        }
+      }
+    },
+    "store": {
+      "enum": [
+        "git",
+        "local_only"
+      ],
+      "description": "git: описание, страница и эталон можно хранить в публичном репозитории (наши fixtures); local_only: чужой сайт, снимок сети и эталон Chrome только на машине (права на содержимое не проверены)"
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "none",
+            "record_replay",
+            "live"
+          ],
+          "description": "none: сети нет (fixture); record_replay: снимок архива этапа 5 (NET_MODE=record, потом replay); live: живая сеть (только для проверки пригодности записи)"
+        },
+        "archive": {
+          "type": "string",
+          "description": "имя папки архива (NET_ARCHIVE), лежит вне git"
+        }
+      }
+    },
+    "notes": {
+      "type": "string",
+      "description": "чем страница трудна, чего ждать от неё; факты о сайте без ссылки не пишем"
+    },
+    "probe": {
+      "type": "object",
+      "required": [
+        "date",
+        "chrome",
+        "result",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "description": "что показала проба настоящим Chrome (tools/accept/chrome_ref.mjs) при описании: открывается ли страница так, как задумано. Это не эталон, а проверка пригодности записи",
+      "properties": {
+        "date": {
+          "type": "string",
+          "description": "ГГГГ-ММ-ДД"
+        },
+        "chrome": {
+          "type": "string"
+        },
+        "result": {
+          "enum": [
+            "ok",
+            "not_quiet",
+            "blocked",
+            "unverified"
+          ],
+          "description": "ok: страница открылась, селекторы и фразы нашлись; not_quiet: открылась, но не успокоилась за max_wait_ms; blocked: сайт отдал отказ (бот, частота запросов); unverified: не проверено"
+        },
+        "detail": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

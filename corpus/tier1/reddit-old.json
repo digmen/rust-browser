@@ -1,0 +1,53 @@
+{
+  "name": "reddit-old",
+  "tier": "tier1",
+  "gate": "tier1",
+  "kind": "site",
+  "url": "https://old.reddit.com/r/programming/",
+  "lang": "en",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "dpr": 1,
+  "ready": {
+    "load": true,
+    "net_quiet_ms": 1000,
+    "dom_quiet_ms": 500,
+    "max_wait_ms": 15000
+  },
+  "check": {
+    "selectors": [
+      "#header",
+      "#siteTable .thing",
+      ".thing a.title",
+      ".side",
+      "a",
+      "img"
+    ],
+    "must_phrases": [
+      "programming"
+    ],
+    "focus": [
+      "layout",
+      "text",
+      "colors",
+      "table"
+    ],
+    "important": [
+      "Плотная лента старой вёрстки: список с рангами и оценками, боковая колонка."
+    ]
+  },
+  "store": "local_only",
+  "network": {
+    "mode": "record_replay",
+    "archive": "reddit-old"
+  },
+  "notes": "Страница блокирует Chrome без входа (см. probe). Варианты: другая старая лента, либо запись сети при входе; решает владелец. Пока в воротах яруса 1 эта запись помечена непригодной.",
+  "probe": {
+    "date": "2026-12-14",
+    "chrome": "Chrome/158.0.8127.36",
+    "result": "blocked",
+    "detail": "Chrome увидел страницу «You've been blocked by network security»: ни одна из целей и фраз на ней нет. Запись непригодна, пока не решено, как её получить."
+  }
+}
