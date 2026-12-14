@@ -1,0 +1,52 @@
+# ВРЕМЕННО: проба раннера test262 (задача 1A, рой 5). Только в ветке swarm5/t262-runner, в итоговую ветку не входит.
+# Меряет: шард 1/8 дважды (время и совпадение списка), шард 1/8 со строгим проходом, модульный шард.
+name: t262-probe
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: jspack
+          save-if: false
+      - name: Сборка движка JS (jsvm)
+        working-directory: jspack
+        run: cargo build --release
+      - name: Прогоны
+        shell: bash
+        run: |
+          set -u
+          cd jspack/tests/t262
+          nproc | sed 's/^/vCPU: /'
+          S=$SECONDS; bash run.sh --all --shard 1/8 --out /tmp/r1 > /tmp/r1.log 2>&1; rc1=$?; T1=$((SECONDS-S))
+          tail -8 /tmp/r1.log
+          S=$SECONDS; bash run.sh --all --shard 1/8 --out /tmp/r2 > /tmp/r2.log 2>&1; rc2=$?; T2=$((SECONDS-S))
+          S=$SECONDS; STRICT=1 bash run.sh --all --shard 1/8 --out /tmp/r3 > /tmp/r3.log 2>&1; rc3=$?; T3=$((SECONDS-S))
+          tail -3 /tmp/r3.log
+          S=$SECONDS; bash run.sh --mod --shard 1/8 --out /tmp/r4 > /tmp/r4.log 2>&1; rc4=$?; T4=$((SECONDS-S))
+          tail -3 /tmp/r4.log
+          if diff /tmp/r1/results.1of8.tsv /tmp/r2/results.1of8.tsv > /tmp/d12.txt; then D="ОДИНАКОВО"; else D="РАЗНО"; head -30 /tmp/d12.txt; fi
+          if diff /tmp/r1/results.1of8.tsv /tmp/r3/results.1of8.tsv > /tmp/d13.txt; then D3="ОДИНАКОВО"; else D3="РАЗНО"; head -30 /tmp/d13.txt; fi
+          {
+            echo "### Проба t262-runner"
+            echo "| прогон | секунд | код возврата |"; echo "|---|---|---|"
+            echo "| шард 1/8 (1) | $T1 | $rc1 |"; echo "| шард 1/8 (2) | $T2 | $rc2 |"
+            echo "| шард 1/8 STRICT=1 | $T3 | $rc3 |"; echo "| модули, шард 1/8 | $T4 | $rc4 |"
+            echo; echo "Список двух прогонов шарда 1/8: $D; обычный против STRICT-прогона (основной список): $D3"
+            echo; echo '```'; grep -E "ИТОГО|СТАТУСЫ|СТРОГИЙ" /tmp/r1.log /tmp/r3.log /tmp/r4.log; echo '```'
+            echo; echo 'SHA и итог JSON:'; python3 -c "
+          import json
+          for n in ('r1/results.1of8.json','r3/results.1of8.json'):
+              j=json.load(open('/tmp/'+n)); print(n, j['t262_sha'], j['totals'], j['timeout_retry'], j.get('strict',{}).get('totals'))
+          print('пропуски:', json.load(open('/tmp/r1/results.1of8.json'))['skips'])
+          "
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$D" = "ОДИНАКОВО" ]
