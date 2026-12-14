@@ -225,6 +225,19 @@ impl<'a> L<'a> {
                     2 => (cw - lw).max(0.0),
                     _ => 0.0,
                 };
+            // text-align: justify — растягиваем межсловные пробелы, кроме последней строки и строки с переносом
+            let gap = if align == 4 && b > a && b < pcs.len() && !matches!(pcs[b - 1], Pc::Br) {
+                let is_word = |p: &Pc| matches!(p, Pc::Word { .. } | Pc::Atom { .. });
+                match (pcs[a..b].iter().position(is_word), pcs[a..b].iter().rposition(is_word)) {
+                    (Some(f), Some(l)) if l > f => {
+                        let n = pcs[a + f..a + l].iter().filter(|p| matches!(p, Pc::Space { .. })).count();
+                        if n > 0 { ((cw - lw) / n as f32).max(0.0) } else { 0.0 }
+                    }
+                    _ => 0.0,
+                }
+            } else {
+                0.0
+            };
             let mut at_start = true;
             for p in &pcs[a..b] {
                 match p {
@@ -232,7 +245,7 @@ impl<'a> L<'a> {
                         if at_start {
                             continue;
                         }
-                        x += w;
+                        x += w + gap;
                     }
                     Pc::Word { t, w, node } => {
                         at_start = false;

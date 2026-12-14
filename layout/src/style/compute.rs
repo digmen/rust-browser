@@ -272,6 +272,7 @@ fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env:
             // -webkit-center (тег <center>) ещё и центрирует узкие блоки-дети
             "-webkit-center" => 3,
             "right" | "end" | "-webkit-right" => 2,
+            "justify" => 4,
             _ => 0,
         };
     }
