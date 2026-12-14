@@ -130,6 +130,10 @@ impl App {
             let is_error = self.source.is_none();
             draw_status(&mut cv, &tf.regular, &mut tf.glyphs, &shown, is_error, vw);
         }
+        // открытый список поверх всего, кроме полосы загрузки
+        if let Some(m) = &self.menu {
+            m.draw(&mut cv, &tf.regular, &mut tf.glyphs);
+        }
         // полоса загрузки: идёт, пока страницы нет, и ещё 3,5 с после готовности
         if self.scene.is_none() && self.source.is_some() || self.load.recently_done() {
             draw_bar(&mut cv, &mut self.load, self.opened_at.elapsed(), sc, vw, &tf.regular, &mut tf.glyphs);

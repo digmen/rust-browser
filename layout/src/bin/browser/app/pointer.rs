@@ -1,8 +1,11 @@
 //! Мышь и клавиатура: курсор, наведение, щелчок, клавиши.
 use super::App;
 use crate::input::{self, PageKey, Typing};
+use crate::selectmenu::{self, Menu};
 use crate::source::Command;
 use crate::toolbar::{self, Hit, TOOLBAR_H};
+use crate::VIEWPORT;
+use layout::layout::Rect;
 use std::time::{Duration, Instant};
 use winit::event::KeyEvent;
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
@@ -35,6 +38,15 @@ impl App {
     /// Курсор над элементом (рука над ссылкой, палочка над полем) и отложенное наведение.
     pub(super) fn on_mouse_move(&mut self, window: &Window) {
         let (x, y) = self.mouse;
+        // над открытым списком подсветка идёт за курсором
+        if let Some(m) = self.menu.as_mut() {
+            if let Some(i) = m.item_at(x, y) {
+                if i != m.hl {
+                    m.hl = i;
+                    self.dirty = true;
+                }
+            }
+        }
         if y < TOOLBAR_H {
             let over = toolbar::hit(x, y, self.view_width());
             let kind = match over {
@@ -85,6 +97,19 @@ impl App {
 
     pub(super) fn on_click(&mut self) {
         let (x, y) = self.mouse;
+        // открытый список: щелчок по пункту выбирает, внутри рамки ничего, мимо — закрывает (щелчок не проходит дальше)
+        if let Some(mut m) = self.menu.take() {
+            if let Some(i) = m.item_at(x, y) {
+                self.pick(&mut m, i);
+                if m.multiple {
+                    self.menu = Some(m);
+                }
+            } else if m.contains(x, y) {
+                self.menu = Some(m);
+            }
+            self.redraw();
+            return;
+        }
         if y < TOOLBAR_H {
             self.on_toolbar_click(x, y);
             self.redraw();
@@ -102,6 +127,8 @@ impl App {
         self.typing = typing;
         // щелчок — действие пользователя: цепочка переходов страницы начинается заново
         self.nav_chain.clear();
+        // список выбора открывается щелчком (если он не отключён)
+        let select = hit.and_then(|n| selectmenu::select_of(dom, n)).filter(|&s| dom[s].attr("disabled").is_none());
         if let Some(jid) = jid {
             self.send(Command::Click { jid, x, y });
             if typing {
@@ -110,6 +137,39 @@ impl App {
                 }
             }
         }
+        if let (Some(sel), Some(jid)) = (select, jid) {
+            self.open_select(sel, jid);
+        }
+    }
+
+    /// Отправить странице выбор пункта `idx` списка меню `m` и обновить меню (для множественного выбора).
+    fn pick(&mut self, m: &mut Menu, idx: usize) {
+        self.send(m.pick_cmd(idx));
+        if m.multiple {
+            m.items[idx].selected = !m.items[idx].selected;
+        }
+        m.hl = idx;
+    }
+
+    /// Открыть список `sel` под его рамкой (над ней, если снизу не помещается).
+    fn open_select(&mut self, sel: usize, jid: u32) {
+        let Some((r, fixed)) = self.scene.as_ref().and_then(|s| s.hits.iter().rev().find(|h| h.1 == sel).map(|h| (h.2, h.3))) else {
+            return;
+        };
+        let top = TOOLBAR_H + if fixed { r.y } else { r.y - self.scroll };
+        let view_h = self.window.as_ref().map_or(VIEWPORT.1 as f32 + TOOLBAR_H, |w| w.inner_size().height as f32 / w.scale_factor() as f32);
+        let Some(dom) = self.scene_page.as_ref().map(|p| &p.dom) else {
+            return;
+        };
+        let rect = Rect { x: r.x, y: top + r.h, w: r.w.max(160.0), h: 0.0 };
+        let Some(mut m) = Menu::open(dom, sel, jid, rect) else {
+            return;
+        };
+        if m.rect.y + m.rect.h > view_h && top - m.rect.h >= 0.0 {
+            m.rect.y = top - m.rect.h;
+        }
+        self.menu = Some(m);
+        self.redraw();
     }
 
     /// Каретка в поле `node` при щелчке в точке (x, y) окна: позиция в тексте поля (единицы UTF-16).
@@ -257,6 +317,35 @@ impl App {
             self.redraw();
             return;
         }
+        // открытый список: стрелки, Enter и Escape; другие клавиши закрывают список и идут дальше
+        if let Some(mut m) = self.menu.take() {
+            let keep = match &ev.logical_key {
+                Key::Named(NamedKey::ArrowDown) => {
+                    m.step(1);
+                    true
+                }
+                Key::Named(NamedKey::ArrowUp) => {
+                    m.step(-1);
+                    true
+                }
+                Key::Named(NamedKey::Enter) => {
+                    let hl = m.hl;
+                    self.pick(&mut m, hl);
+                    m.multiple
+                }
+                Key::Named(NamedKey::Escape) => false,
+                _ => return self.on_key_page(ev, page_height),
+            };
+            if keep {
+                self.menu = Some(m);
+            }
+            self.redraw();
+            return;
+        }
+        self.on_key_page(ev, page_height);
+    }
+
+    fn on_key_page(&mut self, ev: &KeyEvent, page_height: f32) {
         // пока поле адреса в фокусе, клавиши не уходят странице
         if self.addr.focused {
             self.on_addr_key(ev);
@@ -333,6 +422,8 @@ impl App {
 impl App {
     /// Колесо над блоком с прокруткой (вложенным, не страницей): true, если блок его взял.
     pub(super) fn wheel_box(&mut self, d: f32) -> bool {
+        // прокрутка сдвигает страницу под списком: список закрывается
+        self.menu = None;
         let (x, y) = self.mouse;
         let y = y - TOOLBAR_H;
         let Some((node, next)) = self.scene.as_ref().and_then(|s| s.wheel(x, y, self.scroll, d)) else {
