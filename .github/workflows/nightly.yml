@@ -1,16 +1,13 @@
 # Ночной прогон: тесты движка, test262 и замеры памяти. Каждый раз дописывает строку в историю
 # и рисует график в итогах запуска (вкладка запуска -> Summary). История хранится в артефакте metrics-history.
 # Важно: по расписанию GitHub запускает только файл из главной ветки (main). Пока файл не в main,
-# запуск вручную: Actions -> nightly -> Run workflow, или правкой этого файла в ветке night/**.
+# запуск вручную: Actions -> nightly -> Run workflow (триггер push по night/** убран: ветки запускаются вручную).
 name: nightly
 
 on:
   schedule:
     - cron: '30 1 * * *'
   workflow_dispatch:
-  push:
-    branches: ['night/**']
-    paths: ['.github/workflows/nightly.yml', '.github/scripts/metrics.py']
 
 concurrency:
   group: nightly-metrics
@@ -33,6 +30,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: jspack
+          # Ночью профиль release из Cargo.toml (lto = true, т. е. fat) — тот же ключ, что у fat-сборки в build.yml.
+          shared-key: rb-jspack-fat
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Сборка движка JS (jsvm)
         working-directory: jspack
         run: cargo build --release

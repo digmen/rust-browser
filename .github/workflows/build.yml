@@ -1,55 +1,115 @@
 # Сборка и проверка на серверах GitHub, чтобы не грузить ноутбук.
 # Для публичного репозитория стандартные машины GitHub бесплатны.
+# Схема: jsvm-build (одна сборка движка, отдаёт артефакт) -> engine-linux (тесты движка)
+#        и t262 (8 шардов test262) -> gate (сводка и ворота против ci/baseline.json); macos идёт отдельно.
+# .github/** правит только интегратор (см. план, раздел 4).
 name: build
 
 on:
+  # Ветки проверяются через pull_request или запуск вручную (workflow_dispatch); push только в main,
+  # иначе ветка с открытым PR получала бы два одинаковых прогона.
   push:
-    branches: [main, 'night/**']
+    branches: [main]
   pull_request:
-  # Полный test262 (≈12 мин) — ночью, по кнопке (full=true) и при слиянии в main.
-  # На каждый обычный пуш идёт только быстрая часть (≈2 мин).
+  # Полный test262 (старый однопоточный прогон + модули + сверка отложенных операторов) — ночью и по кнопке full=true.
+  # 8 шардов test262 с воротами идут на каждый прогон.
   schedule:
     - cron: '17 2 * * *'
   workflow_dispatch:
     inputs:
       full:
-        description: 'Гонять полный test262'
+        description: 'Гонять полный test262 и fat-LTO'
         type: boolean
         default: false
 
+# Новый пуш в ту же ветку отменяет прогон, который ещё идёт.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 # Быстрая сборка на обычный пуш: без полного LTO (самая долгая часть сборки движка).
-# Полный LTO — как у настоящего релиза — в main, ночью и при запуске по кнопке с full=true:
-# для замеров скорости и памяти на живых сайтах берите бинарник из такого запуска.
-env:
-  CARGO_PROFILE_RELEASE_LTO: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'schedule' || inputs.full == true) && 'fat' || 'off' }}
+# Полный LTO — как у настоящего релиза — в main, ночью и при запуске по кнопке с full=true.
+# ВАЖНО: переменную LTO НЕ задаём на уровне workflow/job: rust-cache кладёт переменные CARGO* в ключ кэша,
+# и кэш раскололся бы надвое. Её выставляет шаг «Профиль LTO» ПОСЛЕ rust-cache; для fat-LTO ключ кэша свой (суффикс -fat).
 
 jobs:
-  # Движок JS на Linux: машина стартует быстрее macOS, тесты движка не зависят от окна.
-  engine-linux:
+  # Единственная сборка движка JS на Linux: остальные job берут готовый jsvm артефактом.
+  jsvm-build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: jspack
+          shared-key: rb-jspack${{ (github.ref == 'refs/heads/main' || github.event_name == 'schedule' || inputs.full == true) && '-fat' || '' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Профиль LTO
+        run: echo "CARGO_PROFILE_RELEASE_LTO=${{ (github.ref == 'refs/heads/main' || github.event_name == 'schedule' || inputs.full == true) && 'fat' || 'off' }}" >> "$GITHUB_ENV"
       - name: Сборка движка JS (jsvm)
         working-directory: jspack
         run: cargo build --release
+      - name: Отдать jsvm артефактом
+        uses: actions/upload-artifact@v4
+        with:
+          name: jsvm-linux
+          path: jspack/target/release/jsvm
+          retention-days: 3
+
+  # Движок JS на Linux: тесты против эталона node (машина стартует быстрее macOS).
+  engine-linux:
+    needs: jsvm-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: jsvm-linux
+          path: jspack/target/release
+      - run: chmod +x jspack/target/release/jsvm
       - name: Тесты движка JS против эталона node
         env:
           TMO: 1800
         run: |
+          mkdir -p results
           bash jspack/tests/run.sh -v 2>&1 | while IFS= read -r l; do echo "$(date +%H:%M:%S) $l"; done | tee /tmp/js_ts.txt || true
           sed -E 's/^[0-9:]+ //' /tmp/js_ts.txt > /tmp/js.txt
+          cp /tmp/js.txt results/js.txt
           summary=$(grep "тестов пройдено полностью" /tmp/js.txt)
           full=$(echo "$summary" | sed -E 's/.*полностью: ([0-9]+) из.*/\1/')
           lines=$(echo "$summary" | sed -E 's/.*совпало: ([0-9]+) из.*/\1/')
           echo "полностью: $full, строк: $lines"
-          [ "$full" -ge 101 ] && [ "$lines" -ge 1738 ]
+          # Планка читается из ci/baseline.json (задача 1B); пока файла нет или в нём нет ожидаемых ключей — запасные 101/1738.
+          # Ожидаемая форма: объект, где где-нибудь лежит словарь с числовыми "full" и "lines" (полностью пройденные тесты, строки эталона).
+          read -r need_full need_lines < <(python3 - <<'PY'
+          import json, os
+          def find(d):
+              if isinstance(d, dict):
+                  if isinstance(d.get("full"), int) and isinstance(d.get("lines"), int):
+                      return d["full"], d["lines"]
+                  for v in d.values():
+                      r = find(v)
+                      if r: return r
+              return None
+          r = None
+          if os.path.exists("ci/baseline.json"):
+              r = find(json.load(open("ci/baseline.json", encoding="utf-8")))
+          print(*(r or (101, 1738)))
+          PY
+          )
+          echo "планка: полностью >= $need_full, строк >= $need_lines"
+          [ "$full" -ge "$need_full" ] && [ "$lines" -ge "$need_lines" ]
+      - name: Результаты тестов движка (для gate)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-results
+          path: results/js.txt
+          if-no-files-found: ignore
+          retention-days: 3
       # Проверка отложенных операторов: те же тесты, но все операторы тел функций строятся из арены по требованию.
       # Сравнивается с прогоном с теми же настройками, но без откладывания; результаты обязаны совпасть.
       - name: Тесты движка с отложенными операторами (сверка)
@@ -82,9 +142,99 @@ jobs:
           JSVM: target/release/jsvm
           VERBOSE: 1
         run: bash jspack/tests/mem/run.sh || true
+
+  # test262 на 8 шардах. Интерфейс бегуна (помощник 1A): run.sh --shard i/n, строки «путь<TAB>PASS|FAIL|TIMEOUT|PANIC|SKIP».
+  # Пока в ветке нет --shard в run.py, шард честно пропускается с пометкой (иначе 8 шардов гнали бы весь набор).
+  t262:
+    needs: jsvm-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    name: t262 ${{ matrix.shard }}/8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: jsvm-linux
+          path: jspack/target/release
+      - run: chmod +x jspack/target/release/jsvm
+      - name: test262 шард ${{ matrix.shard }}/8
+        env:
+          JSVM: ${{ github.workspace }}/jspack/target/release/jsvm
+          TMO: 10
+          JOBS: 4
+        run: |
+          mkdir -p results
+          if ! grep -q -e '--shard' jspack/tests/t262/run.py; then
+            echo "::warning::run.py ещё без --shard (задача 1A не слита): шард пропущен"
+            exit 0
+          fi
+          bash jspack/tests/t262/run.sh --shard "${{ matrix.shard }}/8" 2>&1 | tee /tmp/shard-raw.txt || true
+          grep -P '\t(PASS|FAIL|TIMEOUT|PANIC|SKIP)$' /tmp/shard-raw.txt > "results/t262-shard-${{ matrix.shard }}.tsv" || true
+          n=$(wc -l < "results/t262-shard-${{ matrix.shard }}.tsv")
+          echo "строк результата шарда: $n"
+          # пустой результат при поддержанном --shard = сбой бегуна, а не «ничего не упало»
+          [ "$n" -gt 0 ]
+      - name: Результат шарда
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t262-shard-${{ matrix.shard }}
+          path: results/t262-shard-${{ matrix.shard }}.tsv
+          if-no-files-found: ignore
+          retention-days: 3
+
+  # Сводка: собирает результаты шардов и тестов движка, печатает таблицу и баннер, красный при регрессии.
+  gate:
+    needs: [engine-linux, t262]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: t262-shard-*
+          path: results
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-results
+          path: results
+        continue-on-error: true
+      - name: Ворота (gate.py)
+        if: ${{ hashFiles('.github/scripts/gate.py') != '' }}
+        run: python3 .github/scripts/gate.py results
+      # TODO: убрать этот шаг после слияния задачи 1B (gate.py и ci/baseline.json): тогда шаг выше работает сам.
+      - name: Ворота пока не подключены (нет gate.py)
+        if: ${{ hashFiles('.github/scripts/gate.py') == '' }}
+        run: |
+          echo "TODO: gate.py (задача 1B) ещё не в ветке; результаты шардов собраны, воротами не проверены."
+          echo "### gate: gate.py ещё нет, ворота не проверены" >> "$GITHUB_STEP_SUMMARY"
+          ls -la results || true
+      - name: Предыдущие job не успешны
+        if: ${{ needs.engine-linux.result != 'success' || needs.t262.result != 'success' }}
+        run: |
+          echo "engine-linux=${{ needs.engine-linux.result }} t262=${{ needs.t262.result }}"
+          exit 1
+
+  # Полный старый прогон test262 (один процесс), модули ES и сверка отложенных операторов — только ночью и по кнопке full=true.
+  # Печать и артефакты; ворот нет (ворота — шарды выше).
+  t262-full:
+    needs: jsvm-build
+    if: github.event_name == 'schedule' || inputs.full == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: jsvm-linux
+          path: jspack/target/release
+      - run: chmod +x jspack/target/release/jsvm
       # Официальный набор test262: только печать процентов и артефакт, шаг не роняет job
       - name: test262 (только печать)
-        if: github.event_name == 'schedule' || inputs.full == true || github.ref == 'refs/heads/main'
         continue-on-error: true
         env:
           JSVM: ${{ github.workspace }}/jspack/target/release/jsvm
@@ -93,7 +243,6 @@ jobs:
         run: bash jspack/tests/t262/run.sh || true
       # то же с отложенными операторами: список упавших тестов обязан совпасть с обычным прогоном
       - name: test262 с отложенными операторами (сверка)
-        if: github.event_name == 'schedule' || inputs.full == true || github.ref == 'refs/heads/main'
         continue-on-error: true
         env:
           JSVM: ${{ github.workspace }}/jspack/target/release/jsvm
@@ -110,7 +259,7 @@ jobs:
           if diff /tmp/t262_base_fails.txt jspack/tests/t262/fails.txt > /tmp/t262_diff.txt; then echo "T262 СВЕРКА: РАВНО"; else echo "T262 СВЕРКА: РАЗНО"; head -40 /tmp/t262_diff.txt; fi
           cp /tmp/t262_base_last.txt jspack/tests/t262/last.txt; cp /tmp/t262_base_fails.txt jspack/tests/t262/fails.txt
       - name: test262 результат (артефакт)
-        if: always() && (github.event_name == 'schedule' || inputs.full == true || github.ref == 'refs/heads/main')
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test262-last
@@ -120,7 +269,6 @@ jobs:
           if-no-files-found: ignore
       # test262, тесты модулей ES (flags: [module]): свой счёт, только печать
       - name: test262 модули (только печать)
-        if: github.event_name == 'schedule' || inputs.full == true || github.ref == 'refs/heads/main'
         continue-on-error: true
         env:
           JSVM: ${{ github.workspace }}/jspack/target/release/jsvm
@@ -128,7 +276,7 @@ jobs:
           JOBS: 4
         run: bash jspack/tests/t262/run.sh --mod || true
       - name: test262 модули (артефакт)
-        if: always() && (github.event_name == 'schedule' || inputs.full == true || github.ref == 'refs/heads/main')
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test262-mod-last
@@ -151,6 +299,10 @@ jobs:
           workspaces: |
             jspack
             layout
+          shared-key: rb-all${{ (github.ref == 'refs/heads/main' || github.event_name == 'schedule' || inputs.full == true) && '-fat' || '' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Профиль LTO
+        run: echo "CARGO_PROFILE_RELEASE_LTO=${{ (github.ref == 'refs/heads/main' || github.event_name == 'schedule' || inputs.full == true) && 'fat' || 'off' }}" >> "$GITHUB_ENV"
 
       - name: Сборка движка JS (jsvm)
         working-directory: jspack
@@ -173,8 +325,8 @@ jobs:
       - name: Тесты слоя страницы (микро-страницы)
         run: bash layout/tests/run_all.sh
 
-      # Движок пока проходит не все тесты, поэтому проверяем «не хуже достигнутого»:
-      # не меньше 101 теста из 106 полностью и не меньше 1738 строк эталона. Планку поднимать по мере починки.
+      # Движок пока проходит не все тесты, поэтому проверяем «не хуже достигнутого»: планка в ci/baseline.json
+      # (запасные значения 101 тест полностью и 1738 строк эталона, пока файла нет). Планку поднимать по мере починки.
       - name: Тесты движка JS против эталона node
         env:
           TMO: 1800   # до 30 минут на тест, чтобы тесты не падали по времени
@@ -185,7 +337,26 @@ jobs:
           full=$(echo "$summary" | sed -E 's/.*полностью: ([0-9]+) из.*/\1/')
           lines=$(echo "$summary" | sed -E 's/.*совпало: ([0-9]+) из.*/\1/')
           echo "полностью: $full, строк: $lines"
-          [ "$full" -ge 101 ] && [ "$lines" -ge 1738 ]
+          # Планка читается из ci/baseline.json (задача 1B); пока файла нет или в нём нет ожидаемых ключей — запасные 101/1738.
+          # Ожидаемая форма: объект, где где-нибудь лежит словарь с числовыми "full" и "lines" (полностью пройденные тесты, строки эталона).
+          read -r need_full need_lines < <(python3 - <<'PY'
+          import json, os
+          def find(d):
+              if isinstance(d, dict):
+                  if isinstance(d.get("full"), int) and isinstance(d.get("lines"), int):
+                      return d["full"], d["lines"]
+                  for v in d.values():
+                      r = find(v)
+                      if r: return r
+              return None
+          r = None
+          if os.path.exists("ci/baseline.json"):
+              r = find(json.load(open("ci/baseline.json", encoding="utf-8")))
+          print(*(r or (101, 1738)))
+          PY
+          )
+          echo "планка: полностью >= $need_full, строк >= $need_lines"
+          [ "$full" -ge "$need_full" ] && [ "$lines" -ge "$need_lines" ]
 
       - name: Сохранить собранные программы
         uses: actions/upload-artifact@v4
