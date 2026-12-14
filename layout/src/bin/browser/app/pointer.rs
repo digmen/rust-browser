@@ -241,6 +241,10 @@ impl App {
                     self.go_forward();
                     return true;
                 }
+                KeyCode::Period => {
+                    self.stop();
+                    return true;
+                }
                 _ => {}
             }
         }
@@ -291,7 +295,7 @@ impl App {
         }
         match &ev.logical_key {
             Key::Named(NamedKey::Enter) => {
-                let target = crate::url::from_input(&self.addr.text());
+                let target = crate::url::from_input_on(&self.url, &self.addr.text());
                 self.addr.blur();
                 if !target.is_empty() {
                     self.navigate(&target);
