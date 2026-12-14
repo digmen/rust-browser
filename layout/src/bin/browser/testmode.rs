@@ -13,6 +13,7 @@ use crate::testreport::show;
 use crate::VIEWPORT;
 use layout::paint::{Canvas, Scene};
 use layout::Page;
+use std::collections::VecDeque;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -47,14 +48,17 @@ pub fn run(url: &str, actions: Vec<String>) {
     src.set_idle();
     // пробная команда hover: заодно выясняем, понимает ли её движок
     src.pump(0.0);
-    wait_done(&rx, &mut *src, &mut page, t0);
+    wait_done(&rx, &mut *src, &mut page, t0, &mut None);
     let mut scroll = 0.0f32;
     let mut scene = show(&page, &mut faces, scroll);
     // история переходов, как у окна: назад, вперёд, обновить
     let mut current = if page.url.is_empty() { url.to_string() } else { page.url.clone() };
-    let mut history: Vec<String> = vec![];
-    let mut forward: Vec<String> = vec![];
-    for action in actions {
+    // запись: адрес и прокрутка, с которой с него ушли (как у окна)
+    let mut history: Vec<(String, f32)> = vec![];
+    let mut forward: Vec<(String, f32)> = vec![];
+    let mut restore = 0.0f32;
+    let mut queue: VecDeque<String> = actions.into();
+    while let Some(action) = queue.pop_front() {
         let target = if let Some(typed) = action.strip_prefix("nav:") {
             let u = crate::url::from_input(typed);
             if u.is_empty() {
@@ -63,28 +67,32 @@ pub fn run(url: &str, actions: Vec<String>) {
             }
             println!("переход: «{typed}» → {u}");
             if u != current {
-                history.push(current.clone());
+                history.push((current.clone(), scroll));
                 forward.clear();
             }
+            restore = 0.0;
             Some(u)
         } else if action == "back" {
-            let Some(u) = history.pop() else {
+            let Some((u, y)) = history.pop() else {
                 println!("назад: истории нет");
                 continue;
             };
-            forward.push(current.clone());
+            forward.push((current.clone(), scroll));
             println!("назад: {u}");
+            restore = y;
             Some(u)
         } else if action == "forward" {
-            let Some(u) = forward.pop() else {
+            let Some((u, y)) = forward.pop() else {
                 println!("вперёд: истории нет");
                 continue;
             };
-            history.push(current.clone());
+            history.push((current.clone(), scroll));
+            restore = y;
             println!("вперёд: {u}");
             Some(u)
         } else if action == "reload" {
             println!("обновить: {current}");
+            restore = scroll;
             Some(current.clone())
         } else {
             None
@@ -100,7 +108,7 @@ pub fn run(url: &str, actions: Vec<String>) {
                 }
                 None => return,
             }
-            scroll = 0.0;
+            scroll = restore;
             current = if page.url.is_empty() { u } else { page.url.clone() };
             println!("адресная строка: {current}");
             scene = show(&page, &mut faces, scroll);
@@ -119,14 +127,20 @@ pub fn run(url: &str, actions: Vec<String>) {
         if !perform(&action, &mut *src, &page, &scene, &mut scroll) {
             continue;
         }
-        if !wait_done(&rx, &mut *src, &mut page, t0) {
+        let mut asked = None;
+        if !wait_done(&rx, &mut *src, &mut page, t0, &mut asked) {
             break;
         }
         // страница сама сменила адрес (ссылка, history.pushState): строка адреса следует за ней
         if !page.url.is_empty() && page.url != current {
-            history.push(std::mem::replace(&mut current, page.url.clone()));
+            history.push((std::mem::replace(&mut current, page.url.clone()), scroll));
             forward.clear();
             println!("адресная строка: {current}");
+        }
+        // щелчок по ссылке: движок просит перейти, окно открывает адрес (как nav:)
+        if let Some(n) = asked {
+            queue.push_front(format!("nav:{n}"));
+            continue;
         }
         scene = show(&page, &mut faces, scroll);
     }
@@ -147,7 +161,7 @@ fn open_page(url: &str, faces: &mut Typefaces, t0: Instant) -> Option<(Box<dyn P
     let mut page = first_frame(&rx, faces, t0, url)?;
     src.set_idle();
     src.pump(0.0);
-    wait_done(&rx, &mut *src, &mut page, t0);
+    wait_done(&rx, &mut *src, &mut page, t0, &mut None);
     Some((src, rx, page))
 }
 
@@ -209,7 +223,14 @@ fn check_bar(load: &mut Load, p: &Progress, faces: &mut Typefaces) {
 
 /// Ждёт DONE, печатая кадры. `false` — движок пропал или не ответил.
 /// Если источник перестал быть занятым без `DONE` (команду он не знает), тоже возвращается.
-fn wait_done(rx: &Receiver<Event>, src: &mut dyn PageSource, page: &mut Page, t0: Instant) -> bool {
+/// `asked` получает первый переход, который запросила страница (кроме «обновить»).
+fn wait_done(
+    rx: &Receiver<Event>,
+    src: &mut dyn PageSource,
+    page: &mut Page,
+    t0: Instant,
+    asked: &mut Option<String>,
+) -> bool {
     let started = Instant::now();
     loop {
         if !src.is_busy() {
@@ -225,6 +246,9 @@ fn wait_done(rx: &Receiver<Event>, src: &mut dyn PageSource, page: &mut Page, t0
                     f.page.dom.len(),
                     f.nav
                 );
+                if let Some(n) = f.nav.iter().find(|n| *n != "reload") {
+                    asked.get_or_insert_with(|| n.clone());
+                }
                 *page = f.page;
             }
             Ok(Event::Done) => {
