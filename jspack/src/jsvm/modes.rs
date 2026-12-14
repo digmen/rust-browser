@@ -57,7 +57,7 @@ fn open_page(vm: &mut VM, mut cp: Comp, args: &Args, dir: &str, live: bool) {
     if args.flag("--serve") { PROG_T0.get_or_init(Instant::now); PROG_ON.store(true, std::sync::atomic::Ordering::Relaxed); }
     let (html, page_url) = if live {
         // причина ошибки — последняя строка журнала: окно показывает её на странице ошибки
-        let r = match net::request_checked("GET", &dir, &[], None) {
+        let r = match net::navigate(&dir) {
             Ok(r) => r,
             Err(why) => { eprintln!("{why}"); std::process::exit(2) }
         };
