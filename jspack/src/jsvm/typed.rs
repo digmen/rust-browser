@@ -132,19 +132,31 @@ impl VM {
             DVCtor => {
                 if !nt { return self.throw_err(1, "Constructor DataView requires 'new'"); }
                 let Some(b) = buf_of(&a(0)) else { return self.throw_err(1, "First argument to DataView constructor must be an ArrayBuffer") };
-                let bl = b.borrow().len(); let off = idx(self, &a(1)) as usize;
-                let len = if matches!(a(2), V::U) { bl.saturating_sub(off) } else { idx(self, &a(2)) as usize };
-                if off + len > bl { return self.throw_err(2, "Invalid DataView length"); }
+                let bl = b.borrow().len(); let offf = idx(self, &a(1));
+                if offf < 0.0 || offf > bl as f64 { return self.throw_err(2, "Start offset is outside the bounds of the buffer"); }
+                let off = offf as usize;
+                let len = if matches!(a(2), V::U) { bl - off } else {
+                    let lf = idx(self, &a(2));
+                    if lf < 0.0 || lf > (bl - off) as f64 { return self.throw_err(2, "Invalid DataView length"); }
+                    lf as usize
+                };
                 new_o(&self.pr.typed[P_DVIEW], Kind::DView(Box::new(TA { buf: b, off, len, t: 255 })))
             }
             DVGet(t) | DVSet(t) => {
                 let Some(dv) = dv_of(&this) else { return self.throw_err(1, "DataView method called on incompatible receiver") };
                 let p = idx(self, &a(0)); let sz = TA_SIZE[t as usize];
-                if p < 0.0 || p as usize + sz > dv.len { return self.throw_err(2, "Offset is outside the bounds of the DataView"); }
+                if p < 0.0 || p > 9007199254740991.0 { return self.throw_err(2, "Offset is outside the bounds of the DataView"); }
+                // для DVSet значение приводим до проверки границ (порядок из спецификации)
+                let setv = if let DVSet(_) = n { let x = self.ta_conv(t, &a(1)); if self.exc.is_some() { return V::U; } Some(x) } else { None };
                 let le = truthy(&a(if matches!(n, DVGet(_)) { 1 } else { 2 }));
-                let pos = dv.off + p as usize;
+                let pu = p as usize;
+                let end = pu.checked_add(sz);
+                let pos = dv.off.checked_add(pu);
+                let bl = dv.buf.borrow().len();
+                if end.map_or(true, |e| e > dv.len) || pos.and_then(|q| q.checked_add(sz)).map_or(true, |e| e > bl) { return self.throw_err(2, "Offset is outside the bounds of the DataView"); }
+                let pos = pos.unwrap();
                 if let DVSet(_) = n {
-                    let x = self.ta_conv(t, &a(1)); if self.exc.is_some() { return V::U; } let mut tmp = [0u8; 8]; ta_write(&mut tmp, t, 0, x);
+                    let x = setv.unwrap(); let mut tmp = [0u8; 8]; ta_write(&mut tmp, t, 0, x);
                     if !le { tmp[..sz].reverse(); }
                     dv.buf.borrow_mut()[pos..pos + sz].copy_from_slice(&tmp[..sz]); V::U
                 } else {

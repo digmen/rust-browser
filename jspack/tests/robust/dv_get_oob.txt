@@ -1,0 +1,17 @@
+getInt8 0:0 1:0 3:RangeError Inf:RangeError -1:RangeError
+getUint8 0:0 1:0 3:RangeError Inf:RangeError -1:RangeError
+getInt16 0:0 1:0 3:RangeError Inf:RangeError -1:RangeError
+getUint16 0:0 1:0 3:RangeError Inf:RangeError -1:RangeError
+getInt32 0:RangeError 1:RangeError 3:RangeError Inf:RangeError -1:RangeError
+getUint32 0:RangeError 1:RangeError 3:RangeError Inf:RangeError -1:RangeError
+getFloat32 0:RangeError 1:RangeError 3:RangeError Inf:RangeError -1:RangeError
+getFloat64 0:RangeError 1:RangeError 3:RangeError Inf:RangeError -1:RangeError
+getBigInt64 0:RangeError
+getBigUint64 0:RangeError
+getBigInt64 Inf:RangeError
+getBigUint64 1e21:RangeError
+getBigInt64 1:RangeError
+getInt32 0:0
+getBigInt64 4:0
+getBigInt64 5:RangeError
+empty getInt8 0:RangeError

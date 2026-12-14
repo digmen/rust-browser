@@ -1,0 +1,14 @@
+setInt8 0:ok 1:ok 3:RangeError Inf:RangeError -1:RangeError
+setUint8 0:ok 1:ok 3:RangeError Inf:RangeError -1:RangeError
+setInt16 0:ok 1:ok 3:RangeError Inf:RangeError -1:RangeError
+setUint16 0:ok 1:ok 3:RangeError Inf:RangeError -1:RangeError
+setInt32 0:RangeError 1:RangeError 3:RangeError Inf:RangeError -1:RangeError
+setUint32 0:RangeError 1:RangeError 3:RangeError Inf:RangeError -1:RangeError
+setFloat32 0:RangeError 1:RangeError 3:RangeError Inf:RangeError -1:RangeError
+setFloat64 0:RangeError 1:RangeError 3:RangeError Inf:RangeError -1:RangeError
+setBigInt64 0:RangeError
+setBigUint64 0:RangeError
+setBigInt64 Inf:RangeError
+range after conversion:RangeError called=1
+neg index:RangeError called=0
+buffer:0,0,0,0,0,0,0,0,0,0,0,1
