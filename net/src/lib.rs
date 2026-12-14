@@ -10,6 +10,18 @@ pub mod charset;
 
 pub const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
 
+/// Версия Chrome в UA: подсказки клиента (Sec-CH-UA) называют ту же версию; менять вместе с UA.
+const CHROME: &str = "158";
+
+/// Подсказки клиента, которые Chrome шлёт с каждым запросом к https-адресу (низкая детализация).
+fn client_hints() -> [(&'static str, String); 3] {
+    [
+        ("sec-ch-ua", format!("\"Chromium\";v=\"{CHROME}\", \"Google Chrome\";v=\"{CHROME}\", \"Not.A/Brand\";v=\"8\"")),
+        ("sec-ch-ua-mobile", "?0".to_string()),
+        ("sec-ch-ua-platform", "\"macOS\"".to_string()),
+    ]
+}
+
 /// Самый большой ответ, который мы готовы держать в памяти.
 pub const MAX_BODY: u64 = 256 << 20;
 /// Сколько раз повторять запрос на чтение (GET/HEAD) после обрыва соединения.
@@ -88,6 +100,20 @@ fn to_cache(requested: &str, r: &Resp) {
 }
 
 pub fn get(url: &str) -> Option<Resp> { request("GET", url, &[], None) }
+
+/// Загрузка страницы по адресу, как переход в адресной строке обычного браузера:
+/// Accept для документа и Sec-Fetch-* для навигации. Ошибка — с причиной для человека.
+pub fn navigate(url: &str) -> Result<Resp, String> {
+    let nav: Vec<(String, String)> = [
+        ("accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"),
+        ("upgrade-insecure-requests", "1"),
+        ("sec-fetch-site", "none"),
+        ("sec-fetch-mode", "navigate"),
+        ("sec-fetch-user", "?1"),
+        ("sec-fetch-dest", "document"),
+    ].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    send("GET", url, &nav, None, None)
+}
 
 /// GET с указанной строкой браузера (например, чтобы Google Fonts отдал шрифт в TTF, а не в WOFF2).
 pub fn get_ua(url: &str, ua: &str) -> Option<Resp> { send("GET", url, &[], None, Some(ua)).ok() }
@@ -280,6 +306,12 @@ fn send_once(method: &str, url: &str, headers: &[(String, String)], body: Option
         b = b.header(k.as_str(), v.as_str());
     }
     if !has_lang { b = b.header("accept-language", "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7"); }
+    if url.starts_with("https://") {
+        let given: Vec<String> = headers.iter().map(|(k, _)| k.to_ascii_lowercase()).collect();
+        for (k, v) in client_hints() {
+            if !given.iter().any(|g| g == k) { b = b.header(k, v.as_str()); }
+        }
+    }
     if let Some(u) = ua { b = b.header("user-agent", u); }
     let req = b.body(body.map(|x| x.to_vec()).unwrap_or_default()).map_err(ureq::Error::Http)?;
     let _slot = take_slot(url);
@@ -443,6 +475,24 @@ mod tests {
     }
 
     #[test]
+    fn navigation_sends_browser_document_headers_only_for_pages() {
+        let (base, h) = serve(|req, s, _| {
+            let l = req.to_ascii_lowercase();
+            ok(s, &format!("{}|{}", l.contains("sec-fetch-dest: document"), l.contains("sec-ch-ua")));
+            true
+        });
+        assert_eq!(navigate(&format!("{base}/page")).unwrap().text(), "true|false");
+        assert_eq!(get(&format!("{base}/page")).unwrap().text(), "false|false");
+        let _ = get(&format!("{base}/stop"));
+        h.join().unwrap();
+    }
+
+    #[test]
+        let _ = get(&format!("{base}/stop"));
+        h.join().unwrap();
+    }
+
+    #[test]
     fn throttled_get_waits_once_and_long_retry_after_is_not_retried() {
         let (base, h) = serve(|req, s, n| {
             if req.starts_with("GET /busy ") {
@@ -482,6 +532,13 @@ mod tests {
         held.pop();
         let _again = take_slot("http://slot-test.invalid/");
         drop(held);
+    }
+
+    #[test]
+    fn client_hints_name_the_same_chrome_as_user_agent() {
+        assert!(UA.contains(&format!("Chrome/{CHROME}.")));
+        let hints = client_hints();
+        assert!(hints[0].1.contains(&format!("v=\"{CHROME}\"")));
     }
 
     #[test]
