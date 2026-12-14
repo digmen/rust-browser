@@ -89,6 +89,11 @@ pub fn open(
 /// Источник без движка: документ готов сразу, команды ему не нужны.
 struct Still;
 
+/// Пустой источник (страница ошибки открыта без движка): ничего не делает и не занят.
+pub fn idle() -> Box<dyn PageSource> {
+    Box::new(Still)
+}
+
 impl PageSource for Still {
     fn submit(&mut self, _cmd: Command) {}
     fn pump(&mut self, _scroll: f32) {}

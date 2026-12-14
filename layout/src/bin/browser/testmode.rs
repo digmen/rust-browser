@@ -22,17 +22,9 @@ fn dbg(name: &str) -> bool {
 }
 
 pub fn run(url: &str, actions: Vec<String>) {
-    let (tx, mut rx) = channel();
     let t0 = Instant::now();
-    let mut src = match source::open(url, VIEWPORT, move |ev| {
-        let _ = tx.send(ev);
-    }) {
-        Ok(s) => s,
-        Err(e) => {
-            println!("{e}");
-            return;
-        }
-    };
+    // картинки не качаются заново при каждой отрисовке (см. layout::paint::keep_loaded_bytes)
+    layout::paint::keep_loaded_bytes(true);
     let mut faces = match Typefaces::load() {
         Ok(f) => f,
         Err(e) => {
@@ -41,14 +33,7 @@ pub fn run(url: &str, actions: Vec<String>) {
         }
     };
     println!("шрифт: {}", faces.regular_path);
-    let mut page = match first_frame(&rx, &mut faces, t0, url) {
-        Some(p) => p,
-        None => return,
-    };
-    src.set_idle();
-    // пробная команда hover: заодно выясняем, понимает ли её движок
-    src.pump(0.0);
-    wait_done(&rx, &mut *src, &mut page, t0, &mut None);
+    let (mut src, mut rx, mut page, asked) = open_page(url, &mut faces, t0);
     let mut scroll = 0.0f32;
     let mut scene = show(&page, &mut faces, scroll);
     // история переходов, как у окна: назад, вперёд, обновить
@@ -57,10 +42,27 @@ pub fn run(url: &str, actions: Vec<String>) {
     let mut history: Vec<(String, f32)> = vec![];
     let mut forward: Vec<(String, f32)> = vec![];
     let mut restore = 0.0f32;
+    // переходы страницы подряд с последнего действия пользователя (предел и защита от петли, как у окна)
+    let mut chain: Vec<String> = vec![];
     let mut queue: VecDeque<String> = actions.into();
+    if let Some(n) = asked {
+        queue.push_front(format!("auto:{n}"));
+    }
     while let Some(action) = queue.pop_front() {
+        let user_action = action == "back"
+            || action == "forward"
+            || action == "reload"
+            || ["nav:", "click:", "text:", "key:"].iter().any(|p| action.starts_with(p));
+        if user_action {
+            chain.clear();
+        }
         let target = if let Some(typed) = action.strip_prefix("nav:") {
-            let u = crate::url::from_input(typed);
+            // адрес из строки; «#…» и «?…» — относительно текущей страницы
+            let u = if typed.starts_with('#') || typed.starts_with('?') {
+                crate::url::resolve(&current, typed)
+            } else {
+                crate::url::from_input(typed)
+            };
             if u.is_empty() {
                 println!("переход: пустой адрес");
                 continue;
@@ -72,6 +74,20 @@ pub fn run(url: &str, actions: Vec<String>) {
             }
             restore = 0.0;
             Some(u)
+        } else if let Some(n) = action.strip_prefix("auto:") {
+            // страница сама перешла на n (скрипт): как у окна, с пределом и защитой от петли
+            if let Some(why) = crate::url::chain_problem(&chain, &current, n) {
+                println!("переход на {n} остановлен: {why}");
+                (src, rx, page) = failed(n, &why);
+                scene = show(&page, &mut faces, scroll);
+                continue;
+            }
+            chain.push(n.to_string());
+            history.push((current.clone(), scroll));
+            forward.clear();
+            restore = 0.0;
+            println!("страница сама переходит: {n}");
+            Some(n.to_string())
         } else if action == "back" {
             let Some((u, y)) = history.pop() else {
                 println!("назад: истории нет");
@@ -100,18 +116,17 @@ pub fn run(url: &str, actions: Vec<String>) {
         if let Some(u) = target {
             // прежний движок закрывается до запуска нового, как в окне
             drop(src);
-            match open_page(&u, &mut faces, t0) {
-                Some((s, r, p)) => {
-                    src = s;
-                    rx = r;
-                    page = p;
-                }
-                None => return,
-            }
+            let (s, r, p, asked) = open_page(&u, &mut faces, t0);
+            src = s;
+            rx = r;
+            page = p;
             scroll = restore;
             current = if page.url.is_empty() { u } else { page.url.clone() };
             println!("адресная строка: {current}");
             scene = show(&page, &mut faces, scroll);
+            if let Some(n) = asked {
+                queue.push_front(format!("auto:{n}"));
+            }
             continue;
         }
         let action = match action.strip_prefix("text:") {
@@ -128,9 +143,8 @@ pub fn run(url: &str, actions: Vec<String>) {
             continue;
         }
         let mut asked = None;
-        if !wait_done(&rx, &mut *src, &mut page, t0, &mut asked) {
-            break;
-        }
+        // движок пропал или не ответил: страница остаётся как была, следующие действия идут дальше (как в окне)
+        wait_done(&rx, &mut *src, &mut page, t0, &mut asked);
         // страница сама сменила адрес (ссылка, history.pushState): строка адреса следует за ней
         let moved = !page.url.is_empty() && page.url != current;
         if moved {
@@ -140,7 +154,7 @@ pub fn run(url: &str, actions: Vec<String>) {
         }
         // щелчок по ссылке: движок просит перейти, окно открывает адрес (как nav:)
         if let Some(n) = asked {
-            queue.push_front(format!("nav:{n}"));
+            queue.push_front(format!("auto:{n}"));
             continue;
         }
         scene = show(&page, &mut faces, scroll);
@@ -161,27 +175,44 @@ pub fn run(url: &str, actions: Vec<String>) {
     }
 }
 
+/// Страница ошибки вместо страницы, которую не удалось открыть (как у окна): движка нет,
+/// адрес и история не меняются, следующие действия продолжаются.
+fn failed(url: &str, reason: &str) -> (Box<dyn PageSource>, Receiver<Event>, Page) {
+    println!("не удалось открыть {url}: {reason}");
+    let (_tx, rx) = channel::<Event>();
+    (source::idle(), rx, source::error_frame(url, reason).page)
+}
+
 /// Открывает страницу заново (переход): новый движок, первый кадр, пробное наведение.
-fn open_page(url: &str, faces: &mut Typefaces, t0: Instant) -> Option<(Box<dyn PageSource>, Receiver<Event>, Page)> {
+/// Ошибка открытия даёт страницу ошибки. `asked` — переход, который страница запросила сразу после первого кадра.
+fn open_page(url: &str, faces: &mut Typefaces, t0: Instant) -> (Box<dyn PageSource>, Receiver<Event>, Page, Option<String>) {
     let (tx, rx) = channel();
     let mut src = match source::open(url, VIEWPORT, move |ev| {
         let _ = tx.send(ev);
     }) {
         Ok(s) => s,
         Err(e) => {
-            println!("{e}");
-            return None;
+            let (s, r, p) = failed(url, &e);
+            return (s, r, p, None);
         }
     };
-    let mut page = first_frame(&rx, faces, t0, url)?;
+    let mut page = match first_frame(&rx, faces, t0) {
+        Ok(p) => p,
+        Err(why) => {
+            let (s, r, p) = failed(url, &why);
+            return (s, r, p, None);
+        }
+    };
     src.set_idle();
     src.pump(0.0);
-    wait_done(&rx, &mut *src, &mut page, t0, &mut None);
-    Some((src, rx, page))
+    let mut asked = None;
+    wait_done(&rx, &mut *src, &mut page, t0, &mut asked);
+    (src, rx, page, asked)
 }
 
 /// Ждёт первый кадр (он приходит без DONE), попутно показывая ход загрузки.
-fn first_frame(rx: &Receiver<Event>, faces: &mut Typefaces, t0: Instant, url: &str) -> Option<Page> {
+/// `Err` — причина, по которой страницы не будет (покажем страницу ошибки).
+fn first_frame(rx: &Receiver<Event>, faces: &mut Typefaces, t0: Instant) -> Result<Page, String> {
     let mut load = Load::default();
     let mut last_bar = 0u64;
     loop {
@@ -194,12 +225,9 @@ fn first_frame(rx: &Receiver<Event>, faces: &mut Typefaces, t0: Instant, url: &s
                     f.page.dom.len(),
                     f.url
                 );
-                return Some(f.page);
+                return Ok(f.page);
             }
-            Ok(Event::Gone) => {
-                println!("{}", crate::engine::failure_text(url, None));
-                return None;
-            }
+            Ok(Event::Gone) => return Err(crate::engine::failure_reason(None)),
             Ok(Event::Prog(p)) => {
                 if dbg("PROG_DBG") {
                     println!("  ход {} мс: {} {} {}", p.ms, p.stage, p.a, p.b);
@@ -211,10 +239,7 @@ fn first_frame(rx: &Receiver<Event>, faces: &mut Typefaces, t0: Instant, url: &s
                 }
             }
             Ok(_) => {}
-            Err(_) => {
-                println!("нет ответа");
-                return None;
-            }
+            Err(_) => return Err("нет ответа".into()),
         }
     }
 }
