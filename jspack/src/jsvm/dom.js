@@ -2363,6 +2363,20 @@ def(navigator, {
   wakeLock: { request() { return Promise.reject(domErr('', 'NotAllowedError')); } }, credentials: { get() { return Promise.resolve(null); }, store() { return Promise.resolve(); }, create() { return Promise.resolve(null); }, preventSilentAccess() { return Promise.resolve(); } },
   presentation: { defaultRequest: null, receiver: null }, keyboard: { getLayoutMap() { return Promise.resolve(new Map()); }, lock() { return Promise.resolve(); }, unlock() {} }, setAppBadge() { return Promise.resolve(); }, clearAppBadge() { return Promise.resolve(); },
 });
+// Presentation API без устройств: показ на внешнем экране недоступен, поэтому доступность — false,
+// а запуск и переподключение отказывают с NotFoundError (так же ведёт себя Chrome без найденных экранов).
+const PresentationRequest = iface('PresentationRequest', EventTarget, function PresentationRequest(urls) {
+  if (arguments.length < 1) throw new TypeError("Failed to construct 'PresentationRequest': 1 argument required, but only 0 present.");
+  hide(this, 'urls', Object.freeze([].concat(urls).map(String)));
+});
+def(PresentationRequest.prototype, {
+  getAvailability() {
+    if (!this._availability) hide(this, '_availability', Object.assign(Object.create(EventTarget.prototype), { value: false, onchange: null }));
+    return Promise.resolve(this._availability);
+  },
+  start() { return Promise.reject(domErr('No presentation displays are available.', 'NotFoundError')); },
+  reconnect() { return Promise.reject(domErr('No presentation connection can be reconnected.', 'NotFoundError')); },
+});
 const Screen = iface('Screen', EventTarget);
 const screen = Object.create(Screen.prototype);
 def(screen, { width: 1920, height: 1080, availWidth: 1920, availHeight: 1055, availLeft: 0, availTop: 25, colorDepth: 24, pixelDepth: 24, isExtended: false,
