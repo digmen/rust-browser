@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>bg-size-position</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;color:#111;line-height:normal}
+#c{position:relative;width:800px;height:600px;overflow:hidden;background:#fff}
+.b{position:absolute;width:160px;height:120px;border:2px solid #000;background-color:#ffffcc;background-image:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAN0lEQVR4nO3NQQ0AQAgDwRrCAXpO3CnBVdHQJ8km8x+5KqLnDAEBAQHBiUC/Ix5FCAgICAhOBAuQqGtMq8PrbAAAAABJRU5ErkJggg==);background-repeat:no-repeat}#z1{left:20px;top:20px;background-size:auto}#z2{left:220px;top:20px;background-size:80px 60px}#z3{left:420px;top:20px;background-size:cover}#z4{left:620px;top:20px;background-size:contain}#z5{left:20px;top:200px;background-position:right bottom}#z6{left:220px;top:200px;background-position:50% 50%}#z7{left:420px;top:200px;background-position:20px 10px;background-size:60px}#z8{left:620px;top:200px;background-size:50%}
+</style>
+</head>
+<body>
+<div id="c">
+<div class="b" id="z1"></div><div class="b" id="z2"></div><div class="b" id="z3"></div><div class="b" id="z4"></div><div class="b" id="z5"></div><div class="b" id="z6"></div><div class="b" id="z7"></div><div class="b" id="z8"></div>
+</div>
+</body>
+</html>

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>text-overflow</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;color:#111;line-height:normal}
+#c{position:relative;width:800px;height:600px;overflow:hidden;background:#fff}
+div.t{width:260px;margin:0 0 16px 20px;padding:4px;background:#ffe0b0;font-size:18px;white-space:nowrap;overflow:hidden}#e1{text-overflow:ellipsis}#e2{text-overflow:clip}#e3{text-overflow:ellipsis;width:120px}
+</style>
+</head>
+<body>
+<div id="c">
+<div class="t" id="e1">Ellipsis: this line is much longer than the box</div>
+<div class="t" id="e2">Clip: this line is much longer than the box</div>
+<div class="t" id="e3">Short box with long text inside</div>
+<div class="t" id="e4">Fits</div>
+</div>
+</body>
+</html>

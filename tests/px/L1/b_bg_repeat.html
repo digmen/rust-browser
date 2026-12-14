@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>bg-repeat</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;color:#111;line-height:normal}
+#c{position:relative;width:800px;height:600px;overflow:hidden;background:#fff}
+.b{position:absolute;width:160px;height:120px;border:2px solid #000;background-image:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAG0lEQVR4nGP4r6sLRwxp/xGIihLIHBRF1JMAAEQmV8GstojpAAAAAElFTkSuQmCC)}#p1{left:20px;top:20px;background-repeat:repeat}#p2{left:220px;top:20px;background-repeat:repeat-x}#p3{left:420px;top:20px;background-repeat:repeat-y}#p4{left:620px;top:20px;background-repeat:no-repeat}#p5{left:20px;top:200px;background-repeat:repeat;background-size:20px 20px}#p6{left:220px;top:200px;background-repeat:space}#p7{left:420px;top:200px;background-repeat:round}#p8{left:620px;top:200px;background-repeat:repeat;background-position:3px 5px}
+</style>
+</head>
+<body>
+<div id="c">
+<div class="b" id="p1"></div><div class="b" id="p2"></div><div class="b" id="p3"></div><div class="b" id="p4"></div><div class="b" id="p5"></div><div class="b" id="p6"></div><div class="b" id="p7"></div><div class="b" id="p8"></div>
+</div>
+</body>
+</html>

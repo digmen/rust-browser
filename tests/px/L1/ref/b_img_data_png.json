@@ -1,0 +1,155 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/158.0.8127.36",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1028,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "tests/px/L1/b_img_data_png.html",
+ "title": "img-data-png",
+ "nodes": 30,
+ "nodes_elements": 13,
+ "nodes_text": 16,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 5,
+ "selectors": {
+  "div": {
+   "count": 1,
+   "rects": [
+    {
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    }
+   ]
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "span": {
+   "count": 0,
+   "rects": []
+  },
+  "h1": {
+   "count": 0,
+   "rects": []
+  },
+  "svg": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 6,
+   "rects": [
+    {
+     "x": 20,
+     "y": 20,
+     "w": 32,
+     "h": 32
+    },
+    {
+     "x": 100,
+     "y": 20,
+     "w": 64,
+     "h": 64
+    },
+    {
+     "x": 200,
+     "y": 20,
+     "w": 128,
+     "h": 96
+    },
+    {
+     "x": 360,
+     "y": 20,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "x": 20,
+     "y": 160,
+     "w": 200,
+     "h": 200
+    },
+    {
+     "x": 260,
+     "y": 160,
+     "w": 32,
+     "h": 32
+    }
+   ]
+  },
+  "rect": {
+   "count": 0,
+   "rects": []
+  },
+  "circle": {
+   "count": 0,
+   "rects": []
+  },
+  "ellipse": {
+   "count": 0,
+   "rects": []
+  },
+  "path": {
+   "count": 0,
+   "rects": []
+  },
+  "line": {
+   "count": 0,
+   "rects": []
+  },
+  "text": {
+   "count": 0,
+   "rects": []
+  },
+  "i": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "",
+ "text_rects": [],
+ "text_rects_truncated": false,
+ "js_errors": {
+  "count": 0,
+  "items": []
+ },
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 2249
+ },
+ "png": {
+  "file": "b_img_data_png.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "0ada9f4cebc7ff55c0aa6210dccf3cdadc41baf38079de75616e9bbb09c3813e"
+ },
+ "schema_version": 1,
+ "engine": "chrome",
+ "viewport": {
+  "w": 800,
+  "h": 600
+ },
+ "dpr": 1,
+ "engine_version": "Chrome/158.0.8127.36"
+}

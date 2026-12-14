@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>word-break</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;color:#111;line-height:normal}
+#c{position:relative;width:800px;height:600px;overflow:hidden;background:#fff}
+div.t{width:180px;margin:0 0 12px 20px;padding:4px;background:#e8e0ff;font-size:16px;border:1px solid #6030d0}#k1{overflow-wrap:normal}#k2{overflow-wrap:break-word}#k3{word-break:break-all}#k4{word-break:keep-all}
+</style>
+</head>
+<body>
+<div id="c">
+<div class="t" id="k1">normal: Supercalifragilisticexpialidocious end</div>
+<div class="t" id="k2">break-word: Supercalifragilisticexpialidocious end</div>
+<div class="t" id="k3">break-all: Supercalifragilisticexpialidocious end</div>
+<div class="t" id="k4">keep-all: Supercalifragilisticexpialidocious end</div>
+</div>
+</body>
+</html>

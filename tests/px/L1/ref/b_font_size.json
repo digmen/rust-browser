@@ -1,0 +1,205 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/158.0.8127.36",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1023,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "tests/px/L1/b_font_size.html",
+ "title": "font-size",
+ "nodes": 33,
+ "nodes_elements": 12,
+ "nodes_text": 20,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 18,
+ "selectors": {
+  "div": {
+   "count": 1,
+   "rects": [
+    {
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    }
+   ]
+  },
+  "p": {
+   "count": 5,
+   "rects": [
+    {
+     "x": 20,
+     "y": 0,
+     "w": 780,
+     "h": 16
+    },
+    {
+     "x": 20,
+     "y": 28,
+     "w": 780,
+     "h": 21
+    },
+    {
+     "x": 20,
+     "y": 61,
+     "w": 780,
+     "h": 32
+    },
+    {
+     "x": 20,
+     "y": 105,
+     "w": 780,
+     "h": 53
+    },
+    {
+     "x": 20,
+     "y": 170,
+     "w": 780,
+     "h": 84
+    }
+   ]
+  },
+  "span": {
+   "count": 0,
+   "rects": []
+  },
+  "h1": {
+   "count": 0,
+   "rects": []
+  },
+  "svg": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "rect": {
+   "count": 0,
+   "rects": []
+  },
+  "circle": {
+   "count": 0,
+   "rects": []
+  },
+  "ellipse": {
+   "count": 0,
+   "rects": []
+  },
+  "path": {
+   "count": 0,
+   "rects": []
+  },
+  "line": {
+   "count": 0,
+   "rects": []
+  },
+  "text": {
+   "count": 0,
+   "rects": []
+  },
+  "i": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "The quick brown fox jumps over the lazy dog The quick brown fox jumps over the lazy dog The quick brown fox jumps over the lazy dog The quick brown fox Fox 64",
+ "text_rects": [
+  {
+   "text": "The quick brown fox jumps over the lazy dog",
+   "rects": [
+    {
+     "x": 20,
+     "y": 0,
+     "w": 236.8,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "The quick brown fox jumps over the lazy dog",
+   "rects": [
+    {
+     "x": 20,
+     "y": 28,
+     "w": 315.73,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "The quick brown fox jumps over the lazy dog",
+   "rects": [
+    {
+     "x": 20,
+     "y": 61,
+     "w": 473.59,
+     "h": 32
+    }
+   ]
+  },
+  {
+   "text": "The quick brown fox",
+   "rects": [
+    {
+     "x": 20,
+     "y": 105,
+     "w": 359.14,
+     "h": 53
+    }
+   ]
+  },
+  {
+   "text": "Fox 64",
+   "rects": [
+    {
+     "x": 20,
+     "y": 170,
+     "w": 190,
+     "h": 84
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "js_errors": {
+  "count": 0,
+  "items": []
+ },
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 516216
+ },
+ "png": {
+  "file": "b_font_size.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "b9366dc3c2d508015c2664773553cc84d425038818daee06118353db14681e9a"
+ },
+ "schema_version": 1,
+ "engine": "chrome",
+ "viewport": {
+  "w": 800,
+  "h": 600
+ },
+ "dpr": 1,
+ "engine_version": "Chrome/158.0.8127.36"
+}

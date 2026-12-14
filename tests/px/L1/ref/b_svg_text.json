@@ -1,0 +1,212 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/158.0.8127.36",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1028,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "tests/px/L1/b_svg_text.html",
+ "title": "svg-text",
+ "nodes": 36,
+ "nodes_elements": 13,
+ "nodes_text": 22,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 23,
+ "selectors": {
+  "div": {
+   "count": 1,
+   "rects": [
+    {
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    }
+   ]
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "span": {
+   "count": 0,
+   "rects": []
+  },
+  "h1": {
+   "count": 0,
+   "rects": []
+  },
+  "svg": {
+   "count": 1,
+   "rects": [
+    {
+     "x": 20,
+     "y": 20,
+     "w": 760,
+     "h": 300
+    }
+   ]
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "rect": {
+   "count": 0,
+   "rects": []
+  },
+  "circle": {
+   "count": 0,
+   "rects": []
+  },
+  "ellipse": {
+   "count": 0,
+   "rects": []
+  },
+  "path": {
+   "count": 0,
+   "rects": []
+  },
+  "line": {
+   "count": 0,
+   "rects": []
+  },
+  "text": {
+   "count": 5,
+   "rects": [
+    {
+     "x": 40,
+     "y": 36,
+     "w": 200.45,
+     "h": 43
+    },
+    {
+     "x": 40,
+     "y": 95,
+     "w": 155.39,
+     "h": 32
+    },
+    {
+     "x": 309.64,
+     "y": 141,
+     "w": 180.72,
+     "h": 37
+    },
+    {
+     "x": 617.75,
+     "y": 191,
+     "w": 142.25,
+     "h": 37
+    },
+    {
+     "x": 40,
+     "y": 242,
+     "w": 172.16,
+     "h": 48
+    }
+   ]
+  },
+  "i": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "SVG text 32px Bold 24px text Anchor middle Anchor end Stroke text",
+ "text_rects": [
+  {
+   "text": "SVG text 32px",
+   "rects": [
+    {
+     "x": 40,
+     "y": 36,
+     "w": 200.45,
+     "h": 43
+    }
+   ]
+  },
+  {
+   "text": "Bold 24px text",
+   "rects": [
+    {
+     "x": 40,
+     "y": 95,
+     "w": 155.39,
+     "h": 32
+    }
+   ]
+  },
+  {
+   "text": "Anchor middle",
+   "rects": [
+    {
+     "x": 309.64,
+     "y": 141,
+     "w": 180.72,
+     "h": 37
+    }
+   ]
+  },
+  {
+   "text": "Anchor end",
+   "rects": [
+    {
+     "x": 617.75,
+     "y": 191,
+     "w": 142.25,
+     "h": 37
+    }
+   ]
+  },
+  {
+   "text": "Stroke text",
+   "rects": [
+    {
+     "x": 40,
+     "y": 242,
+     "w": 172.16,
+     "h": 48
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "js_errors": {
+  "count": 0,
+  "items": []
+ },
+ "net": {
+  "requests": 3,
+  "failed": 0,
+  "bytes": 1030834
+ },
+ "png": {
+  "file": "b_svg_text.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "4c6405599b4dba5228462825f7b215950f929a79ee6d7611d0451cb032740e52"
+ },
+ "schema_version": 1,
+ "engine": "chrome",
+ "viewport": {
+  "w": 800,
+  "h": 600
+ },
+ "dpr": 1,
+ "engine_version": "Chrome/158.0.8127.36"
+}

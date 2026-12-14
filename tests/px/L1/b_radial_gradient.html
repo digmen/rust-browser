@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>radial-gradient</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;color:#111;line-height:normal}
+#c{position:relative;width:800px;height:600px;overflow:hidden;background:#fff}
+.b{position:absolute;width:200px;height:140px}#d1{left:20px;top:20px;background:radial-gradient(#ffff00,#ff0000)}#d2{left:250px;top:20px;background:radial-gradient(circle,#ffffff,#0000ff)}#d3{left:480px;top:20px;background:radial-gradient(circle at 20% 30%,#ff00ff,#00ffff 60%,#000080)}#d4{left:20px;top:190px;background:radial-gradient(ellipse closest-side,#00ff00,#003300)}#d5{left:250px;top:190px;background:radial-gradient(circle farthest-corner at 100% 100%,#ffcc00,#ff0066)}
+</style>
+</head>
+<body>
+<div id="c">
+<div class="b" id="d1"></div><div class="b" id="d2"></div><div class="b" id="d3"></div><div class="b" id="d4"></div><div class="b" id="d5"></div>
+</div>
+</body>
+</html>

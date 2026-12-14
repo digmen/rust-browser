@@ -1,0 +1,229 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/158.0.8127.36",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1026,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "tests/px/L1/b_word_break.html",
+ "title": "word-break",
+ "nodes": 30,
+ "nodes_elements": 11,
+ "nodes_text": 18,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 20,
+ "selectors": {
+  "div": {
+   "count": 5,
+   "rects": [
+    {
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "x": 20,
+     "y": 0,
+     "w": 190,
+     "h": 73
+    },
+    {
+     "x": 20,
+     "y": 85,
+     "w": 190,
+     "h": 73
+    },
+    {
+     "x": 20,
+     "y": 170,
+     "w": 190,
+     "h": 52
+    },
+    {
+     "x": 20,
+     "y": 234,
+     "w": 190,
+     "h": 73
+    }
+   ]
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "span": {
+   "count": 0,
+   "rects": []
+  },
+  "h1": {
+   "count": 0,
+   "rects": []
+  },
+  "svg": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "rect": {
+   "count": 0,
+   "rects": []
+  },
+  "circle": {
+   "count": 0,
+   "rects": []
+  },
+  "ellipse": {
+   "count": 0,
+   "rects": []
+  },
+  "path": {
+   "count": 0,
+   "rects": []
+  },
+  "line": {
+   "count": 0,
+   "rects": []
+  },
+  "text": {
+   "count": 0,
+   "rects": []
+  },
+  "i": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "normal: Supercalifragilisticexpialidocious end break-word: Supercalifragilisticexpialidocious end break-all: Supercalifragilisticexpialidocious end keep-all: Supercalifragilisticexpialidocious end",
+ "text_rects": [
+  {
+   "text": "normal: Supercalifragilisticexpialidocious end",
+   "rects": [
+    {
+     "x": 25,
+     "y": 5,
+     "w": 53.86,
+     "h": 21
+    },
+    {
+     "x": 25,
+     "y": 26,
+     "w": 233.94,
+     "h": 21
+    },
+    {
+     "x": 25,
+     "y": 47,
+     "w": 26.33,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "break-word: Supercalifragilisticexpialidocious end",
+   "rects": [
+    {
+     "x": 25,
+     "y": 90,
+     "w": 83.56,
+     "h": 21
+    },
+    {
+     "x": 25,
+     "y": 111,
+     "w": 177.33,
+     "h": 21
+    },
+    {
+     "x": 25,
+     "y": 132,
+     "w": 86.89,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "break-all: Supercalifragilisticexpialidocious end",
+   "rects": [
+    {
+     "x": 25,
+     "y": 175,
+     "w": 174.27,
+     "h": 21
+    },
+    {
+     "x": 25,
+     "y": 196,
+     "w": 158.36,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "keep-all: Supercalifragilisticexpialidocious end",
+   "rects": [
+    {
+     "x": 25,
+     "y": 239,
+     "w": 58.8,
+     "h": 21
+    },
+    {
+     "x": 25,
+     "y": 260,
+     "w": 233.94,
+     "h": 21
+    },
+    {
+     "x": 25,
+     "y": 281,
+     "w": 26.33,
+     "h": 21
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "js_errors": {
+  "count": 0,
+  "items": []
+ },
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 516370
+ },
+ "png": {
+  "file": "b_word_break.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "d00b02ede556755453235d81fc85937e468b2a5485c1164b732b2e73cb63e7fc"
+ },
+ "schema_version": 1,
+ "engine": "chrome",
+ "viewport": {
+  "w": 800,
+  "h": 600
+ },
+ "dpr": 1,
+ "engine_version": "Chrome/158.0.8127.36"
+}

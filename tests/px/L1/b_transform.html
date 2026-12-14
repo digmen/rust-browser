@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>transform</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;color:#111;line-height:normal}
+#c{position:relative;width:800px;height:600px;overflow:hidden;background:#fff}
+.b{position:absolute;width:120px;height:80px;background:#ff6600;font-size:20px;color:#fff;text-align:center;line-height:80px}.g{position:absolute;width:120px;height:80px;border:1px dashed #888}#x0{left:40px;top:40px;background:#aaa}#x1{left:40px;top:40px;transform:translate(150px,30px)}#x2{left:340px;top:60px;transform:rotate(20deg)}#x3{left:560px;top:40px;transform:scale(1.5)}#x4{left:40px;top:240px;transform:rotate(-45deg) scale(.8)}#x5{left:340px;top:260px;transform-origin:0 0;transform:rotate(30deg)}#x6{left:560px;top:260px;transform:skewX(20deg)}
+</style>
+</head>
+<body>
+<div id="c">
+<div class="b" id="x0">base</div><div class="b" id="x1">translate</div><div class="b" id="x2">rotate</div><div class="b" id="x3">scale</div><div class="b" id="x4">both</div><div class="b" id="x5">origin</div><div class="b" id="x6">skew</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,166 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/158.0.8127.36",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1086,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "tests/px/L1/b_bg_repeat.html",
+ "title": "bg-repeat",
+ "nodes": 27,
+ "nodes_elements": 15,
+ "nodes_text": 11,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 21,
+ "selectors": {
+  "div": {
+   "count": 9,
+   "rects": [
+    {
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "x": 20,
+     "y": 20,
+     "w": 164,
+     "h": 124
+    },
+    {
+     "x": 220,
+     "y": 20,
+     "w": 164,
+     "h": 124
+    },
+    {
+     "x": 420,
+     "y": 20,
+     "w": 164,
+     "h": 124
+    },
+    {
+     "x": 620,
+     "y": 20,
+     "w": 164,
+     "h": 124
+    },
+    {
+     "x": 20,
+     "y": 200,
+     "w": 164,
+     "h": 124
+    },
+    {
+     "x": 220,
+     "y": 200,
+     "w": 164,
+     "h": 124
+    },
+    {
+     "x": 420,
+     "y": 200,
+     "w": 164,
+     "h": 124
+    },
+    {
+     "x": 620,
+     "y": 200,
+     "w": 164,
+     "h": 124
+    }
+   ]
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "span": {
+   "count": 0,
+   "rects": []
+  },
+  "h1": {
+   "count": 0,
+   "rects": []
+  },
+  "svg": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "rect": {
+   "count": 0,
+   "rects": []
+  },
+  "circle": {
+   "count": 0,
+   "rects": []
+  },
+  "ellipse": {
+   "count": 0,
+   "rects": []
+  },
+  "path": {
+   "count": 0,
+   "rects": []
+  },
+  "line": {
+   "count": 0,
+   "rects": []
+  },
+  "text": {
+   "count": 0,
+   "rects": []
+  },
+  "i": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "",
+ "text_rects": [],
+ "text_rects_truncated": false,
+ "js_errors": {
+  "count": 0,
+  "items": []
+ },
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 1654
+ },
+ "png": {
+  "file": "b_bg_repeat.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "5d8e4a398eb51163733ac4ccdb99ee37fa7b80ee3402d006d4b1379d915df76c"
+ },
+ "schema_version": 1,
+ "engine": "chrome",
+ "viewport": {
+  "w": 800,
+  "h": 600
+ },
+ "dpr": 1,
+ "engine_version": "Chrome/158.0.8127.36"
+}

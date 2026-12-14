@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>linear-gradient</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;color:#111;line-height:normal}
+#c{position:relative;width:800px;height:600px;overflow:hidden;background:#fff}
+.b{position:absolute;width:200px;height:120px}#g1{left:20px;top:20px;background:linear-gradient(#ff0000,#0000ff)}#g2{left:250px;top:20px;background:linear-gradient(to right,#ff0000,#ffff00,#00aa00)}#g3{left:480px;top:20px;background:linear-gradient(45deg,#ff00ff,#00ffff)}#g4{left:20px;top:170px;background:linear-gradient(90deg,#ff0000 0%,#ff0000 30%,#0000ff 30%,#0000ff 100%)}#g5{left:250px;top:170px;background:linear-gradient(135deg,#ffcc00 0%,#ff3300 50%,#330099 100%)}#g6{left:480px;top:170px;background:linear-gradient(to bottom right,#00ff99,#0033ff)}
+</style>
+</head>
+<body>
+<div id="c">
+<div class="b" id="g1"></div><div class="b" id="g2"></div><div class="b" id="g3"></div><div class="b" id="g4"></div><div class="b" id="g5"></div><div class="b" id="g6"></div>
+</div>
+</body>
+</html>

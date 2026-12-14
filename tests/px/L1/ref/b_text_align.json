@@ -1,0 +1,283 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/158.0.8127.36",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1076,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "tests/px/L1/b_text_align.html",
+ "title": "text-align",
+ "nodes": 30,
+ "nodes_elements": 11,
+ "nodes_text": 18,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 22,
+ "selectors": {
+  "div": {
+   "count": 5,
+   "rects": [
+    {
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "x": 20,
+     "y": 20,
+     "w": 372,
+     "h": 117
+    },
+    {
+     "x": 20,
+     "y": 150,
+     "w": 372,
+     "h": 117
+    },
+    {
+     "x": 20,
+     "y": 280,
+     "w": 372,
+     "h": 117
+    },
+    {
+     "x": 20,
+     "y": 410,
+     "w": 372,
+     "h": 117
+    }
+   ]
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "span": {
+   "count": 0,
+   "rects": []
+  },
+  "h1": {
+   "count": 0,
+   "rects": []
+  },
+  "svg": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "rect": {
+   "count": 0,
+   "rects": []
+  },
+  "circle": {
+   "count": 0,
+   "rects": []
+  },
+  "ellipse": {
+   "count": 0,
+   "rects": []
+  },
+  "path": {
+   "count": 0,
+   "rects": []
+  },
+  "line": {
+   "count": 0,
+   "rects": []
+  },
+  "text": {
+   "count": 0,
+   "rects": []
+  },
+  "i": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "Left Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris. Center Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris. Right Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris. Justify Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.",
+ "text_rects": [
+  {
+   "text": "Left Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.",
+   "rects": [
+    {
+     "x": 26,
+     "y": 26,
+     "w": 319.33,
+     "h": 21
+    },
+    {
+     "x": 26,
+     "y": 47,
+     "w": 347.67,
+     "h": 21
+    },
+    {
+     "x": 26,
+     "y": 68,
+     "w": 314.14,
+     "h": 21
+    },
+    {
+     "x": 26,
+     "y": 89,
+     "w": 344.2,
+     "h": 21
+    },
+    {
+     "x": 26,
+     "y": 110,
+     "w": 52.45,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Center Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.",
+   "rects": [
+    {
+     "x": 36.84,
+     "y": 156,
+     "w": 338.3,
+     "h": 21
+    },
+    {
+     "x": 32.16,
+     "y": 177,
+     "w": 347.67,
+     "h": 21
+    },
+    {
+     "x": 48.92,
+     "y": 198,
+     "w": 314.14,
+     "h": 21
+    },
+    {
+     "x": 33.89,
+     "y": 219,
+     "w": 344.2,
+     "h": 21
+    },
+    {
+     "x": 179.77,
+     "y": 240,
+     "w": 52.45,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Right Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.",
+   "rects": [
+    {
+     "x": 57.78,
+     "y": 286,
+     "w": 328.22,
+     "h": 21
+    },
+    {
+     "x": 38.33,
+     "y": 307,
+     "w": 347.67,
+     "h": 21
+    },
+    {
+     "x": 71.86,
+     "y": 328,
+     "w": 314.14,
+     "h": 21
+    },
+    {
+     "x": 41.8,
+     "y": 349,
+     "w": 344.2,
+     "h": 21
+    },
+    {
+     "x": 333.55,
+     "y": 370,
+     "w": 52.45,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Justify Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.",
+   "rects": [
+    {
+     "x": 26,
+     "y": 416,
+     "w": 360,
+     "h": 21
+    },
+    {
+     "x": 26,
+     "y": 437,
+     "w": 360,
+     "h": 21
+    },
+    {
+     "x": 26,
+     "y": 458,
+     "w": 360,
+     "h": 21
+    },
+    {
+     "x": 26,
+     "y": 479,
+     "w": 360,
+     "h": 21
+    },
+    {
+     "x": 26,
+     "y": 500,
+     "w": 52.45,
+     "h": 21
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "js_errors": {
+  "count": 0,
+  "items": []
+ },
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 516978
+ },
+ "png": {
+  "file": "b_text_align.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "ed905ebf19cea2fcf67cf1251f57d4de6e736989d72003caa27b8e8bd3e84a81"
+ },
+ "schema_version": 1,
+ "engine": "chrome",
+ "viewport": {
+  "w": 800,
+  "h": 600
+ },
+ "dpr": 1,
+ "engine_version": "Chrome/158.0.8127.36"
+}
