@@ -261,6 +261,13 @@ impl<'a> L<'a> {
                     if !self.is_text(k) && st[k].out_of_flow() {
                         continue;
                     }
+                    if !self.is_text(k) && self.dom[k].tag == "br" {
+                        // принудительный перенос: самая длинная строка, а не сумма строк
+                        best = best.max(run);
+                        run = 0.0;
+                        rs = RunState::default();
+                        continue;
+                    }
                     if self.inline_level(k) {
                         let w = self.inline_intrinsic(k, maxc, &mut rs);
                         if maxc {
