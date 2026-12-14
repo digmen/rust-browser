@@ -254,6 +254,25 @@ impl<'a> L<'a> {
                 if maxc || !s.wrap {
                     best = sum + gap * (cnt.max(1) - 1) as f32;
                 }
+            } else if matches!(s.display, Disp::Grid | Disp::InlineGrid)
+                && s.grid.as_ref().map_or(0, |g| g.cols.len()) > 1
+            {
+                // сетка с несколькими колонками: ширина = сумма колонок, каждая по самому широкому элементу в ней
+                // (элементы сетки блочные: их ширина из CSS учитывается, а строчные span без width терялись)
+                let ncol = s.grid.as_ref().map_or(1, |g| g.cols.len());
+                let gap = s.gap_col.resolve(None).unwrap_or(0.0);
+                let mut cols = vec![0.0f32; ncol];
+                let mut i = 0usize;
+                for k in kids {
+                    if self.blank(k) || (!self.is_text(k) && st[k].out_of_flow()) {
+                        continue;
+                    }
+                    let (m, ..) = self.edges(k, 0.0);
+                    let w = self.intrinsic(k, maxc) + m[1] + m[3];
+                    cols[i % ncol] = cols[i % ncol].max(w);
+                    i += 1;
+                }
+                best = cols.iter().sum::<f32>() + gap * (ncol - 1) as f32;
             } else {
                 let mut run = 0.0f32;
                 let mut rs = RunState::default();

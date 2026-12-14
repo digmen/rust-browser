@@ -367,9 +367,23 @@ impl<'a> L<'a> {
             return true;
         }
         let s = &self.st[k];
-        !s.out_of_flow()
-            && s.float == 0
-            && matches!(s.display, Disp::Inline | Disp::InlineBlock | Disp::InlineFlex | Disp::InlineGrid)
+        if s.out_of_flow() || s.float != 0 {
+            return false;
+        }
+        match s.display {
+            // строчный элемент с блочным потомком (<react-app>, <react-partial>, <a><div>…</div></a>)
+            // сам становится блоком; иначе блок внутри строки мерится как атом по содержимому и сжимается
+            Disp::Inline => self.replaced(k) || !self.has_block_kid(k),
+            Disp::InlineBlock | Disp::InlineFlex | Disp::InlineGrid => true,
+            _ => false,
+        }
+    }
+
+    /// Есть ли у строчного элемента прямой потомок в потоке, который блочный (не строчный).
+    fn has_block_kid(&self, k: usize) -> bool {
+        self.kids(k).into_iter().any(|c| {
+            !self.is_text(c) && !self.st[c].out_of_flow() && self.st[c].float == 0 && !self.inline_level(c)
+        })
     }
 
     fn blank(&self, k: usize) -> bool {
