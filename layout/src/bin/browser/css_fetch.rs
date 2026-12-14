@@ -58,7 +58,8 @@ fn download_all(items: &[(String, PathBuf)]) {
                     return;
                 };
                 if let Some(r) = net::get(url).filter(|r| r.status < 400) {
-                    let css = String::from_utf8_lossy(&r.body);
+                    // в кэш пишем уже декодированный текст (UTF-8), чтобы последующее чтение не гадало кодировку
+                    let css = r.css_text();
                     let _ = std::fs::write(file, css.as_bytes());
                 }
             });
