@@ -77,7 +77,7 @@ fn download(dir: &Path, regular: &Path, bold: &Path) {
     let Some(css) = net::get_ua("https://fonts.googleapis.com/css2?family=Roboto:wght@400;500", "Mozilla/5.0") else {
         return;
     };
-    let css = String::from_utf8_lossy(&css.body).to_string();
+    let css = css.css_text();
     for block in css.split("@font-face").skip(1) {
         let weight = block.split("font-weight:").nth(1).and_then(|x| x.trim().split(';').next()).unwrap_or("").trim();
         let Some(url) = block.split("url(").nth(1).and_then(|x| x.split(')').next()) else {
