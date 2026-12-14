@@ -1,0 +1,58 @@
+{
+ "_about": "Маленькая база для самопроверки gate.py (не настоящая).",
+ "tests_js": {
+  "full": 8,
+  "total": 10,
+  "lines": 90,
+  "lines_total": 100,
+  "known_fail": [
+   "t09",
+   "t10"
+  ]
+ },
+ "test262_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+ "test262": {
+  "language": {
+   "pass": 5,
+   "ran": 6,
+   "skip": 2,
+   "panic": 0,
+   "timeout": 0
+  },
+  "built-ins": {
+   "pass": 4,
+   "ran": 6,
+   "skip": 1,
+   "panic": 1,
+   "timeout": 0
+  },
+  "annexB": {
+   "pass": 2,
+   "ran": 2,
+   "skip": 0,
+   "panic": 0,
+   "timeout": 0
+  },
+  "intl402": {
+   "pass": 2,
+   "ran": 2,
+   "skip": 0,
+   "panic": 0,
+   "timeout": 0
+  },
+  "module": {
+   "pass": 2,
+   "ran": 2,
+   "skip": 0,
+   "panic": 0,
+   "timeout": 0
+  },
+  "staging": {
+   "pass": 0,
+   "ran": 1,
+   "skip": 0,
+   "panic": 0,
+   "timeout": 0
+  }
+ }
+}

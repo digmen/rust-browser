@@ -1,0 +1,57 @@
+{
+ "_about": "Группы test262 для ворот (.github/scripts/gate.py). Путь = путь теста относительно test262/test. Группа выбирается по самому длинному совпавшему префиксу. enforce=false: группа только печатается, красной не делает (staging ещё ни разу не мерили, базы нет). Менять только ручным коммитом интегратора.",
+ "test262_sha": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+ "statuses": [
+  "PASS",
+  "FAIL",
+  "TIMEOUT",
+  "PANIC",
+  "SKIP"
+ ],
+ "groups": {
+  "language": {
+   "prefixes": [
+    "language/"
+   ],
+   "baseline": "language.txt",
+   "enforce": true
+  },
+  "built-ins": {
+   "prefixes": [
+    "built-ins/"
+   ],
+   "baseline": "built-ins.txt",
+   "enforce": true
+  },
+  "annexB": {
+   "prefixes": [
+    "annexB/"
+   ],
+   "baseline": "annexB.txt",
+   "enforce": true
+  },
+  "intl402": {
+   "prefixes": [
+    "intl402/"
+   ],
+   "baseline": "intl402.txt",
+   "enforce": true
+  },
+  "staging": {
+   "prefixes": [
+    "staging/"
+   ],
+   "baseline": "staging.txt",
+   "enforce": false
+  },
+  "module": {
+   "prefixes": [
+    "language/module-code/",
+    "language/import/",
+    "language/export/"
+   ],
+   "baseline": "module.txt",
+   "enforce": true
+  }
+ }
+}

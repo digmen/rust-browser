@@ -1,0 +1,2 @@
+language/module-code/1.js
+language/import/2.js
