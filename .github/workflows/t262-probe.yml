@@ -3,6 +3,10 @@
 name: t262-probe
 on:
   workflow_dispatch:
+  # gh workflow run не находит файл, которого нет в main: запуск пушем в эту ветку (только при правке раннера или этого файла)
+  push:
+    branches: ['swarm5/t262-runner']
+    paths: ['.github/workflows/t262-probe.yml', 'jspack/tests/t262/**']
 
 jobs:
   probe:
