@@ -1,0 +1,75 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "rust-browser/tools/accept/corpus/schema.json",
+  "title": "Единый отчёт страницы (наш браузер --report-json и Chrome chrome_ref.mjs)",
+  "description": "Один и тот же формат у нас (4A) и у Chrome (4B), его читает compare.mjs (4C). Все координаты: css-пиксели, начало в левом верхнем углу ДОКУМЕНТА (прокрутка 0), не умножаются на dpr. Лишние поля разрешены (additionalProperties), обязательные перечислены в required. Версия формата: schema_version = 1; меняя смысл поля, поднимать версию.",
+  "type": "object",
+  "required": ["schema_version", "engine", "url_final", "viewport", "dpr", "doc_h", "doc_w", "nodes", "selectors", "text_first_viewport"],
+  "additionalProperties": true,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "engine": { "enum": ["rust-browser", "chrome"], "description": "кто снял отчёт" },
+    "engine_version": { "type": "string", "description": "для Chrome: полная версия (Browser.getVersion); для нас: короткий хэш коммита" },
+    "url": { "type": "string", "description": "что открывали" },
+    "url_final": { "type": "string", "description": "адрес после редиректов" },
+    "title": { "type": "string" },
+    "viewport": {
+      "type": "object", "required": ["w", "h"], "additionalProperties": false,
+      "properties": { "w": { "type": "integer", "minimum": 1 }, "h": { "type": "integer", "minimum": 1 } },
+      "description": "окно в css-пикселях (1280x800); у нас и у Chrome должно быть одинаковым, иначе сравнение отказывается"
+    },
+    "dpr": { "type": "number", "minimum": 0.5, "description": "device pixel ratio; должен совпадать у нас и у Chrome" },
+    "fonts": { "type": "string", "description": "bundled | system" },
+    "full_page": { "type": "boolean" },
+    "doc_h": { "type": "number", "minimum": 0, "description": "высота документа, css px (scrollHeight)" },
+    "doc_w": { "type": "number", "minimum": 0 },
+    "nodes": { "type": "integer", "minimum": 0, "description": "число ЭЛЕМЕНТОВ в DOM (document.getElementsByTagName('*').length), не текстовых узлов" },
+    "first_frame_ms": { "type": "number", "minimum": 0 },
+    "load_ms": { "type": "number", "minimum": 0 },
+    "peak_rss_mb": { "type": "number", "minimum": 0, "description": "пик памяти по дереву процессов, МБ" },
+    "selectors": {
+      "type": "object",
+      "description": "словарь «селектор → {count, rects}». Набор селекторов задаёт спецификация корпуса (corpus/*.json), одинаково для нас и Chrome. Ключ, которого нет у нас, считается промахом всех прямоугольников Chrome.",
+      "additionalProperties": {
+        "type": "object", "required": ["count", "rects"], "additionalProperties": true,
+        "properties": {
+          "count": { "type": "integer", "minimum": 0, "description": "сколько элементов нашёл querySelectorAll" },
+          "rects": {
+            "type": "array", "maxItems": 50,
+            "description": "прямоугольники первых ≤50 элементов в порядке документа (getBoundingClientRect + прокрутка)",
+            "items": { "$ref": "#/definitions/rect" }
+          }
+        }
+      }
+    },
+    "text_first_viewport": { "type": "string", "description": "видимый текст первого экрана одной строкой (Jaccard по словам)" },
+    "text_lines": {
+      "type": "array", "maxItems": 20000,
+      "description": "для метрики M2. По одной записи на каждый фрагмент текстового узла в каждой строке (как Range.selectNodeContents(textNode).getClientRects() у Chrome: у текста в нескольких строках по прямоугольнику на строку; у inline-элементов со своим текстом отдельные записи). x,y,w,h: css px в координатах документа. t: текст фрагмента. Нет поля у нас = M2 не проверен = FAIL.",
+      "items": {
+        "type": "object", "required": ["x", "y", "w", "h", "t"], "additionalProperties": true,
+        "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "w": { "type": "number", "minimum": 0 }, "h": { "type": "number", "minimum": 0 }, "t": { "type": "string" } }
+      }
+    },
+    "ink_bands": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "description": "число не белых точек по полосам по 50 px (в пикселях кадра)" },
+    "img": {
+      "type": "object", "additionalProperties": true,
+      "properties": { "total": { "type": "integer", "minimum": 0 }, "decoded": { "type": "integer", "minimum": 0 }, "failed": { "type": "integer", "minimum": 0 } }
+    },
+    "js_errors": {
+      "type": "object", "required": ["count"], "additionalProperties": true,
+      "description": "необработанные ошибки JS; пункт цели №5: у нас не больше, чем у Chrome",
+      "properties": { "count": { "type": "integer", "minimum": 0 }, "items": { "type": "array", "maxItems": 50, "items": { "type": "string" } } }
+    },
+    "net": {
+      "type": "object", "additionalProperties": true,
+      "properties": { "requests": { "type": "integer", "minimum": 0 }, "failed": { "type": "integer", "minimum": 0 }, "bytes": { "type": "integer", "minimum": 0 } }
+    }
+  },
+  "definitions": {
+    "rect": {
+      "type": "object", "required": ["x", "y", "w", "h"], "additionalProperties": false,
+      "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "w": { "type": "number", "minimum": 0 }, "h": { "type": "number", "minimum": 0 } }
+    }
+  }
+}
