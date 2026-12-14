@@ -72,10 +72,96 @@ pub trait PageSource {
 }
 
 /// Открывает страницу. `sink` вызывается из потока источника для каждого события.
+/// Локальный текст и картинку показываем сами, без движка. Если движок не запустился,
+/// возвращается `Err`: окно покажет страницу ошибки (см. `error_frame`).
 pub fn open(
     url: &str,
     viewport: (f64, f64),
     sink: impl Fn(Event) + Send + 'static,
 ) -> Result<Box<dyn PageSource>, String> {
+    if let Some(f) = local_document(url) {
+        sink(Event::Frame(f));
+        return Ok(Box::new(Still));
+    }
     Ok(Box::new(crate::engine::PipeSource::start(url, viewport, sink)?))
+}
+
+/// Источник без движка: документ готов сразу, команды ему не нужны.
+struct Still;
+
+impl PageSource for Still {
+    fn submit(&mut self, _cmd: Command) {}
+    fn pump(&mut self, _scroll: f32) {}
+    fn set_idle(&mut self) {}
+    fn exit_code(&mut self) -> Option<i32> {
+        None
+    }
+    fn is_busy(&self) -> bool {
+        false
+    }
+}
+
+/// Кадр из готового html (без движка и без сети, кроме картинок).
+pub fn document_frame(url: &str, title: &str, html: &str) -> Frame {
+    Frame {
+        page: Page { dom: layout::html::parse(html), list: vec![], url: url.to_string() },
+        title: title.to_string(),
+        url: url.to_string(),
+        nav: vec![],
+    }
+}
+
+/// Страница ошибки: текст по-русски, адрес и причина. Окно показывает её вместо страницы,
+/// которую не удалось открыть; история при этом не меняется.
+pub fn error_frame(url: &str, reason: &str) -> Frame {
+    let html = format!(
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Не удалось открыть страницу</title></head>\
+         <body style=\"margin:0;padding:48px;font-family:sans-serif;color:#202124\">\
+         <h1 style=\"font-size:26px;font-weight:normal;margin:0 0 16px\">Не удалось открыть страницу</h1>\
+         <p style=\"margin:0 0 12px;color:#5f6368\">{}</p>\
+         <p style=\"margin:0 0 12px;font-size:16px\"><b>Причина:</b> {}</p>\
+         <p style=\"margin:0;color:#5f6368\">Проверьте адрес и подключение к интернету. Чтобы повторить, нажмите кнопку обновления в верхней панели или F5.</p>\
+         </body></html>",
+        esc(url),
+        esc(reason)
+    );
+    document_frame(url, "Не удалось открыть страницу", &html)
+}
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// Локальный текстовый файл или картинка: показываем их сами. `None` — файл (или адрес) отдаёт движок.
+fn local_document(url: &str) -> Option<Frame> {
+    let path = net::file_path(url)?;
+    let mime = net::mime_of(&path);
+    let text = mime.starts_with("text/plain") || mime == "application/json";
+    if !text && !mime.starts_with("image/") {
+        return None;
+    }
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    match net::request_checked("GET", url, &[], None) {
+        Err(why) => Some(error_frame(url, &why)),
+        Ok(r) if text => {
+            let html = format!(
+                "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>{}</title></head>\
+                 <body style=\"margin:8px\"><pre style=\"white-space:pre-wrap;margin:0;font-family:monospace\">{}</pre></body></html>",
+                esc(&name),
+                esc(&r.text())
+            );
+            Some(document_frame(url, &name, &html))
+        }
+        Ok(_) => {
+            // картинку грузит окно по адресу file://, как и картинки страницы (путь без процентов)
+            let src = format!("file://{}", path.display());
+            let html = format!(
+                "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>{}</title></head>\
+                 <body style=\"margin:0;background:#525659\"><img src=\"{}\"></body></html>",
+                esc(&name),
+                esc(&src)
+            );
+            Some(document_frame(url, &name, &html))
+        }
+    }
 }

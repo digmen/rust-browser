@@ -56,8 +56,17 @@ fn open_page(vm: &mut VM, mut cp: Comp, args: &Args, dir: &str, live: bool) {
     let t0 = Instant::now();
     if args.flag("--serve") { PROG_T0.get_or_init(Instant::now); PROG_ON.store(true, std::sync::atomic::Ordering::Relaxed); }
     let (html, page_url) = if live {
-        let Some(r) = net::get(&dir) else { eprintln!("страница не открылась: нет сети или адрес неверный"); std::process::exit(2) };
-        if r.status >= 400 { eprintln!("сервер ответил {}", r.status); }
+        // причина ошибки — последняя строка журнала: окно показывает её на странице ошибки
+        let r = match net::request_checked("GET", &dir, &[], None) {
+            Ok(r) => r,
+            Err(why) => { eprintln!("{why}"); std::process::exit(2) }
+        };
+        if r.status >= 400 { eprintln!("сервер ответил ошибкой {}", r.status); std::process::exit(3) }
+        let ct = r.header("content-type").unwrap_or("").to_ascii_lowercase();
+        if !ct.is_empty() && !ct.starts_with("text/html") && !ct.starts_with("application/xhtml") {
+            eprintln!("сайт прислал файл ({}), а не веб-страницу", ct.split(';').next().unwrap_or(""));
+            std::process::exit(4)
+        }
         vm.host.live = true;
         (r.text(), r.url.clone())
     } else {

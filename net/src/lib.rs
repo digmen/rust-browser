@@ -93,6 +93,7 @@ fn explain(e: &ureq::Error) -> String {
     use ureq::Error as E;
     match e {
         E::HostNotFound => "адрес не найден: нет интернета или в адресе опечатка".into(),
+        E::Io(_) if dns_failure(e) => "адрес не найден: нет интернета или в адресе опечатка".into(),
         E::ConnectionFailed => "сервер не отвечает на соединение".into(),
         E::Timeout(_) => "сервер слишком долго не отвечает".into(),
         E::TooManyRedirects | E::RedirectFailed => "сайт гоняет по кругу переадресациями".into(),
@@ -105,11 +106,84 @@ fn explain(e: &ureq::Error) -> String {
 
 /// Стоит ли повторять запрос: обрыв соединения случается, а имя, которого нет, и неверный адрес сами не починятся.
 fn transient(e: &ureq::Error) -> bool {
+    if dns_failure(e) { return false; }
     matches!(e, ureq::Error::Io(_) | ureq::Error::ConnectionFailed | ureq::Error::BodyStalled)
 }
 
+/// Имя хоста не разрешилось (ureq отдаёт это как ошибку ввода-вывода, а не HostNotFound).
+fn dns_failure(e: &ureq::Error) -> bool {
+    let s = e.to_string().to_lowercase();
+    s.contains("failed to lookup address") || s.contains("nodename nor servname") || s.contains("name or service not known") || s.contains("no such host")
+}
+
+/// Путь на диске для адреса `file:///путь` (проценты раскрываются, `?`/`#` отбрасываются).
+pub fn file_path(url: &str) -> Option<std::path::PathBuf> {
+    let rest = url.strip_prefix("file://")?;
+    let rest = rest.split(['?', '#']).next().unwrap_or(rest);
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    Some(std::path::PathBuf::from(percent_decode(rest)))
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let hex = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok());
+            if let Some(v) = hex {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Тип содержимого файла по расширению (для file:// нет заголовков сервера).
+pub fn mime_of(path: &std::path::Path) -> &'static str {
+    let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase());
+    match ext.as_deref() {
+        Some("html") | Some("htm") => "text/html; charset=utf-8",
+        Some("xhtml") => "application/xhtml+xml",
+        Some("css") => "text/css",
+        Some("js") | Some("mjs") => "text/javascript",
+        Some("json") => "application/json",
+        Some("txt") | Some("md") | Some("log") | Some("csv") => "text/plain; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("pdf") => "application/pdf",
+        Some("zip") => "application/zip",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Чтение локального файла (`file://`) так же, как ответ сети: статус 200 и тип по расширению.
+fn read_local(url: &str) -> Result<Resp, String> {
+    let path = file_path(url).ok_or_else(|| "адрес файла записан неверно".to_string())?;
+    if path.is_dir() {
+        return Err(format!("это папка, а не файл: {}", path.display()));
+    }
+    match std::fs::read(&path) {
+        Ok(body) => {
+            log(&format!("ФАЙЛ {} {} байт", path.display(), body.len()));
+            let ct = mime_of(&path).to_string();
+            Ok(Resp { status: 200, url: url.to_string(), headers: vec![("content-type".into(), ct)], body })
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(format!("файл не найден: {}", path.display())),
+        Err(e) => Err(format!("файл не открылся ({e}): {}", path.display())),
+    }
+}
+
 fn send(method: &str, url: &str, headers: &[(String, String)], body: Option<&[u8]>, ua: Option<&str>) -> Result<Resp, String> {
-    if !url.starts_with("http://") && !url.starts_with("https://") { return Err("адрес должен начинаться с http:// или https://".into()); }
+    if url.starts_with("file://") { return read_local(url); }
+    if !url.starts_with("http://") && !url.starts_with("https://") { return Err("адрес должен начинаться с http://, https:// или file://".into()); }
     let cacheable = method == "GET" && immutable(url) && ua.is_none();
     if cacheable { if let Some(r) = from_cache(url) { return Ok(r); } }
     let idempotent = matches!(method, "GET" | "HEAD");
@@ -226,7 +300,25 @@ mod tests {
         let e = request_checked("GET", &format!("http://{addr}/"), &[], None).unwrap_err();
         assert!(!e.is_empty());
         assert!(request_checked("GET", "ftp://x/", &[], None).unwrap_err().contains("http"));
-        assert!(get("file:///etc/passwd").is_none());
+        assert!(get("file:///nonexistent-rb-test/x.png").is_none());
+    }
+
+    #[test]
+    fn local_files_are_read_like_responses() {
+        let d = std::env::temp_dir().join(format!("net-local-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("my page.html");
+        std::fs::write(&p, b"<p>hi</p>").unwrap();
+        let url = format!("file://{}", p.display()).replace(' ', "%20");
+        let r = get(&url).expect("file");
+        assert_eq!((r.status, r.text().as_str()), (200, "<p>hi</p>"));
+        assert!(r.header("content-type").unwrap().starts_with("text/html"));
+        let missing = format!("file://{}/none.png", d.display());
+        assert!(request_checked("GET", &missing, &[], None).unwrap_err().contains("не найден"));
+        let dir = format!("file://{}", d.display());
+        assert!(request_checked("GET", &dir, &[], None).unwrap_err().contains("папка"));
+        assert_eq!(mime_of(std::path::Path::new("a.SVG")), "image/svg+xml");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
