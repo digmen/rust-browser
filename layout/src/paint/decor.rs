@@ -38,6 +38,7 @@ fn flat(r: Rect, bg: [u8; 4], b: f32, env: &Env, node: usize) -> Item {
         grad: None,
         mark: None,
         m: None,
+        place: None,
     }
 }
 

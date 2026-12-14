@@ -228,14 +228,20 @@ pub fn expand(name: &str, v: &str, out: &mut Vec<(String, String)>) {
             if let Some(g) = crate::css::split_top(v, b' ').into_iter().find(|t| t.contains("gradient(")) {
                 put("background-image".into(), g.trim().into());
             }
+            let mut pos: Vec<&str> = vec![];
             for t in crate::css::split_top(v, b' ') {
                 if t.starts_with("url(") {
                     put("background-image".into(), t.trim().into());
+                } else if matches!(t, "left" | "right" | "top" | "bottom" | "center") {
+                    pos.push(t);
                 } else if t == "no-repeat" {
                     put("background-repeat".into(), "no-repeat".into());
                 } else if t == "cover" || t.ends_with("/cover") || t == "contain" || t.ends_with("/contain") {
                     put("background-size".into(), "cover".into());
                 }
+            }
+            if !pos.is_empty() {
+                put("background-position".into(), pos.join(" "));
             }
         }
         "border-radius" => put("border-radius".into(), v.split('/').next().unwrap_or("0").trim().into()),

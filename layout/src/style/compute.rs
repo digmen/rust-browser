@@ -51,6 +51,43 @@ fn kw(map: &HashMap<String, String>, k: &str) -> Option<String> {
     map.get(k).map(|s| s.trim().to_ascii_lowercase())
 }
 
+/// Размер и место фонового рисунка из `background-size` и `background-position` (px и em; проценты размера — по картинке).
+fn bg_place(map: &HashMap<String, String>, fs: f32) -> BgPlace {
+    let len = |t: &str| -> Option<f32> {
+        if let Some(v) = t.strip_suffix("px") {
+            v.parse::<f32>().ok()
+        } else {
+            t.strip_suffix("em").and_then(|v| v.parse::<f32>().ok()).map(|v| v * fs)
+        }
+    };
+    let size = kw(map, "background-size").unwrap_or_default();
+    let mut sz = size.split_ascii_whitespace();
+    let w = sz.next().and_then(|t| len(t));
+    let h = sz.next().and_then(|t| len(t));
+    let pos = kw(map, "background-position").unwrap_or_default();
+    let toks: Vec<&str> = pos.split_ascii_whitespace().collect();
+    // ось: (доля свободного места, сдвиг в px)
+    let axis = |t: &str| -> (f32, f32) {
+        match t {
+            "left" | "top" => (0.0, 0.0),
+            "center" => (0.5, 0.0),
+            "right" | "bottom" => (1.0, 0.0),
+            _ => match t.strip_suffix('%').and_then(|p| p.parse::<f32>().ok()) {
+                Some(p) => (p / 100.0, 0.0),
+                None => (0.0, len(t).unwrap_or(0.0)),
+            },
+        }
+    };
+    let (hx, vy): (&str, &str) = match toks.as_slice() {
+        [] => ("left", "top"),
+        [a] if matches!(*a, "top" | "bottom") => ("center", *a),
+        [a] => (*a, "center"),
+        [a, b, ..] if matches!(*a, "top" | "bottom") || matches!(*b, "left" | "right") => (*b, *a),
+        [a, b, ..] => (*a, *b),
+    };
+    BgPlace { w, h, x: axis(hx), y: axis(vy) }
+}
+
 /// Свойства сетки: шаблон контейнера и положение элемента.
 fn grid_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c: &Ctx) {
     let get = |k: &str| map.get(k).map(|v| v.trim()).filter(|v| !v.is_empty());
@@ -389,8 +426,12 @@ fn paint_props(map: &HashMap<String, String>, s: &mut Style, c: &Ctx) {
     // картинка фона на всю коробку: cover, 100% или no-repeat (плитки и спрайты не трогаем)
     let bg_size = kw(map, "background-size").unwrap_or_default();
     let fills = bg_size.starts_with("cover") || bg_size.starts_with("contain") || bg_size.starts_with("100%");
+    s.bg_place = None;
     if fills || kw(map, "background-repeat").map_or(false, |r| r.starts_with("no-repeat")) {
         s.bg_url = map.get("background-image").and_then(|v| css_url(v));
+        // значок (например, стрелка у внешней ссылки) не растягиваем на всю коробку: кладём по размеру и месту
+        let fs = s.font_size;
+        s.bg_place = (!fills).then(|| bg_place(map, fs));
     }
     s.mask_url = ["mask-image", "-webkit-mask-image", "mask", "-webkit-mask"]
         .iter()
