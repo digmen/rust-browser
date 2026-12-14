@@ -139,6 +139,22 @@ pub enum Pos {
 /// Значение `line_height` для `normal` (отрицательное — множитель кегля; это число так не задают).
 pub const LH_NORMAL: f32 = -1.149;
 
+/// Метрики `line-height: normal` в долях кегля: (ascent, descent, lineGap) из таблицы hhea файла системного шрифта.
+/// Основной шрифт и Arial — как раньше; у остальных семейств свои (Verdana 1.215, Tahoma 1.207, Georgia 1.139…).
+fn normal_metrics(fam: u8) -> (f32, f32, f32) {
+    use crate::layout::{FAM_GEORGIA, FAM_MONO, FAM_SERIF, FAM_TAHOMA, FAM_TREBUCHET, FAM_VERDANA};
+    const U: f32 = 2048.0;
+    match fam {
+        FAM_VERDANA => (2059.0 / U, 430.0 / U, 0.0),
+        FAM_TAHOMA => (2049.0 / U, 423.0 / U, 0.0),
+        FAM_GEORGIA => (1878.0 / U, 449.0 / U, 0.0),
+        FAM_TREBUCHET => (1923.0 / U, 455.0 / U, 0.0),
+        FAM_SERIF => (1825.0 / U, 443.0 / U, 87.0 / U),
+        FAM_MONO => (1705.0 / U, 615.0 / U, 0.0),
+        _ => (0.9053, 0.2119, 0.0327),
+    }
+}
+
 /// Виды маркера списка (`Style::list`).
 pub const LIST_NONE: u8 = 0;
 pub const LIST_DISC: u8 = 1;
@@ -329,9 +345,10 @@ impl Style {
     /// высота строки в пикселях
     pub fn lh(&self) -> f32 {
         if self.line_height == LH_NORMAL {
-            // line-height: normal = ascent + descent + lineGap шрифта (Arial), каждое округляется, как в Chrome
+            // line-height: normal = ascent + descent + lineGap шрифта семейства, каждое округляется, как в Chrome
             let fs = self.font_size;
-            (fs * 0.9053).round() + (fs * 0.2119).round() + (fs * 0.0327).round()
+            let (a, d, g) = normal_metrics(self.fam);
+            (fs * a).round() + (fs * d).round() + (fs * g).round()
         } else if self.line_height < 0.0 {
             -self.line_height * self.font_size
         } else {
