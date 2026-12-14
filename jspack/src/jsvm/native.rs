@@ -537,8 +537,28 @@ impl VM {
             ArrFrom => {
                 let src = a(0); if matches!(src, V::U | V::N) { return self.throw_err(1, "undefined is not iterable"); }
                 let has_iter = matches!(src, V::A(_) | V::S(_)) || { let f = self.get_prop(&src, self.kk.iter); callable(&f) } || matches!(&src, V::O(o) if matches!(o.borrow().kind, Kind::Map(_) | Kind::Set(_) | Kind::Iter(..)));
-                let Some(xs) = (if has_iter { self.iterate(&src) } else { self.arr_like(&src) }) else { return V::U };
                 let f = a(1);
+                // обычный итерируемый объект + функция отображения: брать по одному, а при ошибке функции закрыть итератор (return()),
+                // иначе бесконечный итератор не кончается, а return() не вызывается
+                if has_iter && callable(&f) && Self::iter_lazy_kind(&src) {
+                    let Some(opened) = self.iter_open(&src) else { return V::U };
+                    if let Some(rec) = opened {
+                        if let V::A(r) = &rec {
+                            let mut out = Vec::new(); let mut i = 0usize;
+                            loop {
+                                match self.iter_step(r) {
+                                    Ok(Some(x)) => {
+                                        let Some(m) = self.call_fn(&f, a(2), vec![x, V::F(i as f64)]) else { self.iter_close_one(&rec); return V::U };
+                                        out.push(m); i += 1;
+                                    }
+                                    Ok(None) => return arr(out),
+                                    Err(e) => { self.exc = Some(e); return V::U }
+                                }
+                            }
+                        }
+                    }
+                }
+                let Some(xs) = (if has_iter { self.iterate(&src) } else { self.arr_like(&src) }) else { return V::U };
                 if callable(&f) { let mut out = Vec::with_capacity(xs.len()); for (i, x) in xs.into_iter().enumerate() { let Some(r) = self.call_fn(&f, a(2), vec![x, V::F(i as f64)]) else { return V::U }; out.push(r); } arr(out) } else { arr(xs) }
             }
             ArrOf => arr(args.to_vec()),
