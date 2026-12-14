@@ -1,0 +1,20 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>grid_names</title>
+<style>
+body{margin:0;background:#fff;font:16px/20px Arial}
+.g{position:absolute;left:10px;display:grid;background:#eeeeee}
+.g div{min-height:20px}
+#n1{top:10px;width:300px;grid-template-columns:[a] 100px [b] 1fr [c] 100px [d]}
+#n1 #n1a{grid-column:a / c}
+#n1 #n1b{grid-column:c / d}
+#n2{top:60px;width:300px;grid-template-columns:[a] 100px [b] 1fr [c] 100px [d]}
+#n2 #n2a{grid-column-start:b;grid-column-end:c}
+#n3{top:110px;width:300px;grid-template-columns:[full-start] 1fr [content-start] minmax(0,120px) [content-end] 1fr [full-end]}
+#n3 #n3a{grid-column:content}
+#n3 #n3b{grid-column:content;grid-column-end:full-end}
+</style></head>
+<body>
+<div class="g" id="n1"><div id="n1a" style="background:#ff0000"></div><div id="n1b" style="background:#00ff00"></div></div>
+<div class="g" id="n2"><div id="n2a" style="background:#0000ff"></div></div>
+<div class="g" id="n3"><div id="n3a" style="background:#ffff00"></div><div id="n3b" style="background:#ff00ff"></div></div>
+</body></html>
