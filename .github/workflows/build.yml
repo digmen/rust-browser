@@ -176,15 +176,15 @@ jobs:
           JOBS: 4
         run: |
           mkdir -p results
-          if ! grep -q -e '--shard' jspack/tests/t262/run.py; then
-            echo "::warning::run.py ещё без --shard (задача 1A не слита): шард пропущен"
-            exit 0
+          bash jspack/tests/t262/run.sh --all --shard "${{ matrix.shard }}/8" --out results/raw 2>&1 | tail -30 || true
+          cp "results/raw/results.${{ matrix.shard }}of8.tsv" "results/t262-shard-${{ matrix.shard }}.tsv"
+          # модули ES (мелкий набор, секунды) считает шард 1
+          if [ "${{ matrix.shard }}" = "1" ]; then
+            bash jspack/tests/t262/run.sh --mod --out results/rawmod 2>&1 | tail -5 || true
+            cat results/rawmod/results_mod.tsv >> "results/t262-shard-1.tsv"
           fi
-          bash jspack/tests/t262/run.sh --shard "${{ matrix.shard }}/8" 2>&1 | tee /tmp/shard-raw.txt || true
-          grep -P '\t(PASS|FAIL|TIMEOUT|PANIC|SKIP)$' /tmp/shard-raw.txt > "results/t262-shard-${{ matrix.shard }}.tsv" || true
           n=$(wc -l < "results/t262-shard-${{ matrix.shard }}.tsv")
           echo "строк результата шарда: $n"
-          # пустой результат при поддержанном --shard = сбой бегуна, а не «ничего не упало»
           [ "$n" -gt 0 ]
       - name: Результат шарда
         if: always()
@@ -212,9 +212,13 @@ jobs:
           name: engine-results
           path: results
         continue-on-error: true
+      - name: Самопроверки измерителей (gate.py и сравнитель)
+        run: |
+          python3 ci/selftest/selftest.py
+          node tools/accept/selftest.mjs
       - name: Ворота (gate.py)
         if: ${{ hashFiles('.github/scripts/gate.py') != '' }}
-        run: python3 .github/scripts/gate.py results
+        run: python3 .github/scripts/gate.py --runsh results/js.txt --t262 results --sha "$(python3 jspack/tests/t262/run.py --print-sha)"
       # TODO: убрать этот шаг после слияния задачи 1B (gate.py и ci/baseline.json): тогда шаг выше работает сам.
       - name: Ворота пока не подключены (нет gate.py)
         if: ${{ hashFiles('.github/scripts/gate.py') == '' }}
