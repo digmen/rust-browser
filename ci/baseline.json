@@ -1,0 +1,63 @@
+{
+ "_about": "Базовая линия ворот (gate.py). Числа только растут (ратчет). Меняется ТОЛЬКО ручным коммитом интегратора; режима --update в CI нет. Снижение — с записью «почему» в CHANGELOG.",
+ "_source": "tests/js: прогон jspack/tests/run.sh на сборке merge4 (103/109, 1767/1775). test262: инверсия старых данных прогона jsvm (сборка merge3) по test262 e4a5a93b: все тесты минус упавшие; пути прошедших лежат в jspack/tests/t262/baseline/<группа>.txt. Старый раннер; после перехода на раннер 1A числа ran/skip/pass могут сдвинуться — пересчитать отдельным коммитом.",
+ "tests_js": {
+  "full": 103,
+  "total": 109,
+  "lines": 1767,
+  "lines_total": 1775,
+  "known_fail": [
+   "109_class_binding_objkeys",
+   "13_typed_arrays",
+   "27_this_binding",
+   "29_operators_coercion",
+   "32_robustness_errors",
+   "34_web_apis"
+  ]
+ },
+ "test262_sha": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+ "test262": {
+  "language": {
+   "pass": 22183,
+   "ran": 22717,
+   "skip": 596,
+   "panic": 0,
+   "timeout": 0
+  },
+  "built-ins": {
+   "pass": 15241,
+   "ran": 18283,
+   "skip": 5629,
+   "panic": 21,
+   "timeout": 13
+  },
+  "annexB": {
+   "pass": 519,
+   "ran": 1044,
+   "skip": 42,
+   "panic": 0,
+   "timeout": 0
+  },
+  "intl402": {
+   "pass": 257,
+   "ran": 1146,
+   "skip": 2275,
+   "panic": 0,
+   "timeout": 0
+  },
+  "module": {
+   "pass": 601,
+   "ran": 616,
+   "skip": 333,
+   "panic": 0,
+   "timeout": 0
+  },
+  "staging": {
+   "pass": 0,
+   "ran": 0,
+   "skip": 0,
+   "panic": 0,
+   "timeout": 0
+  }
+ }
+}
