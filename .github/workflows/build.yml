@@ -168,7 +168,7 @@ jobs:
       # Тесты декодирования кодировок страниц (net/src/charset.rs): только свои тесты, остальные тесты net не трогаем
       - name: Тесты кодировок (net)
         working-directory: net
-        run: cargo test --release charset::
+        run: "cargo test --release charset::"
 
       - name: Тесты слоя страницы (микро-страницы)
         run: bash layout/tests/run_all.sh
