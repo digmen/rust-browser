@@ -6,21 +6,54 @@ pub fn host_of(url: &str) -> String {
 }
 
 /// Превращает ссылку `href` со страницы `base` в полный адрес.
+/// `#фрагмент` и `?запрос` относятся к той же странице (путь берётся из `base`), обычный путь —
+/// к папке `base`, пустая ссылка — сама страница без фрагмента.
 pub fn resolve(base: &str, href: &str) -> String {
     if href.starts_with("http://") || href.starts_with("https://") {
         return href.into();
     }
-    let scheme = base.split("://").next().unwrap_or("https");
+    let (scheme, after) = base.split_once("://").unwrap_or(("https", base));
     if let Some(r) = href.strip_prefix("//") {
         return format!("{scheme}://{r}");
     }
-    let after = base.split_once("://").map(|x| x.1).unwrap_or(base);
-    let host = after.split('/').next().unwrap_or("");
+    // хост — до первого `/`, `?` или `#`; остаток (путь, запрос, фрагмент) — то, что дальше
+    let end = after.find(['/', '?', '#']).unwrap_or(after.len());
+    let (host, rest) = (&after[..end], &after[end..]);
+    let origin = format!("{scheme}://{host}");
     if href.starts_with('/') {
-        return format!("{scheme}://{host}{href}");
+        return format!("{origin}{href}");
     }
-    let path = base.split(['?', '#']).next().unwrap_or(base);
-    format!("{}/{}", &path[..path.rfind('/').unwrap_or(path.len())], href)
+    if href.is_empty() {
+        return format!("{origin}{}", rest.split('#').next().unwrap_or(""));
+    }
+    if href.starts_with('#') {
+        return format!("{origin}{}{href}", rest.split('#').next().unwrap_or(""));
+    }
+    if href.starts_with('?') {
+        return format!("{origin}{}{href}", rest.split(['?', '#']).next().unwrap_or(""));
+    }
+    // обычный путь: папка страницы (до последнего `/` её пути), без запроса и фрагмента
+    let path = rest.split(['?', '#']).next().unwrap_or("");
+    let dir = match path.rfind('/') {
+        Some(i) => &path[..=i],
+        None => "/",
+    };
+    format!("{origin}{dir}{href}")
+}
+
+/// Сколько переходов подряд страница может сделать сама (без действий пользователя), прежде чем окно остановит её.
+pub const NAV_CHAIN_LIMIT: usize = 20;
+
+/// Почему страница не может перейти на `next` сама: `chain` — её переходы подряд с последнего действия
+/// пользователя (последний — текущий адрес), `current` — открытый адрес. `None` — переход можно.
+pub fn chain_problem(chain: &[String], current: &str, next: &str) -> Option<String> {
+    if chain.len() >= NAV_CHAIN_LIMIT {
+        return Some(format!("больше {NAV_CHAIN_LIMIT} переходов подряд без ваших действий"));
+    }
+    if chain.iter().any(|u| u == next) || (!chain.is_empty() && next == current) {
+        return Some("страница ведёт по кругу: этот адрес уже открывался в цепочке переходов".into());
+    }
+    None
 }
 
 /// Поисковая страница для текста, который не похож на адрес.
@@ -98,6 +131,46 @@ mod tests {
         assert_eq!(resolve("https://a.b/x", "//c.d/e"), "https://c.d/e");
         assert_eq!(resolve("https://a.b/x", "http://c.d/e"), "http://c.d/e");
         assert_eq!(host_of("https://a.b/x"), "a.b");
+    }
+
+    #[test]
+    fn resolves_fragment_and_query_on_same_page() {
+        // #фрагмент: та же страница, с её запросом
+        assert_eq!(resolve("https://a.b/x/y.html?q=1", "#s"), "https://a.b/x/y.html?q=1#s");
+        assert_eq!(resolve("https://a.b/x/y.html", "#s"), "https://a.b/x/y.html#s");
+        assert_eq!(resolve("https://a.b/x/y.html#old", "#new"), "https://a.b/x/y.html#new");
+        // ?запрос: та же страница, новый запрос
+        assert_eq!(resolve("https://a.b/x/y.html", "?p=2"), "https://a.b/x/y.html?p=2");
+        assert_eq!(resolve("https://a.b/x/y.html?q=1#f", "?p=2"), "https://a.b/x/y.html?p=2");
+        // пустая ссылка: сама страница без фрагмента
+        assert_eq!(resolve("https://a.b/x/y.html?q=1#f", ""), "https://a.b/x/y.html?q=1");
+    }
+
+    #[test]
+    fn resolves_relative_paths_without_query_or_fragment_leaking() {
+        assert_eq!(resolve("https://a.b/x/y.html?q=1#f", "z.css"), "https://a.b/x/z.css");
+        assert_eq!(resolve("https://a.b/x/y.html#f", "z/w?a=1"), "https://a.b/x/z/w?a=1");
+        // у адреса без пути папка — корень
+        assert_eq!(resolve("https://a.b", "x"), "https://a.b/x");
+        assert_eq!(resolve("https://a.b?q=1", "x"), "https://a.b/x");
+        assert_eq!(resolve("https://a.b", "#s"), "https://a.b#s");
+        assert_eq!(resolve("https://a.b/", "/z"), "https://a.b/z");
+    }
+
+    #[test]
+    fn chain_stops_loops_and_long_chains() {
+        let c = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // первый переход после действия пользователя — можно, даже на ту же страницу
+        assert_eq!(chain_problem(&[], "https://a.b/", "https://a.b/"), None);
+        assert_eq!(chain_problem(&c(&["https://a.b/"]), "https://a.b/", "https://c.d/"), None);
+        // A → B → A: петля
+        assert!(chain_problem(&c(&["https://a.b/", "https://c.d/"]), "https://c.d/", "https://a.b/").is_some());
+        // самоперенаправление внутри цепочки
+        assert!(chain_problem(&c(&["https://a.b/"]), "https://a.b/", "https://a.b/").is_some());
+        // предел глубины
+        let long: Vec<String> = (0..NAV_CHAIN_LIMIT).map(|i| format!("https://h{i}.b/")).collect();
+        assert!(chain_problem(&long, "https://h0.b/", "https://new.b/").is_some());
+        assert_eq!(chain_problem(&long[1..], "https://h0.b/", "https://new.b/"), None);
     }
 
     #[test]
