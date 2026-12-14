@@ -3002,8 +3002,9 @@ function serializeJ(n) {
   const k = jidEls.length; jidEls.push(n);
   let s = '<' + n[S.name] + ' data-jid="' + k + '"';
   const live = n[S.name] === 'input' || n[S.name] === 'textarea';
-  for (const a of n[S.attrs]) if (!(live && a.n === 'value')) s += ' ' + a.n + '="' + escAttr(a.v) + '"';
+  for (const a of n[S.attrs]) if (!(live && (a.n === 'value' || a.n === 'checked'))) s += ' ' + a.n + '="' + escAttr(a.v) + '"';
   if (live && n.value) s += ' value="' + escAttr(String(n.value)) + '"';
+  if (n[S.name] === 'input' && n.checked) s += ' checked=""';
   if (n === focused()) s += ' data-focus=""';
   if (hoverSet.has(n)) s += ' data-hover=""';
   s += '>';
