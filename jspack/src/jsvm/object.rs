@@ -5,6 +5,9 @@ use super::*;
 pub(super) const MAX_DENSE: usize = 1 << 25;
 #[inline(always)]
 pub(super) fn arr_grow_ok(cur: usize, new_len: usize) -> bool { new_len <= MAX_DENSE && new_len <= cur + (1 << 23) }
+// Разреженный массив: индекс, за который нельзя вырастить Vec, лежит в свойствах (arr_extra) под своим ключом;
+// логическая length хранится там же под служебным ключом SPARSE_LEN (он не попадает в список ключей).
+pub(super) const SPARSE_LEN: u32 = u32::MAX - 50;
 impl VM {
     pub(super) fn elem_key(&mut self, k: &V) -> Result<usize, u32> {
         match k {
@@ -32,9 +35,9 @@ impl VM {
                 }
             }
             V::A(a) => {
-                if k == self.k_length { return V::F(a.borrow().len() as f64); }
+                if k == self.k_length { return V::F(self.arr_len(a)); }
                 let t = &self.keys[k as usize];
-                if t.as_bytes().first().map_or(false, |b| b.is_ascii_digit()) && is_index(t) { let i: usize = t.parse().unwrap(); let r = a.borrow().get(i).map_or(V::U, unh); if let V::Acc(g) = &r { return self.call_getter(g.0.clone(), o); } if matches!(r, V::U) && !matches!(a.borrow().get(i), Some(x) if !matches!(x, V::H)) && self.proto_idx() { let p = self.arr_proto(a); return self.lookup(p, k, o); } return r; }
+                if t.as_bytes().first().map_or(false, |b| b.is_ascii_digit()) && is_index(t) { let i: usize = t.parse().unwrap(); let mut r = a.borrow().get(i).map_or(V::U, unh); if matches!(r, V::U) { if let Some(x) = self.arr_sparse_at(a, i) { r = x; } } if let V::Acc(g) = &r { return self.call_getter(g.0.clone(), o); } if matches!(r, V::U) && !matches!(a.borrow().get(i), Some(x) if !matches!(x, V::H)) && self.proto_idx() { let p = self.arr_proto(a); return self.lookup(p, k, o); } return r; }
                 if let Some(ps) = self.arr_extra(a) { if let Some((_, v)) = ps.iter().find(|(x, _)| *x == k) { let v = v.clone(); return if let V::Acc(acc) = v { self.call_getter(acc.0.clone(), o) } else { v }; } }
                 let p = self.arr_proto(a); self.lookup(p, k, o)
             }
@@ -84,7 +87,7 @@ impl VM {
                 }
                 V::C(c) => match c.obj.get() { Some(m) => V::O(m.clone()), None => self.pr.function.clone() },
                 V::A(a) => {
-                    if k == self.k_length { return V::F(a.borrow().len() as f64); }
+                    if k == self.k_length { return V::F(self.arr_len(a)); }
                     let t = &self.keys[k as usize];
                     if t.as_bytes().first().map_or(false, |b| b.is_ascii_digit()) && is_index(t) { let i: usize = t.parse().unwrap(); if let Some(x) = a.borrow().get(i) { if !matches!(x, V::H) { let x = x.clone(); return if let V::Acc(g) = x { self.call_getter(g.0.clone(), recv) } else { x }; } } }
                     else if let Some(ps) = self.arr_extra(a) { if let Some((_, v)) = ps.iter().find(|(x, _)| *x == k) { let v = v.clone(); return if let V::Acc(acc) = v { self.call_getter(acc.0.clone(), recv) } else { v }; } }
@@ -181,7 +184,7 @@ impl VM {
     }
     pub(super) fn get_elem(&mut self, o: &V, k: &V) -> V {
         match (o, self.elem_key(k)) {
-            (V::A(a), Ok(i)) => { let r = a.borrow().get(i).map_or(V::U, unh); if let V::Acc(g) = &r { return self.call_getter(g.0.clone(), o); } if matches!(r, V::U) && self.proto_idx() && !matches!(a.borrow().get(i), Some(x) if !matches!(x, V::H)) { let k = self.key(i.to_string().into()); return self.get_prop(o, k); } r }
+            (V::A(a), Ok(i)) => { let mut r = a.borrow().get(i).map_or(V::U, unh); if matches!(r, V::U) { if let Some(x) = self.arr_sparse_at(a, i) { r = x; } } if let V::Acc(g) = &r { return self.call_getter(g.0.clone(), o); } if matches!(r, V::U) && self.proto_idx() && !matches!(a.borrow().get(i), Some(x) if !matches!(x, V::H)) { let k = self.key(i.to_string().into()); return self.get_prop(o, k); } r }
             (V::S(s), Ok(i)) => s.encode_utf16().nth(i).map_or(V::U, |u| V::S(String::from_utf16_lossy(&[u]).into())),
             (V::O(m), Ok(i)) if matches!(m.borrow().kind, Kind::Typed(_)) => { if let Kind::Typed(t) = &m.borrow().kind { t.get(i) } else { V::U } }
             (_, Ok(i)) => { let k = self.key(i.to_string().into()); self.get_prop(o, k) }
@@ -408,7 +411,7 @@ impl VM {
     }
     pub(super) fn define_own(&mut self, o: &V, k: u32, v: V, hidden: bool) {
         if let Some(t) = self.fn_obj(o, k) { return self.define_own(&t, k, v, hidden); }
-        let m = match o { V::O(m) => m.clone(), V::C(c) => self.fobj(c), V::Re(r) => self.reobj(r), V::A(a) => { let a = a.clone(); let ks = self.keys[k as usize].clone(); if is_index(&ks) { Self::arr_raw_put(&a, ks.parse().unwrap(), v); return; } return self.set_elem(&V::A(a), &V::S(ks), v); } _ => return };
+        let m = match o { V::O(m) => m.clone(), V::C(c) => self.fobj(c), V::Re(r) => self.reobj(r), V::A(a) => { let a = a.clone(); let ks = self.keys[k as usize].clone(); if is_index(&ks) { let i: usize = ks.parse().unwrap(); if arr_grow_ok(a.borrow().len(), i + 1) { Self::arr_raw_put(&a, i, v); } else { self.arr_sparse_put(&a, k, i, v); } return; } return self.set_elem(&V::A(a), &V::S(ks), v); } _ => return };
         let mut mb = m.borrow_mut();
         match mb.props.at_mut(k) { Some(x) => x.1 = v, None => mb.props.push((k, v)) }
         if hidden { if !mb.hidden.contains(&k) { mb.hidden.push(k) } } else { mb.hidden.retain(|x| *x != k) }
@@ -423,7 +426,7 @@ impl VM {
                 let mb = m.borrow(); v.extend(mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k))); v }
             V::C(c) => match c.obj.get() { Some(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() } None => vec![] },
             V::Re(r) => match r.obj.get() { Some(m) => { let mb = m.borrow(); mb.props.iter().map(|(k, _)| *k).filter(|k| !enum_only || !mb.hidden.contains(k)).collect() } None => vec![] },
-            V::A(a) => { let sp = enum_only && self.arr_special(a); let idx: Vec<usize> = a.borrow().iter().enumerate().filter(|(_, x)| !matches!(x, V::H)).map(|(i, _)| i).filter(|i| !sp || self.arr_flags(a, *i) & 2 == 0).collect(); let mut v: Vec<u32> = idx.into_iter().map(|i| self.ks(&i.to_string())).collect(); if let Some(ps) = self.arr_extra(a) { let ps: Vec<u32> = ps.iter().map(|x| x.0).collect(); for k in ps { if sp && self.arr_flags(a, usize::MAX - k as usize) & 2 != 0 { continue; } v.push(k); } } if !enum_only { v.push(self.k_length) } v }
+            V::A(a) => { let sp = enum_only && self.arr_special(a); let idx: Vec<usize> = a.borrow().iter().enumerate().filter(|(_, x)| !matches!(x, V::H)).map(|(i, _)| i).filter(|i| !sp || self.arr_flags(a, *i) & 2 == 0).collect(); let mut v: Vec<u32> = idx.into_iter().map(|i| self.ks(&i.to_string())).collect(); if let Some(ps) = self.arr_extra(a) { let ps: Vec<u32> = ps.iter().map(|x| x.0).filter(|k| *k != SPARSE_LEN).collect(); for k in ps { let fi = { let t = &self.keys[k as usize]; if is_index(t) { t.parse::<usize>().unwrap() } else { usize::MAX - k as usize } }; if sp && self.arr_flags(a, fi) & 2 != 0 { continue; } v.push(k); } } if !enum_only { v.push(self.k_length) } v }
             V::S(s) => { let mut v: Vec<u32> = (0..s.encode_utf16().count()).map(|i| self.ks(&i.to_string())).collect(); if !enum_only { v.push(self.k_length); } v }
             _ => vec![],
         };
@@ -482,7 +485,7 @@ impl VM {
                 let ks = self.keys[k as usize].clone();
                 if k != self.k_length && is_index(&ks) {
                     let i: usize = ks.parse().unwrap(); let fl = self.arr_flags(a, i);
-                    let raw = a.borrow().get(i).map_or(V::U, unh);
+                    let raw = match a.borrow().get(i).map(unh) { Some(x) => x, None => self.arr_sparse_at(a, i).unwrap_or(V::U) };
                     found = Some((raw, fl & 2 == 0, fl & 1 == 0 && st < 3, fl & 4 == 0 && st < 2));
                 } else if k != self.k_length && self.arr_special(a) {
                     let fl = self.arr_flags(a, usize::MAX - k as usize);
@@ -547,6 +550,24 @@ impl VM {
         if e.0.strong_count() == 0 { e.0 = Rc::downgrade(a); e.1.clear(); }
         match e.1.iter_mut().find(|x| x.0 == i) { Some(x) => x.1 = f, None => e.1.push((i, f)) }
         if !self.arr_guard_attr { self.arr_guard_attr = true; self.guard_arrs += 1; }
+    }
+    // логическая длина: у разреженного массива может быть больше, чем у Vec
+    pub(super) fn arr_len(&self, a: &Rc<RefCell<Vec<V>>>) -> f64 {
+        let n = a.borrow().len() as f64;
+        match self.arr_extra(a).and_then(|ps| ps.iter().find(|x| x.0 == SPARSE_LEN)) { Some((_, V::F(f))) => f.max(n), _ => n }
+    }
+    // значение разреженного элемента с индексом i (только за концом Vec)
+    pub(super) fn arr_sparse_at(&self, a: &Rc<RefCell<Vec<V>>>, i: usize) -> Option<V> {
+        let ex = self.arr_extra(a)?;
+        if i < a.borrow().len() { return None; }
+        let s = i.to_string();
+        ex.iter().find(|x| x.0 != SPARSE_LEN && &*self.keys[x.0 as usize] == s.as_str()).map(|x| x.1.clone())
+    }
+    // запись по индексу, который не помещается в плотный Vec: свойство в arr_extra, length = i + 1 если больше
+    pub(super) fn arr_sparse_put(&mut self, a: &Rc<RefCell<Vec<V>>>, k: u32, i: usize, v: V) {
+        let cur = self.arr_len(a);
+        self.arr_set_extra(a, k, v);
+        if (i + 1) as f64 > cur { self.arr_set_extra(a, SPARSE_LEN, V::F((i + 1) as f64)); }
     }
     pub(super) fn arr_raw_put(a: &Rc<RefCell<Vec<V>>>, i: usize, v: V) { let mut ab = a.borrow_mut(); if i >= ab.len() { ab.resize(i + 1, V::H); } ab[i] = v; }
     // значения элементов с вызовом геттеров
