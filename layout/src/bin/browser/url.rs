@@ -57,7 +57,7 @@ pub fn chain_problem(chain: &[String], current: &str, next: &str) -> Option<Stri
 }
 
 /// Поисковая страница для текста, который не похож на адрес.
-const SEARCH: &str = "https://www.google.com/search?q=";
+const SEARCH: &str = "https://duckduckgo.com/?q=";
 
 /// Процентное кодирование для запроса поиска: буквы, цифры и `-_.~` как есть, пробел — `+`,
 /// остальное (в том числе русские буквы) байтами UTF-8 в виде `%XX`.
@@ -115,9 +115,125 @@ pub fn from_input(input: &str) -> String {
         return format!("file://{}", t.replace(' ', "%20"));
     }
     if !spaced && looks_like_host(t) {
-        return format!("https://{t}");
+        // имя — до пути, запроса или фрагмента; порт и хвост остаются как введены
+        let name = typed_host(t);
+        let local = name.eq_ignore_ascii_case("localhost") || name.parse::<std::net::Ipv4Addr>().is_ok();
+        let scheme = if local { "http" } else { "https" };
+        return format!("{scheme}://{}{}", punycode_host(name), &t[name.len()..]);
     }
     format!("{SEARCH}{}", percent_encode(t))
+}
+
+/// То же, что `from_input`, но `#фрагмент` и `?запрос` относятся к открытой странице `base` (так ведёт себя адресная строка).
+pub fn from_input_on(base: &str, input: &str) -> String {
+    let t = input.trim();
+    if (t.starts_with('#') || t.starts_with('?')) && !base.is_empty() {
+        return resolve(base, t);
+    }
+    from_input(input)
+}
+
+/// Имя узла в punycode: `пример.рф` → `xn--e1afmkfd.xn--p1ai`. Нужно, чтобы сеть получила ASCII-имя.
+pub fn punycode_host(host: &str) -> String {
+    if host.is_ascii() {
+        return host.to_string();
+    }
+    host.split('.')
+        .map(|label| if label.is_ascii() { label.to_string() } else { format!("xn--{}", punycode(label)) })
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+/// Кодирование punycode (RFC 3492) для одной метки имени.
+fn punycode(input: &str) -> String {
+    const BASE: u32 = 36;
+    const TMIN: u32 = 1;
+    const TMAX: u32 = 26;
+    const SKEW: u32 = 38;
+    const DAMP: u32 = 700;
+    const INITIAL_BIAS: u32 = 72;
+    const INITIAL_N: u32 = 128;
+    let cps: Vec<u32> = input.chars().map(|c| c as u32).collect();
+    let mut out: String = input.chars().filter(|c| c.is_ascii()).collect();
+    let basic = out.len() as u32;
+    let mut h = basic;
+    if basic > 0 {
+        out.push('-');
+    }
+    let (mut n, mut delta, mut bias) = (INITIAL_N, 0u32, INITIAL_BIAS);
+    let digit = |d: u32| (if d < 26 { b'a' + d as u8 } else { b'0' + (d - 26) as u8 }) as char;
+    let adapt = |delta: u32, count: u32, first: bool| -> u32 {
+        let mut d = if first { delta / DAMP } else { delta / 2 };
+        d += d / count;
+        let mut k = 0;
+        while d > ((BASE - TMIN) * TMAX) / 2 {
+            d /= BASE - TMIN;
+            k += BASE;
+        }
+        k + (BASE - TMIN + 1) * d / (d + SKEW)
+    };
+    while (h as usize) < cps.len() {
+        let m = cps.iter().copied().filter(|&c| c >= n).min().unwrap_or(n);
+        delta += (m - n) * (h + 1);
+        n = m;
+        for &c in &cps {
+            if c < n {
+                delta += 1;
+            }
+            if c == n {
+                let mut q = delta;
+                let mut k = BASE;
+                loop {
+                    let t = if k <= bias { TMIN } else if k >= bias + TMAX { TMAX } else { k - bias };
+                    if q < t {
+                        break;
+                    }
+                    out.push(digit(t + (q - t) % (BASE - t)));
+                    q = (q - t) / (BASE - t);
+                    k += BASE;
+                }
+                out.push(digit(q));
+                bias = adapt(delta, h + 1, h == basic);
+                delta = 0;
+                h += 1;
+            }
+        }
+        delta += 1;
+        n += 1;
+    }
+    out
+}
+
+/// Переход, который запросила страница: `=адрес` — заменить текущую запись истории (`location.replace`,
+/// мета-обновление), без префикса — новая запись. Возвращает (заменить?, адрес).
+pub fn nav_request(raw: &str) -> (bool, &str) {
+    match raw.strip_prefix('=') {
+        Some(u) => (true, u),
+        None => (false, raw),
+    }
+}
+
+/// Открывает ли окно такой адрес. Почта, телефон, загрузки и прочие схемы окно не открывает.
+pub fn openable(url: &str) -> bool {
+    let l = url.to_ascii_lowercase();
+    l.starts_with("http://") || l.starts_with("https://") || l.starts_with("file://")
+}
+
+/// Мета-обновление `<meta http-equiv="refresh" content="N; url=…">`: через сколько секунд и куда.
+/// Без адреса в content страница обновляется сама (адрес — `base`).
+pub fn meta_refresh(dom: &[layout::html::Node], base: &str) -> Option<(f64, String)> {
+    let meta = dom.iter().find(|n| n.tag == "meta" && n.attr("http-equiv").is_some_and(|v| v.trim().eq_ignore_ascii_case("refresh")))?;
+    let content = meta.attr("content")?.trim();
+    let cut = content.find([';', ',']).unwrap_or(content.len());
+    let secs: f64 = content[..cut].trim().parse().ok().filter(|s: &f64| s.is_finite())?;
+    let tail = content[cut..].trim_start_matches([';', ',']).trim();
+    let lower = tail.to_ascii_lowercase();
+    let target = match lower.find("url=") {
+        Some(i) => tail[i + 4..].trim().trim_matches(['\'', '"']).trim(),
+        None => "",
+    };
+    let to = if target.is_empty() { base.to_string() } else { resolve(base, target) };
+    Some((secs.max(0.0), to))
 }
 
 #[cfg(test)]
@@ -185,10 +301,62 @@ mod tests {
     fn input_that_looks_like_site_gets_https() {
         assert_eq!(from_input("example.com"), "https://example.com");
         assert_eq!(from_input("news.ycombinator.com/item?id=1"), "https://news.ycombinator.com/item?id=1");
-        assert_eq!(from_input("localhost"), "https://localhost");
-        assert_eq!(from_input("localhost:8080/a"), "https://localhost:8080/a");
-        assert_eq!(from_input("127.0.0.1:8000"), "https://127.0.0.1:8000");
-        assert_eq!(from_input("пример.рф"), "https://пример.рф");
+        assert_eq!(from_input("example.com#top"), "https://example.com#top");
+        assert_eq!(from_input("example.com:8443/a?b=1#c"), "https://example.com:8443/a?b=1#c");
+        // punycode: кириллические имена уходят в сеть в ASCII-виде
+        assert_eq!(from_input("пример.рф"), "https://xn--e1afmkfd.xn--p1ai");
+        assert_eq!(from_input("пример.рф/x"), "https://xn--e1afmkfd.xn--p1ai/x");
+    }
+
+    #[test]
+    fn local_hosts_get_http() {
+        assert_eq!(from_input("localhost"), "http://localhost");
+        assert_eq!(from_input("localhost:8000"), "http://localhost:8000");
+        assert_eq!(from_input("localhost:8080/a"), "http://localhost:8080/a");
+        assert_eq!(from_input("127.0.0.1:8000"), "http://127.0.0.1:8000");
+    }
+
+    #[test]
+    fn address_fragment_and_query_relate_to_open_page() {
+        assert_eq!(from_input_on("https://a.b/doc/p.html", "#x"), "https://a.b/doc/p.html#x");
+        assert_eq!(from_input_on("https://a.b/doc/p.html?q=1#old", "#new"), "https://a.b/doc/p.html?q=1#new");
+        assert_eq!(from_input_on("https://a.b/p", "?z=2"), "https://a.b/p?z=2");
+        // без открытой страницы «#x» — поиск
+        assert_eq!(from_input_on("", "#x"), "https://duckduckgo.com/?q=%23x");
+        assert_eq!(from_input_on("https://a.b/p", "example.org"), "https://example.org");
+    }
+
+    #[test]
+    fn only_web_and_file_addresses_open() {
+        assert!(openable("https://a.b/"));
+        assert!(openable("file:///tmp/x.html"));
+        assert!(!openable("mailto:x@y.z"));
+        assert!(!openable("tel:+100"));
+        assert!(!openable("javascript:void(0)"));
+    }
+
+    #[test]
+    fn punycode_known_values() {
+        assert_eq!(punycode_host("рф"), "xn--p1ai");
+        assert_eq!(punycode_host("пример"), "xn--e1afmkfd");
+        assert_eq!(punycode_host("ascii.host"), "ascii.host");
+    }
+
+    #[test]
+    fn meta_refresh_parses_delay_and_target() {
+        use layout::html::parse;
+        let page = |c: &str| parse(&format!("<html><head><meta http-equiv=\"refresh\" content=\"{c}\"></head></html>"));
+        let base = "https://a.b/x/y.html";
+        assert_eq!(meta_refresh(&page("0; url=b.html"), base), Some((0.0, "https://a.b/x/b.html".into())));
+        assert_eq!(meta_refresh(&page("5;URL='/z'"), base), Some((5.0, "https://a.b/z".into())));
+        assert_eq!(meta_refresh(&page("3"), base), Some((3.0, base.into())));
+        assert_eq!(meta_refresh(&parse("<p>нет</p>"), base), None);
+    }
+
+    #[test]
+    fn nav_marker_means_replace() {
+        assert_eq!(nav_request("=https://a.b/"), (true, "https://a.b/"));
+        assert_eq!(nav_request("https://a.b/"), (false, "https://a.b/"));
     }
 
     #[test]
@@ -201,17 +369,17 @@ mod tests {
 
     #[test]
     fn input_otherwise_is_search() {
-        assert_eq!(from_input("погода"), "https://www.google.com/search?q=%D0%BF%D0%BE%D0%B3%D0%BE%D0%B4%D0%B0");
-        assert_eq!(from_input("rust lang"), "https://www.google.com/search?q=rust+lang");
+        assert_eq!(from_input("погода"), "https://duckduckgo.com/?q=%D0%BF%D0%BE%D0%B3%D0%BE%D0%B4%D0%B0");
+        assert_eq!(from_input("rust lang"), "https://duckduckgo.com/?q=rust+lang");
         // точка есть, но пробел — это поиск
-        assert_eq!(from_input("how to e.g. rust"), "https://www.google.com/search?q=how+to+e.g.+rust");
+        assert_eq!(from_input("how to e.g. rust"), "https://duckduckgo.com/?q=how+to+e.g.+rust");
         // пустые части имени — не сайт
-        assert_eq!(from_input("e.g."), "https://www.google.com/search?q=e.g.");
-        assert_eq!(from_input(".com"), "https://www.google.com/search?q=.com");
+        assert_eq!(from_input("e.g."), "https://duckduckgo.com/?q=e.g.");
+        assert_eq!(from_input(".com"), "https://duckduckgo.com/?q=.com");
         // спецзнаки кодируются
-        assert_eq!(from_input("a&b=c#d"), "https://www.google.com/search?q=a%26b%3Dc%23d");
+        assert_eq!(from_input("a&b=c#d"), "https://duckduckgo.com/?q=a%26b%3Dc%23d");
         // схема в середине фразы с пробелами — не адрес
-        assert_eq!(from_input("what is http://x.y"), "https://www.google.com/search?q=what+is+http%3A%2F%2Fx.y");
+        assert_eq!(from_input("what is http://x.y"), "https://duckduckgo.com/?q=what+is+http%3A%2F%2Fx.y");
     }
 
     #[test]
