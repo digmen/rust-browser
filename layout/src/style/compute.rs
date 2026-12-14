@@ -120,23 +120,35 @@ fn grid_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c: &
             auto_rows: get("grid-auto-rows").map(|v| grid::parse_plain_tracks(v, c)).unwrap_or_default(),
             auto_cols: get("grid-auto-columns").map(|v| grid::parse_plain_tracks(v, c)).unwrap_or_default(),
             areas: get("grid-template-areas").map(grid::parse_areas).unwrap_or_default(),
+            col_names: get("grid-template-columns").map(|v| grid::parse_line_names(v, c)).unwrap_or_default(),
+            row_names: get("grid-template-rows").map(|v| grid::parse_line_names(v, c)).unwrap_or_default(),
         };
         s.grid = Some(Rc::new(def));
     }
     // grid-area: «ряд-начало / колонка-начало / ряд-конец / колонка-конец»
     let area: Vec<&str> = get("grid-area").map(|v| v.split('/').map(str::trim).collect()).unwrap_or_default();
-    let axis = |whole: &str, start: &str, end: &str, area_pair: Option<(&str, &str)>| -> Place {
-        if let Some(v) = get(whole) {
-            return grid::parse_place(v);
+    // сокращение (`grid-column: a / b`, `grid-column: имя`) задаёт обе стороны, отдельные `-start` / `-end` их переопределяют
+    let axis = |whole: &str, start: &str, end: &str, area_pair: Option<(&str, &str)>, names: &HashMap<String, Vec<u32>>| -> Place {
+        let (mut a, mut b) = match (get(whole), area_pair) {
+            (Some(v), _) => match v.split_once('/') {
+                Some((x, y)) => (x.trim().to_string(), y.trim().to_string()),
+                None if names.contains_key(&format!("{v}-start")) => (format!("{v}-start"), format!("{v}-end")),
+                None => (v.to_string(), "auto".to_string()),
+            },
+            (None, Some((x, y))) => (x.to_string(), y.to_string()),
+            (None, None) => ("auto".to_string(), "auto".to_string()),
+        };
+        if let Some(v) = get(start) {
+            a = v.to_string();
         }
-        if get(start).is_some() || get(end).is_some() {
-            return grid::parse_place(&format!("{} / {}", get(start).unwrap_or("auto"), get(end).unwrap_or("auto")));
+        if let Some(v) = get(end) {
+            b = v.to_string();
         }
-        match area_pair {
-            Some((a, b)) => grid::parse_place(&format!("{a} / {b}")),
-            None => Place::default(),
-        }
+        grid::parse_place(&format!("{} / {}", grid::resolve_line(&a, names, true), grid::resolve_line(&b, names, false)))
     };
+    let no_names: HashMap<String, Vec<u32>> = HashMap::new();
+    let col_names = parent.grid.as_ref().map_or(&no_names, |g| &g.col_names);
+    let row_names = parent.grid.as_ref().map_or(&no_names, |g| &g.row_names);
     // grid-area: имя — область из grid-template-areas родителя
     let named = match area.as_slice() {
         [name] if !name.chars().next().map_or(true, |ch| ch.is_ascii_digit() || ch == '-') && *name != "auto" && !name.starts_with("span") => {
@@ -150,8 +162,8 @@ fn grid_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c: &
         2 => (Some((area[0], "auto")), Some((area[1], "auto"))),
         _ => (None, None),
     };
-    s.grid_col = axis("grid-column", "grid-column-start", "grid-column-end", cp);
-    s.grid_row = axis("grid-row", "grid-row-start", "grid-row-end", rp);
+    s.grid_col = axis("grid-column", "grid-column-start", "grid-column-end", cp, col_names);
+    s.grid_row = axis("grid-row", "grid-row-start", "grid-row-end", rp, row_names);
     if let Some((rows, cols)) = named {
         if get("grid-column").is_none() && get("grid-column-start").is_none() {
             s.grid_col = cols;

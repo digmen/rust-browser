@@ -1,0 +1,10 @@
+# именованные линии grid-template-columns: [имя] в grid-column / grid-column-start|end; сокращение content + переопределение конца
+# ожидания посчитаны по дорожкам (окно 800x600), без Chrome
+box #n1 10 10 300 20
+box #n1a 10 10 200 20
+box #n1b 210 10 100 20
+box #n2 10 60 300 20
+box #n2a 110 60 100 20
+box #n3 10 110 300 40
+box #n3a 100 110 120 20
+box #n3b 100 130 210 20

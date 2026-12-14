@@ -40,6 +40,9 @@ pub struct GridDef {
     pub auto_cols: Vec<Track>,
     /// `grid-template-areas`: имя области → (ряды, колонки)
     pub areas: std::collections::HashMap<String, (Place, Place)>,
+    /// именованные линии колонок и рядов (`[content-start]`): имя → номера линий с 1
+    pub col_names: std::collections::HashMap<String, Vec<u32>>,
+    pub row_names: std::collections::HashMap<String, Vec<u32>>,
 }
 
 /// Положение по одной оси: `start` — номер линии с 1 (0 — не задан), `span` — сколько дорожек занимает.
@@ -176,6 +179,52 @@ pub fn parse_areas(v: &str) -> std::collections::HashMap<String, (Place, Place)>
         .collect()
 }
 
+/// Имена линий из `grid-template-columns/rows`: `[a] 1fr [b c] 1fr [d]` → a=1, b=2, c=2, d=3.
+/// `repeat(N, …)` с числом разворачивается, `auto-fill/auto-fit` считаются один раз.
+pub fn parse_line_names(v: &str, c: &Ctx) -> std::collections::HashMap<String, Vec<u32>> {
+    let mut seq: Vec<String> = vec![];
+    for t in tokens(v.trim()) {
+        let low = t.to_ascii_lowercase();
+        if let Some(inner) = low.strip_prefix("repeat(").and_then(|x| x.strip_suffix(')')) {
+            let Some((cnt, list)) = inner.split_once(',') else { continue };
+            let times = cnt.trim().parse::<usize>().unwrap_or(1).min(1000);
+            for _ in 0..times {
+                seq.extend(tokens(list).into_iter().map(str::to_string));
+            }
+        } else {
+            seq.push(t.to_string());
+        }
+    }
+    let mut names: std::collections::HashMap<String, Vec<u32>> = std::collections::HashMap::new();
+    let mut line = 1u32;
+    for t in &seq {
+        if let Some(inner) = t.strip_prefix('[').and_then(|x| x.strip_suffix(']')) {
+            for n in inner.split_whitespace() {
+                names.entry(n.to_ascii_lowercase()).or_default().push(line);
+            }
+        } else if parse_track(t, c).is_some() {
+            line += 1;
+        }
+    }
+    names
+}
+
+/// Имя линии в `grid-column` / `grid-row` → её номер; число, `span n` и `auto` возвращаются как есть.
+/// Неизвестное имя даёт `auto`. Для начала берётся первая линия с таким именем, для конца — последняя.
+pub fn resolve_line(raw: &str, names: &std::collections::HashMap<String, Vec<u32>>, start: bool) -> String {
+    let low = raw.trim().to_ascii_lowercase();
+    if low.is_empty() || low == "auto" || low.starts_with("span") || low.parse::<i32>().is_ok() {
+        return if low.is_empty() { "auto".into() } else { low };
+    }
+    match names.get(&low) {
+        Some(v) if !v.is_empty() => {
+            let n = if start { v[0] } else { v[v.len() - 1] };
+            n.to_string()
+        }
+        _ => "auto".into(),
+    }
+}
+
 /// Простой список дорожек без repeat — для `grid-auto-rows`.
 pub fn parse_plain_tracks(v: &str, c: &Ctx) -> Vec<Track> {
     tokens(v.trim()).into_iter().filter_map(|t| parse_track(t, c)).collect()
@@ -213,6 +262,8 @@ pub fn parse_place(v: &str) -> Place {
             let n = n.max(1).min(e as u32 - 1);
             Place { start: e as u32 - n, span: n }
         }
+        // только конец линии (`grid-column-end: 6`): одна дорожка перед ней
+        (Line::Auto, Line::At(e)) if e > 1 => Place { start: e as u32 - 1, span: 1 },
         (Line::Span(n), _) => Place { start: 0, span: n.max(1) },
         (_, Line::Span(n)) => Place { start: 0, span: n.max(1) },
         _ => Place::default(),
