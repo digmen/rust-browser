@@ -341,7 +341,15 @@ impl<'a> L<'a> {
             let mw = m[1] + m[3];
             let (mn, mx) = match self.spec_w(k, Some(cw)) {
                 Some(w) => (w + mw, w + mw),
-                None => (self.intrinsic(k, false) + mw, self.intrinsic(k, true) + mw),
+                None => {
+                    // обрезающий элемент (overflow: hidden) не тянет дорожку по минимуму, как и во флексе
+                    let mn = if st[k].overflow_hidden && st[k].min_w.is_auto() {
+                        mw
+                    } else {
+                        self.intrinsic(k, false) + mw
+                    };
+                    (mn, self.intrinsic(k, true) + mw)
+                }
             };
             contrib.push((c.c, c.cs, mn, mx));
         }
