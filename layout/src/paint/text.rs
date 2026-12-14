@@ -11,7 +11,7 @@ use unicode_segmentation::UnicodeSegmentation;
 /// Единица рисования: обычный символ или цветной глиф (символ или целый кластер: флаг, клавиша, оттенок, ZWJ).
 enum Unit {
     Ch(char),
-    Color(GlyphId),
+    Color(ttf_parser::GlyphId),
 }
 
 /// Делит строку на единицы рисования по границам графемных кластеров.
