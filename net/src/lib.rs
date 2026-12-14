@@ -488,11 +488,6 @@ mod tests {
     }
 
     #[test]
-        let _ = get(&format!("{base}/stop"));
-        h.join().unwrap();
-    }
-
-    #[test]
     fn throttled_get_waits_once_and_long_retry_after_is_not_retried() {
         let (base, h) = serve(|req, s, n| {
             if req.starts_with("GET /busy ") {
