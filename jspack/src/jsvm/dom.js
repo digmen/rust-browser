@@ -1108,6 +1108,8 @@ function serializeKids(n) { let s = ''; for (const c of kidsOf(n)) s += serializ
 const headEls = new Set(['base', 'basefont', 'bgsound', 'link', 'meta', 'noframes', 'script', 'style', 'template', 'title', 'noscript']);
 const closesP = new Set('address article aside blockquote center details dialog dir div dl fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr main menu nav ol p pre section summary table ul listing plaintext xmp'.split(' '));
 const scopeStop = new Set(['applet', 'caption', 'html', 'table', 'td', 'th', 'marquee', 'object', 'template']);
+// дополнительные границы для «list item scope» (ol и ul)
+const listScopeStop = new Set(['ol', 'ul']);
 const parsing = { active: false };
 // строитель дерева: стек открытых элементов, неявные html/head/body, самозакрывающиеся p/li/option, template, svg
 function TreeBuilder(doc, ctx) {
@@ -1120,7 +1122,7 @@ TreeBuilder.prototype = {
   ensureHead() { this.ensureHtml(); if (!this.head) { this.head = createElement(this.doc, 'head', HTML_NS); this.append(this.head, this.html); } },
   ensureBody() { this.ensureHead(); if (!this.body) { this.body = createElement(this.doc, 'body', HTML_NS); this.append(this.body, this.html); this.stack = [this.html, this.body]; } },
   append(n, parent) { const p = parent || this.cur(); const k = p[S.kids]; k.push(n); n[S.parent] = p; n[S.doc] = this.doc; if (n[S.kids] === undefined && n[S.type] === 1) n[S.kids] = []; bump(); if (!this.ctx && parsing.active && connected(p)) { queueMutation(p, 'childList', { addedNodes: [n], previousSibling: k[k.length - 2] || null, nextSibling: null }); if (n[S.type] === 1) connectedTree(n); } },
-  inScope(name) { for (let i = this.stack.length - 1; i >= 0; i--) { const n = this.stack[i]; if (n[S.name] === name) return i; if (scopeStop.has(n[S.name]) || n === this.root) return -1; } return -1; },
+  inScope(name, extraStop) { for (let i = this.stack.length - 1; i >= 0; i--) { const n = this.stack[i]; if (n[S.name] === name) return i; if (scopeStop.has(n[S.name]) || (extraStop && extraStop.has(n[S.name])) || n === this.root) return -1; } return -1; },
   popTo(i) { const out = this.stack.splice(i); return out; },
   text(t) {
     const top = this.stack[this.stack.length - 1];
@@ -1146,7 +1148,8 @@ TreeBuilder.prototype = {
     if (ns === SVG_NS) { name = svgTagFix.get(name) || name; for (const a of al) a.n = svgAttrFix.get(a.n) || a.n; }
     if (ns === HTML_NS) {
       if (closesP.has(name)) { const i = this.inScope('p'); if (i >= 0) this.popTo(i); }
-      if (name === 'li') { const i = this.inScope('li'); if (i >= 0) this.popTo(i); }
+      // li закрывает открытый li только внутри своего списка: вложенный ul/ol — граница (list item scope)
+      if (name === 'li') { const i = this.inScope('li', listScopeStop); if (i >= 0) this.popTo(i); }
       if (name === 'dd' || name === 'dt') { let i = this.inScope('dd'); if (i < 0) i = this.inScope('dt'); if (i >= 0) this.popTo(i); }
       if (name === 'option' || name === 'optgroup') { const t2 = this.stack[this.stack.length - 1]; if (t2[S.name] === 'option') this.stack.pop(); }
       if (name === 'tr') { const i = this.inScope('tr'); if (i >= 0) this.popTo(i); }
