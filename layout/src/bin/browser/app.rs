@@ -13,6 +13,7 @@ use crate::images::ImageLoader;
 use crate::input;
 use crate::loadbar::Load;
 use crate::scenebuild::{Built, SceneBuilder};
+use crate::selectmenu::Menu;
 use crate::source::{self, Command, Event, PageSource};
 use crate::toolbar::{self, TOOLBAR_H};
 use crate::url;
@@ -107,6 +108,8 @@ pub struct App {
     opened_at: Instant,
     /// после щелчка по полю ввода клавиши идут странице
     typing: bool,
+    /// открытый выпадающий список (`<select>`)
+    menu: Option<Menu>,
     images: Images,
     loader: Option<ImageLoader>,
     window: Option<Rc<Window>>,
@@ -149,6 +152,7 @@ impl App {
             cursor: input::CursorKind::Default,
             opened_at: Instant::now(),
             typing: false,
+            menu: None,
             images: Images::new(),
             loader: None,
             window: None,
@@ -165,8 +169,14 @@ impl App {
 
     /// Открывает страницу: прежний источник закрывается, новый начинает загрузку.
     fn open(&mut self, url: &str, push_history: bool) {
+        self.open_with(url, push_history, None);
+    }
+
+    /// Открыть адрес; `post` — отправка формы (тело POST), иначе обычный GET.
+    fn open_with(&mut self, url: &str, push_history: bool, post: Option<&source::Post>) {
         self.source = None;
         self.restore = None;
+        self.menu = None;
         if push_history && !self.url.is_empty() {
             self.history.push(Visit { url: self.url.clone(), scroll: self.scroll });
             self.forward.clear();
@@ -188,7 +198,7 @@ impl App {
         let (proxy, gen) = (self.proxy.clone(), self.gen);
         match source::open(url, VIEWPORT, move |e| {
             let _ = proxy.send_event(Ev::Source(gen, e));
-        }) {
+        }, post) {
             Ok(s) => self.source = Some(s),
             Err(e) => self.show_error(source::error_frame(url, &e)),
         }
@@ -213,7 +223,9 @@ impl App {
 
     /// Переход, который запросила сама страница (скрипт): не дальше `NAV_CHAIN_LIMIT` шагов подряд
     /// и не по кругу. Иначе показываем страницу ошибки, адрес и история не меняются.
-    fn auto_nav(&mut self, next: String) {
+    fn auto_nav(&mut self, nav: String) {
+        // отправка формы приходит как «POST» + адрес + тип тела + тело (см. source::parse_nav)
+        let (next, post) = source::parse_nav(&nav);
         if let Some(why) = url::chain_problem(&self.nav_chain, &self.url, &next) {
             // движок прежней страницы больше не нужен; его события из старого открытия игнорируем
             self.source = None;
@@ -222,7 +234,7 @@ impl App {
             return;
         }
         self.nav_chain.push(next.clone());
-        self.open(&next, true);
+        self.open_with(&next, true, post.as_ref());
     }
 
     /// «Назад»: возвращаемся на прежний адрес и на ту же прокрутку, с которой ушли.

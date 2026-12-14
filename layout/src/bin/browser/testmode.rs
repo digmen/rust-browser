@@ -6,6 +6,7 @@
 //! Отладочные переменные окружения: PROG_DBG, BAR_DBG, BOX_DBG, PIX_DBG, IMG_DBG, TEXT_DBG, SVG_ASCII.
 use crate::fonts::Typefaces;
 use crate::input;
+use crate::selectmenu;
 use crate::loadbar::{draw_bar, Load, LOADING_COLOR};
 use crate::protocol::Progress;
 use crate::source::{self, Command, Event, PageSource};
@@ -55,7 +56,7 @@ pub fn run(url: &str, actions: Vec<String>) {
         let user_action = action == "back"
             || action == "forward"
             || action == "reload"
-            || ["nav:", "click:", "text:", "key:"].iter().any(|p| action.starts_with(p));
+            || ["nav:", "click:", "text:", "key:", "pick:"].iter().any(|p| action.starts_with(p));
         if user_action {
             chain.clear();
         }
@@ -206,11 +207,14 @@ fn failed(url: &str, reason: &str) -> (Box<dyn PageSource>, Receiver<Event>, Pag
 
 /// Открывает страницу заново (переход): новый движок, первый кадр, пробное наведение.
 /// Ошибка открытия даёт страницу ошибки. `asked` — переход, который страница запросила сразу после первого кадра.
-fn open_page(url: &str, faces: &mut Typefaces, t0: Instant) -> (Box<dyn PageSource>, Receiver<Event>, Page, Option<String>) {
+fn open_page(nav: &str, faces: &mut Typefaces, t0: Instant) -> (Box<dyn PageSource>, Receiver<Event>, Page, Option<String>) {
+    // переход страницы может быть отправкой формы (POST): строка разбирается как в окне
+    let (url, post) = source::parse_nav(nav);
+    let url = url.as_str();
     let (tx, rx) = channel();
     let mut src = match source::open(url, VIEWPORT, move |ev| {
         let _ = tx.send(ev);
-    }) {
+    }, post.as_ref()) {
         Ok(s) => s,
         Err(e) => {
             let (s, r, p) = failed(url, &e);
@@ -374,6 +378,22 @@ fn perform(action: &str, src: &mut dyn PageSource, page: &Page, scene: &Scene, s
         };
         println!("щелчок {x},{y}: {}", describe(n));
         src.submit(Command::Click { jid, x, y });
+        // список выбора: печатаем пункты (номер:подпись, * — выбран); выбор — действием pick:номер_элемента,индекс[,м]
+        if let Some(sel) = selectmenu::select_of(&page.dom, n) {
+            let items: Vec<String> = layout::html::select_items(&page.dom, sel)
+                .iter()
+                .enumerate()
+                .map(|(i, (l, on))| format!("{i}:{l}{}", if *on { "*" } else { "" }))
+                .collect();
+            println!("список {}: {}", input::jid_of(&page.dom, sel).unwrap_or(0), items.join(" | "));
+        }
+    } else if let Some(p) = action.strip_prefix("pick:") {
+        let mut it = p.split(',');
+        let (Some(el), Some(idx)) = (it.next(), it.next()) else {
+            return false;
+        };
+        let toggle = it.next().is_some();
+        src.submit(Command::Eval(format!("__rbSelect({el},{idx},{toggle})")));
     } else if let Some(xy) = action.strip_prefix("hover:") {
         let Some((x, y)) = parse_xy(xy) else {
             return false;
