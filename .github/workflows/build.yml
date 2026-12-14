@@ -39,6 +39,12 @@ jobs:
       - name: Сборка движка JS (jsvm)
         working-directory: jspack
         run: cargo build --release
+      # Задача no-abort: цикл в массиве, flat(Infinity), огромные length — без падения (только печать, шаг не роняет job)
+      - name: Устойчивость (cycle_*.js и список test262)
+        continue-on-error: true
+        run: |
+          bash jspack/tests/robust/cycle_run.sh
+          bash jspack/tests/robust/cycle_t262.sh
       - name: Тесты движка JS против эталона node
         env:
           TMO: 1800
