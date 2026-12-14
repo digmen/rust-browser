@@ -132,7 +132,8 @@ pub fn run(url: &str, actions: Vec<String>) {
             break;
         }
         // страница сама сменила адрес (ссылка, history.pushState): строка адреса следует за ней
-        if !page.url.is_empty() && page.url != current {
+        let moved = !page.url.is_empty() && page.url != current;
+        if moved {
             history.push((std::mem::replace(&mut current, page.url.clone()), scroll));
             forward.clear();
             println!("адресная строка: {current}");
@@ -143,6 +144,20 @@ pub fn run(url: &str, actions: Vec<String>) {
             continue;
         }
         scene = show(&page, &mut faces, scroll);
+        // переход на якорь (#раздел): прокрутка к элементу, как в окне
+        if let Some(frag) = current.split_once('#').map(|(_, f)| f.to_string()).filter(|f| moved && !f.is_empty()) {
+            match page.dom.iter().position(|x| x.attr("id") == Some(frag.as_str())) {
+                Some(n) => match scene.ids.iter().find(|(i, _)| *i == n) {
+                    Some((_, y)) => {
+                        scroll = *y;
+                        println!("якорь #{frag}: прокрутка {y:.0}");
+                        scene = show(&page, &mut faces, scroll);
+                    }
+                    None => println!("якорь #{frag}: у элемента нет места на странице"),
+                },
+                None => println!("якорь #{frag}: элемента нет"),
+            }
+        }
     }
 }
 

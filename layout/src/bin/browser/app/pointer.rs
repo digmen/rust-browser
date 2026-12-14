@@ -252,7 +252,13 @@ impl App {
             self.redraw();
             return;
         }
-        match input::page_key(&ev.logical_key) {
+        // Shift+пробел листает назад
+        let key = if self.mods.shift_key() && ev.logical_key == Key::Named(NamedKey::Space) {
+            Some(PageKey::Page(-1.0))
+        } else {
+            input::page_key(&ev.logical_key)
+        };
+        match key {
             Some(PageKey::ScrollBy(d)) => self.scroll += d,
             Some(PageKey::Page(k)) => self.scroll += k * page_height,
             Some(PageKey::Top) => self.scroll = 0.0,
@@ -261,6 +267,7 @@ impl App {
             Some(PageKey::Reload) => self.reload(),
             None => {}
         }
+        self.clamp_scroll(page_height / 0.9);
         self.redraw();
     }
 }

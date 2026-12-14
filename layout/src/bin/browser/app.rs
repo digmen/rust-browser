@@ -277,10 +277,13 @@ impl App {
             eprintln!("кадр {:.1} с: {} узлов", self.opened_at.elapsed().as_secs_f64(), f.page.dom.len());
         }
         // переход на якорь этой же страницы (#раздел): страница та же, прокрутим к элементу
+        // якорь ставим только при переходе (первый кадр или смена адреса), а не на каждом кадре той же страницы
         let same_page = self.url.split('#').next().unwrap_or("").to_string();
-        if let Some((base, frag)) = f.url.split_once('#') {
-            if base == same_page && !frag.is_empty() {
-                self.anchor = Some(frag.to_string());
+        if first || f.url != self.url {
+            if let Some((base, frag)) = f.url.split_once('#') {
+                if base == same_page && !frag.is_empty() {
+                    self.anchor = Some(frag.to_string());
+                }
             }
         }
         if first {
@@ -389,6 +392,8 @@ impl ApplicationHandler<Ev> for App {
                     MouseScrollDelta::LineDelta(_, y) => y * WHEEL_LINE,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / sc,
                 };
+                let vh = (w.inner_size().height as f32 / sc - TOOLBAR_H).max(1.0);
+                self.clamp_scroll(vh);
                 w.request_redraw();
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => self.on_click(),

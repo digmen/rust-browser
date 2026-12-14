@@ -7,6 +7,7 @@ use crate::scenebuild::{Built, Job, SceneBuilder};
 use crate::toolbar::{self, TOOLBAR_H};
 use layout::paint::{Canvas, Scene};
 use std::num::NonZeroU32;
+use std::sync::Arc;
 use winit::window::Window;
 
 impl App {
@@ -63,9 +64,12 @@ impl App {
             })
         });
         loader.request_scene(&b.scene);
-        if let Some(frag) = self.anchor.take() {
-            if let Some(y) = anchor_y(&b.page.dom, &b.scene, &frag) {
-                self.scroll = y;
+        // якорь применяем только к сцене текущей страницы: сцена старой не даёт верной высоты
+        if self.page.as_ref().is_some_and(|p| Arc::ptr_eq(p, &b.page)) {
+            if let Some(frag) = self.anchor.take() {
+                if let Some(y) = anchor_y(&b.page.dom, &b.scene, &frag) {
+                    self.scroll = y;
+                }
             }
         }
         self.scene = Some(b.scene);
@@ -148,7 +152,15 @@ pub(super) fn debug_frames() -> bool {
 fn anchor_y(dom: &[layout::html::Node], scene: &Scene, frag: &str) -> Option<f32> {
     let want = percent_decode(frag);
     let n = dom.iter().position(|x| x.attr("id") == Some(want.as_str()) || x.attr("name") == Some(want.as_str()))?;
-    scene.hits.iter().filter(|h| h.1 == n && !h.3).map(|h| h.2.y).reduce(f32::min)
+    scene.ids.iter().find(|(i, _)| *i == n).map(|(_, y)| *y)
+}
+
+impl App {
+    /// Держит прокрутку в пределах страницы (до построения сцены — не ниже верха).
+    pub(super) fn clamp_scroll(&mut self, vh: f32) {
+        let max = self.scene.as_ref().map_or(f32::MAX, |s| (s.h - vh).max(0.0));
+        self.scroll = self.scroll.clamp(0.0, max);
+    }
 }
 
 /// Снимает %XX из адреса якоря (кириллица приходит закодированной).
