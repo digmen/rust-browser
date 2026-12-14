@@ -1121,6 +1121,8 @@ TreeBuilder.prototype = {
   ensureBody() { this.ensureHead(); if (!this.body) { this.body = createElement(this.doc, 'body', HTML_NS); this.append(this.body, this.html); this.stack = [this.html, this.body]; } },
   append(n, parent) { const p = parent || this.cur(); const k = p[S.kids]; k.push(n); n[S.parent] = p; n[S.doc] = this.doc; if (n[S.kids] === undefined && n[S.type] === 1) n[S.kids] = []; bump(); if (!this.ctx && parsing.active && connected(p)) { queueMutation(p, 'childList', { addedNodes: [n], previousSibling: k[k.length - 2] || null, nextSibling: null }); if (n[S.type] === 1) connectedTree(n); } },
   inScope(name) { for (let i = this.stack.length - 1; i >= 0; i--) { const n = this.stack[i]; if (n[S.name] === name) return i; if (scopeStop.has(n[S.name]) || n === this.root) return -1; } return -1; },
+  // область пункта списка: как обычная, но список (ul/ol) не даёт закрыть пункт снаружи (иначе вложенный li выталкивает внешний li вместе с соседним меню)
+  inListItemScope(name) { for (let i = this.stack.length - 1; i >= 0; i--) { const n = this.stack[i]; if (n[S.name] === name) return i; if (scopeStop.has(n[S.name]) || n[S.name] === 'ul' || n[S.name] === 'ol' || n === this.root) return -1; } return -1; },
   popTo(i) { const out = this.stack.splice(i); return out; },
   text(t) {
     const top = this.stack[this.stack.length - 1];
@@ -1146,7 +1148,7 @@ TreeBuilder.prototype = {
     if (ns === SVG_NS) { name = svgTagFix.get(name) || name; for (const a of al) a.n = svgAttrFix.get(a.n) || a.n; }
     if (ns === HTML_NS) {
       if (closesP.has(name)) { const i = this.inScope('p'); if (i >= 0) this.popTo(i); }
-      if (name === 'li') { const i = this.inScope('li'); if (i >= 0) this.popTo(i); }
+      if (name === 'li') { const i = this.inListItemScope('li'); if (i >= 0) this.popTo(i); }
       if (name === 'dd' || name === 'dt') { let i = this.inScope('dd'); if (i < 0) i = this.inScope('dt'); if (i >= 0) this.popTo(i); }
       if (name === 'option' || name === 'optgroup') { const t2 = this.stack[this.stack.length - 1]; if (t2[S.name] === 'option') this.stack.pop(); }
       if (name === 'tr') { const i = this.inScope('tr'); if (i >= 0) this.popTo(i); }
