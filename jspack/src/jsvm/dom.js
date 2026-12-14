@@ -1589,6 +1589,8 @@ function navigate(url, hashOnly) {
   if (url.split('#')[0] === old.split('#')[0] && url !== old) { PAGE.url = url; setTimeout(() => fire(G, 'hashchange', { oldURL: old, newURL: url }, G.HashChangeEvent), 0); return; }
   navLog.push(url); console.warn('[переход не выполнен: ' + url + ']');
 }
+// отправка формы методом POST: движок получает адрес, тип тела и тело (см. Frame.nav в окне)
+function navigatePost(url, ctype, body) { navLog.push('POST\n' + url + '\n' + ctype + '\n' + body); console.warn('[переход POST не выполнен: ' + url + ']'); }
 const History = iface('History', null);
 const hist = { stack: [{ state: null, url: '' }], i: 0 };
 const history = Object.create(History.prototype);
@@ -3018,7 +3020,10 @@ function serializeJ(n) {
   const k = jidEls.length; jidEls.push(n);
   let s = '<' + n[S.name] + ' data-jid="' + k + '"';
   const live = n[S.name] === 'input' || n[S.name] === 'textarea';
-  for (const a of n[S.attrs]) if (!(live && (a.n === 'value' || a.n === 'checked'))) s += ' ' + a.n + '="' + escAttr(a.v) + '"';
+  // выбор в списке хранится в свойстве selected (после смены пункта скриптом или окном): отдаём его как атрибут
+  const optSet = n[S.name] === 'option' && n._sel !== undefined;
+  for (const a of n[S.attrs]) if (!(live && (a.n === 'value' || a.n === 'checked')) && !(optSet && a.n === 'selected')) s += ' ' + a.n + '="' + escAttr(a.v) + '"';
+  if (optSet && n._sel) s += ' selected=""';
   if (live && n.value) s += ' value="' + escAttr(String(n.value)) + '"';
   if (n[S.name] === 'input' && n.checked) s += ' checked=""';
   if (n === focused()) { s += ' data-focus=""'; if (editable(n)) { const c = caretOf(n); s += ' data-caret="' + c.a + ' ' + c.f + '"'; } }
@@ -3035,10 +3040,35 @@ host.eval = function (src) { try { return String(Function(src)()); } catch (e) {
 function submitForm(form, submitter) {
   if (!form) return;
   if (!fire(form, 'submit', { bubbles: true, cancelable: true, submitter }, G.SubmitEvent || Event)) return;
+  const u = new URLp(attrGet(form, 'action') || PAGE.url, PAGE.url);
+  // поля формы: имя и значение (без кнопок, файлов в urlencoded, неотмеченных флажков, отключённых полей)
+  const pairs = [];
+  for (const f of form.querySelectorAll('input[name],textarea[name],select[name]')) {
+    const type = (attrGet(f, 'type') || '').toLowerCase(), name = attrGet(f, 'name');
+    if (attrGet(f, 'disabled') != null || /^(submit|button|image|reset)$/.test(type)) continue;
+    if (/^(checkbox|radio)$/.test(type) && !f.checked) continue;
+    if (f[S.name] === 'select') { for (const o of f.querySelectorAll('option')) if (o.selected) pairs.push([name, o.value]); continue; }
+    pairs.push([name, type === 'file' ? '' : f.value]);
+  }
+  if (submitter && attrGet(submitter, 'name')) pairs.push([attrGet(submitter, 'name'), submitter.value]);
+  const method = (attrGet(form, 'method') || 'get').toLowerCase();
+  if (method !== 'post') {
+    const q = new URLSearchParams();
+    for (const [k, v] of pairs) q.append(k, v);
+    u.search = q.toString(); navigate(u.href, false); return;
+  }
+  const enctype = (attrGet(form, 'enctype') || '').toLowerCase();
+  if (enctype === 'multipart/form-data') {
+    // multipart без файлов: каждое поле отдельной частью, файл — пустая часть с пустым именем
+    const b = '----rbForm' + Math.random().toString(16).slice(2);
+    let body = '';
+    for (const [k, v] of pairs) body += '--' + b + '\r\nContent-Disposition: form-data; name="' + String(k).replace(/"/g, '%22') + '"\r\n\r\n' + v + '\r\n';
+    navigatePost(u.href, 'multipart/form-data; boundary=' + b, body + '--' + b + '--\r\n');
+    return;
+  }
   const q = new URLSearchParams();
-  for (const f of form.querySelectorAll('input[name],textarea[name],select[name]')) if (!/^(submit|button|image|reset|file)$/i.test(attrGet(f, 'type') || '') && (!/^(checkbox|radio)$/i.test(attrGet(f, 'type') || '') || f.checked)) q.append(attrGet(f, 'name'), f.value);
-  if (submitter && attrGet(submitter, 'name')) q.append(attrGet(submitter, 'name'), submitter.value);
-  const u = new URLp(attrGet(form, 'action') || PAGE.url, PAGE.url); u.search = q.toString(); navigate(u.href, false);
+  for (const [k, v] of pairs) q.append(k, v);
+  navigatePost(u.href, 'application/x-www-form-urlencoded', q.toString());
 }
 function activate(el, x, y) {
   for (let a = el; a; a = a[S.parent]) {
@@ -3141,6 +3171,15 @@ function moveCaret(el, name, shift) {
 }
 // щелчок по полю ставит каретку туда, куда указал щелчок (позицию измеряет окно, единицы UTF-16)
 Object.defineProperty(G, '__rbCaret', { configurable: true, value: function (jid, pos) { const el = jidEls[jid]; if (el && editable(el)) setCaret(el, pos, pos); } });
+// выбор пункта списка из окна (щелчком по меню): idx — номер пункта среди option; toggle — множественный выбор (пункт переключается)
+Object.defineProperty(G, '__rbSelect', { configurable: true, value: function (jid, idx, toggle) {
+  const el = jidEls[jid]; if (!el || el[S.name] !== 'select' || attrGet(el, 'disabled') != null) return 'нет списка';
+  const opts = Array.from(el.querySelectorAll('option'));
+  const o = opts[idx]; if (!o || attrGet(o, 'disabled') != null) return 'нет пункта';
+  if (toggle) o.selected = !o.selected; else opts.forEach((x, j) => { x.selected = j === idx; });
+  fire(el, 'input', { bubbles: true, composed: true }); fire(el, 'change', { bubbles: true });
+  return 'ok';
+} });
 host.key = function (key) {
   const el = focused();
   // Shift+ перед именем клавиши — выделение; SelectAll — Cmd+A по полю
