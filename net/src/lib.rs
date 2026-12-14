@@ -93,6 +93,7 @@ fn explain(e: &ureq::Error) -> String {
     use ureq::Error as E;
     match e {
         E::HostNotFound => "адрес не найден: нет интернета или в адресе опечатка".into(),
+        E::Io(_) if dns_failure(e) => "адрес не найден: нет интернета или в адресе опечатка".into(),
         E::ConnectionFailed => "сервер не отвечает на соединение".into(),
         E::Timeout(_) => "сервер слишком долго не отвечает".into(),
         E::TooManyRedirects | E::RedirectFailed => "сайт гоняет по кругу переадресациями".into(),
@@ -105,7 +106,14 @@ fn explain(e: &ureq::Error) -> String {
 
 /// Стоит ли повторять запрос: обрыв соединения случается, а имя, которого нет, и неверный адрес сами не починятся.
 fn transient(e: &ureq::Error) -> bool {
+    if dns_failure(e) { return false; }
     matches!(e, ureq::Error::Io(_) | ureq::Error::ConnectionFailed | ureq::Error::BodyStalled)
+}
+
+/// Имя хоста не разрешилось (ureq отдаёт это как ошибку ввода-вывода, а не HostNotFound).
+fn dns_failure(e: &ureq::Error) -> bool {
+    let s = e.to_string().to_lowercase();
+    s.contains("failed to lookup address") || s.contains("nodename nor servname") || s.contains("name or service not known") || s.contains("no such host")
 }
 
 /// Путь на диске для адреса `file:///путь` (проценты раскрываются, `?`/`#` отбрасываются).
