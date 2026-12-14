@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sample cards</title>
+<style>
+html,body{margin:0;padding:0;background:#f4f6f8}
+body{font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;color:#1c2b33}
+.top{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;height:56px;padding:0 24px;background:#fff;border-bottom:1px solid #dde3e8;box-sizing:border-box}
+.logo{font-weight:bold;font-size:20px;color:#00695c}
+.top nav{display:flex;gap:20px}
+.top nav a{color:#37474f;text-decoration:none}
+.btn{display:inline-block;padding:8px 16px;border-radius:6px;background:#00897b;color:#fff;font-weight:bold}
+.hero{padding:40px 24px;text-align:center;background:linear-gradient(135deg,#e0f2f1,#e8eaf6)}
+.hero h1{margin:0 0 8px;font-size:32px;line-height:40px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;padding:24px}
+.card{background:#fff;border-radius:8px;border:1px solid #dde3e8;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.card .pic{height:120px}
+.card .body{padding:12px 16px 16px}
+.card h3{margin:0 0 4px;font-size:16px;line-height:22px}
+.card p{margin:0 0 12px;color:#546e7a}
+.tag{display:inline-block;padding:2px 8px;border-radius:10px;background:#e0f2f1;color:#00695c;font-size:12px}
+.c1 .pic{background:#ef9a9a}.c2 .pic{background:#90caf9}.c3 .pic{background:#a5d6a7}.c4 .pic{background:#ffcc80}.c5 .pic{background:#ce93d8}.c6 .pic{background:#80deea}
+.row{display:flex;gap:16px;padding:0 24px 24px}
+.row .box{flex:1;background:#fff;border:1px solid #dde3e8;border-radius:8px;padding:16px}
+.row .box.wide{flex:2}
+</style>
+</head>
+<body>
+<div class="top"><div class="logo">Cardbox</div><nav><a href="#">Home</a><a href="#">Catalog</a><a href="#">About</a></nav><span class="btn">Sign in</span></div>
+<div class="hero"><h1>Find something nice</h1><p>A grid of cards with colours, rounded corners and shadows.</p></div>
+<div class="grid">
+<div class="card c1"><div class="pic"></div><div class="body"><h3>Red card</h3><p>Short text under the picture.</p><span class="tag">new</span></div></div>
+<div class="card c2"><div class="pic"></div><div class="body"><h3>Blue card with a longer title that wraps</h3><p>Second line of the description goes here.</p><span class="tag">sale</span></div></div>
+<div class="card c3"><div class="pic"></div><div class="body"><h3>Green card</h3><p>Text.</p><span class="tag">hot</span></div></div>
+<div class="card c4"><div class="pic"></div><div class="body"><h3>Orange card</h3><p>Another description, a little longer than the first one, to make two lines.</p><span class="tag">new</span></div></div>
+<div class="card c5"><div class="pic"></div><div class="body"><h3>Purple card</h3><p>Text.</p><span class="tag">top</span></div></div>
+<div class="card c6"><div class="pic"></div><div class="body"><h3>Cyan card</h3><p>Text under the cyan picture.</p><span class="tag">sale</span></div></div>
+</div>
+<div class="row"><div class="box wide"><h3 style="margin:0 0 8px">Wide box</h3>Flex item with a grow factor of two next to a narrow one.</div><div class="box"><h3 style="margin:0 0 8px">Narrow</h3>Grow one.</div></div>
+</body>
+</html>

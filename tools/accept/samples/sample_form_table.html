@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sample form and table</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;color:#222;padding:24px 32px}
+h1{font-size:24px;line-height:32px;margin:0 0 16px}
+form{max-width:480px;border:1px solid #cfd8dc;border-radius:6px;padding:16px;margin-bottom:24px;background:#fafafa}
+label{display:block;margin:0 0 4px;font-weight:bold}
+input[type=text],select,textarea{box-sizing:border-box;width:100%;padding:6px 8px;border:1px solid #90a4ae;border-radius:4px;margin-bottom:12px;font:inherit}
+textarea{height:64px}
+button{padding:8px 20px;border:0;border-radius:4px;background:#3949ab;color:#fff;font:inherit;font-weight:bold}
+table{border-collapse:collapse;width:100%;max-width:720px}
+th,td{border:1px solid #cfd8dc;padding:6px 10px;text-align:left}
+th{background:#eceff1}
+td.n{text-align:right}
+tr:nth-child(even) td{background:#f7f9fa}
+.icons{margin-top:24px;display:flex;gap:16px;align-items:center}
+.icons img{width:32px;height:32px;border:1px solid #90a4ae}
+</style>
+</head>
+<body>
+<h1>Order form</h1>
+<form action="#" onsubmit="return false">
+<label for="n">Name</label><input id="n" type="text" value="Test user">
+<label for="s">Size</label><select id="s"><option>Small</option><option selected>Medium</option><option>Large</option></select>
+<label for="m">Message</label><textarea id="m">Hello</textarea>
+<label><input type="checkbox" checked> Send me a copy</label>
+<button type="button">Send</button>
+</form>
+<table>
+<tr><th>Item</th><th>Qty</th><th>Price</th></tr>
+<tr><td>Notebook</td><td class="n">2</td><td class="n">3.50</td></tr>
+<tr><td>Pencil box with a long name that wraps in a narrow cell</td><td class="n">10</td><td class="n">12.00</td></tr>
+<tr><td>Ruler</td><td class="n">1</td><td class="n">0.80</td></tr>
+<tr><td colspan="2"><b>Total</b></td><td class="n"><b>16.30</b></td></tr>
+</table>
+<div class="icons">
+<img alt="red" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAGUlEQVR4nGN4amkq1/EUk2TAKgokGQalDgDW9VvBMYGimAAAAABJRU5ErkJggg==">
+<svg width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="#43a047"/><path d="M10 16l4 4 8-8" stroke="#fff" stroke-width="3" fill="none"/></svg>
+<span id="out">script not run</span>
+</div>
+<script>document.getElementById('out').textContent='script ran: '+(2+3);</script>
+</body>
+</html>

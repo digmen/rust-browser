@@ -3,6 +3,7 @@
 //
 //   node compare.mjs --ours ours.json --chrome chrome.json [--ours-png a.png --chrome-png b.png]
 //        [--tier tier0|tier1|frozen|live|fixture|noise] [--thresholds thresholds.toml] [--spec spec.json]
+//        [--viewport WxH --dpr N]  (окно и dpr нашего снимка, если --ours сырой отчёт `browser --report-json`; см. adaptReport)
 //        [--out pix-report.json] [--md table.md] [--diff diff.png] [--no-pixels]
 //   код возврата: 0 PASS, 1 FAIL, 2 неверные входные данные
 //
@@ -104,8 +105,8 @@ export function linesMetric(oursLines, refLines, tol) {
     else misses.push({ t: norm(r.t).slice(0, 60), x: +r.x.toFixed(1), y: +r.y.toFixed(1), nearest: near });
   }
   return {
-    ref: ref.length, ours: ours.length, ok, ok_pct: ref.length ? (100 * ok) / ref.length : null,
-    count_diff_pct: ref.length ? (100 * Math.abs(ours.length - ref.length)) / ref.length : null, misses,
+    ref: ref.length, ours: ours.length, ok, ok_pct: ref.length ? (100 * ok) / ref.length : (ours.length ? 0 : 100),
+    count_diff_pct: ref.length ? (100 * Math.abs(ours.length - ref.length)) / ref.length : (ours.length ? 100 : 0), misses,
   };
 }
 
@@ -137,6 +138,8 @@ export function selectorsMetric(oursSel, refSel, P) {
   };
 }
 
+// У Chrome слов нет: пустое против пустого = совпало (1 / 100 %), лишний текст у нас = 0. Раньше было «нет данных» = FAIL у каждой
+// страницы без текста (фоны, градиенты, SVG), хотя сравнивать нечего. От пустой страницы защищают проверки «не пусто» (чернила, плитки).
 export function textMetric(oursText, refText, phrases = []) {
   const a = words(oursText), b = words(refText);
   let inter = 0; for (const w of a) if (b.has(w)) inter++;
@@ -145,7 +148,7 @@ export function textMetric(oursText, refText, phrases = []) {
   const on = norm(oursText);
   const hit = phrases.filter(p => on.includes(norm(p)));
   return {
-    words_ref: b.size, words_ours: a.size, jaccard: b.size ? (uni ? inter / uni : 1) : null,
+    words_ref: b.size, words_ours: a.size, jaccard: b.size ? (uni ? inter / uni : 1) : (a.size ? 0 : 1),
     words_missing: missing.length, words_extra: extra.length, missing_sample: missing.slice(0, 15), extra_sample: extra.slice(0, 15),
     phrases: phrases.length, phrases_ok: hit.length, phrases_ok_pct: phrases.length ? (100 * hit.length) / phrases.length : null,
     phrases_missing: phrases.filter(p => !hit.includes(p)),
@@ -289,8 +292,45 @@ function parseArgs(argv) {
   return a;
 }
 
-export function loadReport(path, schema) {
-  const j = JSON.parse(readFileSync(path, 'utf8'));
+// Сырые отчёты обоих инструментов (chrome_ref.mjs и `browser --report-json`) приводятся к схеме corpus/schema.json:
+// у них другие имена и виды полей (у Chrome nodes = все узлы, у нас js_errors массив строк, text_first_viewport массив надписей).
+// Отчёт, у которого уже есть schema_version, не трогается. Окно и dpr нашего браузера в его отчёте не пишутся, их задаёт opt.
+// M2 здесь по СЛОВАМ первого окна: у нас надпись = слово, у Chrome слова берутся из text_words_first_viewport; y сравнивается
+// по середине строки (у нас высота = строка с line-height, у Chrome = область шрифта, верхние края не равны даже при той же раскладке).
+export function adaptReport(j, opt = {}) {
+  if (j.schema_version !== undefined) return j;
+  const rects = rs => (rs || []).map(({ x, y, w, h }) => ({ x, y, w, h }));
+  const sels = Object.fromEntries(Object.entries(j.selectors || {}).map(([k, v]) => [k, { count: v.count, rects: rects(v.rects) }]));
+  const mid = a => a.map(t => ({ t: t.t, x: t.x, y: t.y + t.h / 2, w: t.w, h: 0 }));
+  if (j.meta && j.meta.tool === 'chrome_ref.mjs') {
+    const r = {
+      schema_version: 1, engine: 'chrome', engine_version: j.meta.chrome_version, url_final: j.url_final, title: j.title,
+      viewport: j.meta.viewport, dpr: j.meta.dpr, doc_h: j.doc_h, doc_w: j.doc_w, nodes: j.nodes_elements, selectors: sels,
+      text_first_viewport: j.text_first_viewport, js_errors: { count: j.js_errors.length, items: j.js_errors.slice(0, 50).map(e => String(e.text).slice(0, 300)) },
+      net: { requests: j.net.requests, failed: j.net.failed, bytes: j.net.bytes },
+    };
+    if (j.load_ms != null) r.load_ms = j.load_ms;
+    if (j.img) r.img = j.img;
+    if (j.text_words_first_viewport) r.text_lines = mid(j.text_words_first_viewport);
+    return r;
+  }
+  const tx = Array.isArray(j.text_first_viewport) ? j.text_first_viewport : [];
+  const r = {
+    schema_version: 1, engine: 'rust-browser', url_final: j.url_final, title: j.title,
+    viewport: opt.viewport || { w: 1280, h: 800 }, dpr: opt.dpr || 1, doc_h: j.doc_h, doc_w: j.doc_w, nodes: j.nodes, selectors: sels,
+    text_first_viewport: tx.map(t => t.t).join(' '), text_lines: mid(tx),
+    js_errors: { count: (j.js_errors || []).length, items: (j.js_errors || []).slice(0, 50) },
+    net: { requests: j.net ? j.net.requests : 0 },
+  };
+  if (j.first_frame_ms != null) r.first_frame_ms = j.first_frame_ms;
+  if (j.load_ms != null) r.load_ms = j.load_ms;
+  if (j.ink_bands) r.ink_bands = j.ink_bands;
+  if (j.img) r.img = { total: j.img.total, decoded: j.img.decoded };
+  return r;
+}
+
+export function loadReport(path, schema, opt) {
+  const j = adaptReport(JSON.parse(readFileSync(path, 'utf8')), opt);
   const errs = validate(j, schema);
   if (errs.length) throw new Error(`${path} не по схеме:\n  ` + errs.join('\n  '));
   return j;
@@ -303,7 +343,8 @@ async function main() {
     const schema = JSON.parse(readFileSync(a.schema || join(HERE, 'corpus', 'schema.json'), 'utf8'));
     const P = { ...loadThresholds(a.thresholds || join(HERE, 'thresholds.toml'), a.tier), __tier: a.tier };
     const spec = a.spec ? JSON.parse(readFileSync(a.spec, 'utf8')) : {};
-    const ours = loadReport(a.ours, schema), chrome = loadReport(a.chrome, schema);
+    const vp = /^(\d+)x(\d+)$/.exec(a.viewport || '');
+    const ours = loadReport(a.ours, schema, { viewport: vp ? { w: +vp[1], h: +vp[2] } : undefined, dpr: a.dpr ? +a.dpr : undefined }), chrome = loadReport(a.chrome, schema);
     const { result, diffPng } = compareAll({
       ours, chrome, P, spec, noPixels: !!a.noPixels, wantDiff: !!a.diff,
       oursPng: a.oursPng ? decodePng(readFileSync(a.oursPng)) : null, chromePng: a.chromePng ? decodePng(readFileSync(a.chromePng)) : null,
