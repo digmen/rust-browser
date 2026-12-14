@@ -176,11 +176,11 @@ jobs:
           JOBS: 4
         run: |
           mkdir -p results
-          bash jspack/tests/t262/run.sh --all --shard "${{ matrix.shard }}/8" --out results/raw 2>&1 | tail -30 || true
+          bash jspack/tests/t262/run.sh --all --shard "${{ matrix.shard }}/8" --out "$GITHUB_WORKSPACE/results/raw" 2>&1 | tail -30 || true
           cp "results/raw/results.${{ matrix.shard }}of8.tsv" "results/t262-shard-${{ matrix.shard }}.tsv"
           # модули ES (мелкий набор, секунды) считает шард 1
           if [ "${{ matrix.shard }}" = "1" ]; then
-            bash jspack/tests/t262/run.sh --mod --out results/rawmod 2>&1 | tail -5 || true
+            bash jspack/tests/t262/run.sh --mod --out "$GITHUB_WORKSPACE/results/raw"mod 2>&1 | tail -5 || true
             cat results/rawmod/results_mod.tsv >> "results/t262-shard-1.tsv"
           fi
           n=$(wc -l < "results/t262-shard-${{ matrix.shard }}.tsv")
