@@ -25,7 +25,7 @@ function parseArgs(argv) {
   const o = {
     out: null, viewport: [1280, 800], dpr: 1, selectors: DEFAULT_SELECTORS, fullPage: false,
     flagset: 'A', chrome: null, maxWait: 15000, netQuiet: 1000, domQuiet: 500, noSandbox: false,
-    compare: null, urls: [], names: null,
+    compare: null, urls: [], names: null, fonts: [],
   };
   const a = argv.slice(2);
   for (let i = 0; i < a.length; i++) {
@@ -43,6 +43,7 @@ function parseArgs(argv) {
     else if (k === '--max-wait') o.maxWait = +val();
     else if (k === '--net-quiet') o.netQuiet = +val();
     else if (k === '--dom-quiet') o.domQuiet = +val();
+    else if (k === '--font') { const m = /^([^:]+):(\d+):(.+)$/.exec(val()); if (!m) die('--font Семейство:вес:путь.ttf'); o.fonts.push({ family: m[1], weight: +m[2], path: m[3] }); }
     else if (k === '--no-sandbox') o.noSandbox = true;
     else if (k === '--compare') { o.compare = [val(), val()]; }
     else if (k === '--help' || k === '-h') { usage(); process.exit(0); }
@@ -54,7 +55,7 @@ function parseArgs(argv) {
 function usage() {
   console.log(`использование:
   chrome_ref.mjs <адрес|файл>... --out <папка> [--viewport 1280x800] [--dpr 1] [--selectors 'a;;img;;.x > p']
-                 [--full-page] [--flagset A|B] [--chrome <путь>] [--max-wait 15000] [--no-sandbox]
+                 [--full-page] [--font Roboto:400:файл.ttf]... [--flagset A|B] [--chrome <путь>] [--max-wait 15000] [--no-sandbox]
   chrome_ref.mjs --compare <папкаA> <папкаB>`);
 }
 function die(msg) { console.error('chrome_ref: ' + msg); process.exit(2); }
@@ -165,6 +166,20 @@ const EXTRACT = `(opts => {
     acceptNode: n => (n.parentElement && skip.has(n.parentElement.tagName)) || !/\\S/.test(n.nodeValue) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
   const textRects = []; const first = []; let truncated = false;
   const rg = document.createRange();
+  // слова текста первого окна (для M2 по словам): {t,x,y,w,h}, одна запись на слово и на строку
+  const words = [];
+  const wordRects = n => {
+    const re = /\\S+/g; const v = n.nodeValue; let m;
+    while ((m = re.exec(v)) && words.length < 5000) {
+      rg.setStart(n, m.index); rg.setEnd(n, m.index + m[0].length);
+      for (const r of rg.getClientRects()) {
+        if (r.width <= 0 || r.height <= 0) continue;
+        const q = rect(r);
+        if (q.y < opts.vh && q.y + q.h > 0 && q.x < opts.vw && q.x + q.w > 0) words.push({ t: m[0], ...q });
+        break;
+      }
+    }
+  };
   for (let n = tw.nextNode(); n; n = tw.nextNode()) {
     if (textRects.length >= opts.maxText) { truncated = true; break; }
     rg.selectNodeContents(n);
@@ -173,15 +188,17 @@ const EXTRACT = `(opts => {
     const text = n.nodeValue.replace(/\\s+/g, ' ').trim();
     textRects.push({ text, rects: rs });
     // видимое в первом окне: любой из прямоугольников пересекает [0, vh) от верха документа
-    if (rs.some(r => r.y < opts.vh && r.y + r.h > 0 && r.x < opts.vw && r.x + r.w > 0)) first.push(text);
+    if (rs.some(r => r.y < opts.vh && r.y + r.h > 0 && r.x < opts.vw && r.x + r.w > 0)) { first.push(text); wordRects(n); }
   }
+  const imgs = [...document.images];
   const nav = performance.getEntriesByType('navigation')[0];
   return {
     url_final: location.href, title: document.title,
     nodes: 1 + elements + texts, nodes_elements: elements, nodes_text: texts,
     doc_h: de.scrollHeight, doc_w: de.scrollWidth,
     selectors, text_first_viewport: first.join(' '),
-    text_rects: textRects, text_rects_truncated: truncated,
+    text_rects: textRects, text_rects_truncated: truncated, text_words_first_viewport: words,
+    img: { total: imgs.length, decoded: imgs.filter(i => i.complete && i.naturalWidth > 0).length, failed: imgs.filter(i => i.complete && i.naturalWidth === 0 && i.src).length },
     load_ms: nav ? Math.round(nav.loadEventEnd) : null,
     mutations: window.__cref ? window.__cref.n : null,
   };
@@ -232,6 +249,12 @@ async function snapshot(br, o, url, outBase) {
   try {
     await S('Page.enable'); await S('Network.enable'); await S('Runtime.enable'); await S('DOM.enable');
     await S('Page.addScriptToEvaluateOnNewDocument', { source: PRE_SCRIPT });
+    // --font: те же файлы шрифтов, что читает наш браузер, подключаются в Chrome как @font-face из data: (страница не меняется на диске).
+    // Без них у Chrome нет Roboto и он рисует запасной sans-serif: разница шрифтов смешивается с ошибками движка.
+    if (o.fonts.length) {
+      const css = o.fonts.map(f => `@font-face{font-family:'${f.family}';font-weight:${f.weight};font-display:block;src:url(data:font/ttf;base64,${readFileSync(f.path).toString('base64')})}`).join('');
+      await S('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const add = () => { const st = document.createElement('style'); st.textContent = ${JSON.stringify(css)}; (document.head || document.documentElement).appendChild(st); }; if (document.documentElement) add(); else new MutationObserver((_, mo) => { if (document.documentElement) { mo.disconnect(); add(); } }).observe(document, { childList: true }); })();` });
+    }
     // единые условия показа: размер окна, dpr, светлая тема, скрытые полосы
     await S('Emulation.setDeviceMetricsOverride', { width: o.viewport[0], height: o.viewport[1], deviceScaleFactor: o.dpr, mobile: false });
     await S('Emulation.setEmulatedMedia', { media: 'screen', features: [{ name: 'prefers-color-scheme', value: 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
@@ -251,6 +274,7 @@ async function snapshot(br, o, url, outBase) {
       try { sinceDom = (await S('Runtime.evaluate', { expression: 'window.__cref ? performance.now() - window.__cref.last : 1e9', returnByValue: true })).result.value; } catch { continue; }
       if (sinceDom >= o.domQuiet) break;
     }
+    if (o.fonts.length) { try { await S('Runtime.evaluate', { expression: 'document.fonts.ready.then(() => 1)', awaitPromise: true }); } catch {} await sleep(100); }
     const waited = Date.now() - t0;
     await S('Runtime.evaluate', { expression: 'window.scrollTo(0,0)' });
     const ev = await S('Runtime.evaluate', {
@@ -278,7 +302,7 @@ async function snapshot(br, o, url, outBase) {
       url_final: data.url_final, title: data.title, nodes: data.nodes, nodes_elements: data.nodes_elements, nodes_text: data.nodes_text,
       doc_h: data.doc_h, doc_w: data.doc_w, load_ms: data.load_ms,
       selectors: data.selectors, text_first_viewport: data.text_first_viewport,
-      text_rects: data.text_rects, text_rects_truncated: data.text_rects_truncated,
+      text_rects: data.text_rects, text_rects_truncated: data.text_rects_truncated, text_words_first_viewport: data.text_words_first_viewport, img: data.img,
       js_errors: jsErrors, net,
       png: { file: basename(outBase) + '.png', width_px: Math.round(pngW * o.dpr), height_px: Math.round(pngH * o.dpr), sha256: createHash('sha256').update(png).digest('hex') },
     };
