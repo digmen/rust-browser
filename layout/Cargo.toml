@@ -12,6 +12,9 @@ softbuffer = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 net = { path = "../net" }
 miniz_oxide = "0.8"
+# цветные эмодзи Apple: таблица sbix (растровые PNG), файл читается через mmap
+ttf-parser = "0.25"
+memmap2 = "0.9"
 
 [[bin]]
 name = "yt-layout"

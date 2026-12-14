@@ -13,3 +13,6 @@
 | Распаковка zlib для WOFF 1.0 (зависимость `miniz_oxide` 0.8, сам код не переписан) | https://github.com/Frommi/miniz_oxide, крейт miniz_oxide | MIT OR Zlib OR Apache-2.0 | `layout/Cargo.toml`, `layout/src/bin/browser/webfonts.rs` (`woff1_to_sfnt`) |
 
 Не перенесено намеренно: дефект Boa в `async_module_execution_fulfilled` (отказ вызывается с исходным модулем вместо текущего).
+| Разбор таблиц шрифта, в том числе sbix с растровыми эмодзи Apple (зависимость `ttf-parser` 0.25) | https://github.com/harfbuzz/ttf-parser, крейт ttf-parser | MIT OR Apache-2.0 | `layout/Cargo.toml`, `layout/src/paint/emoji.rs` |
+| Чтение системного файла шрифта через mmap без загрузки 180 МБ в память (зависимость `memmap2` 0.9) | https://github.com/RazrFalcon/memmap2-rs, крейт memmap2 | MIT OR Apache-2.0 | `layout/Cargo.toml`, `layout/src/paint/emoji.rs` |
+| Формы арабских букв (изолированная, конечная, начальная, срединная) и лигатура лям-алеф: свободная таблица кодов Unicode, код набран заново | Unicode, Arabic Presentation Forms-B (U+FE70–U+FEFF), https://www.unicode.org/charts/PDF/UFE70.pdf | данные Unicode | `layout/src/layout/inline.rs` (`ARABIC`, `shape_run`) |

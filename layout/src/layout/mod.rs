@@ -45,10 +45,15 @@ pub const F_MONO: u8 = 3;
 pub const F_MONO_BOLD: u8 = 4;
 /// запасной шрифт для символов, которых нет в основном (арабский, китайский, …)
 pub const F_FALLBACK: u8 = 5;
+/// жирный курсив
+pub const F_BOLD_ITALIC: u8 = 6;
+/// цветные эмодзи (таблица sbix); в кэше глифов ключ этого лица хранит RGBA, а не покрытие
+pub const F_EMOJI: u8 = 7;
 
 const SYS_ITALIC: &str = "/System/Library/Fonts/Supplemental/Arial Italic.ttf";
 const SYS_MONO: &str = "/System/Library/Fonts/Supplemental/Courier New.ttf";
 const SYS_MONO_BOLD: &str = "/System/Library/Fonts/Supplemental/Courier New Bold.ttf";
+const SYS_BOLD_ITALIC: &str = "/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf";
 const SYS_FALLBACK: &str = "/System/Library/Fonts/Supplemental/Arial Unicode.ttf";
 
 /// Дополнительные лица. Нет файла — None, и вместо него берётся обычный или полужирный.
@@ -58,6 +63,8 @@ pub struct Extra {
     pub mono: Option<FontVec>,
     pub mono_bold: Option<FontVec>,
     pub fallback: Option<FontVec>,
+    pub bold_italic: Option<FontVec>,
+    pub emoji: Option<crate::paint::emoji::Emoji>,
 }
 
 fn sys_font(p: &str) -> Option<FontVec> {
@@ -71,6 +78,8 @@ impl Extra {
             mono: sys_font(SYS_MONO),
             mono_bold: sys_font(SYS_MONO_BOLD),
             fallback: sys_font(SYS_FALLBACK),
+            bold_italic: sys_font(SYS_BOLD_ITALIC),
+            emoji: crate::paint::emoji::Emoji::load(crate::paint::emoji::SYS_EMOJI),
         }
     }
 }
@@ -80,6 +89,7 @@ pub fn face_of(bold: bool, italic: bool, mono: bool) -> u8 {
     match (mono, bold, italic) {
         (true, true, _) => F_MONO_BOLD,
         (true, false, _) => F_MONO,
+        (false, true, true) => F_BOLD_ITALIC,
         (false, _, true) => F_ITALIC,
         (false, true, false) => F_BOLD,
         _ => F_REG,
@@ -94,6 +104,7 @@ pub fn face_font<'a>(x: &'a Extra, reg: &'a FontVec, bold: &'a FontVec, face: u8
     match face {
         F_BOLD => bold,
         F_ITALIC => or_else(&x.italic, reg),
+        F_BOLD_ITALIC => or_else(&x.bold_italic, bold),
         F_MONO => or_else(&x.mono, reg),
         F_MONO_BOLD => or_else(&x.mono_bold, or_else(&x.mono, bold)),
         _ => reg,
@@ -145,7 +156,17 @@ impl Fonts {
         w * fs
     }
     fn advance(&self, ch: char, face: u8) -> f32 {
+        if crate::paint::emoji::is_zero_width(ch) {
+            return 0.0;
+        }
         let main = face_font(&self.extra, &self.reg, &self.bold, face);
+        if let Some(e) = self.extra.emoji.as_ref() {
+            if crate::paint::emoji::wanted(ch, main.glyph_id(ch).0 != 0) {
+                if let Some(a) = e.advance_em(ch) {
+                    return a;
+                }
+            }
+        }
         let (f, _, _) = glyph_font(&self.extra, main, ch);
         let upm = f.units_per_em().unwrap_or(2048.0);
         f.h_advance_unscaled(f.glyph_id(ch)) / upm

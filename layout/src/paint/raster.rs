@@ -307,7 +307,7 @@ impl Canvas<'_> {
                 let face = face_of(t.bold, t.italic, t.mono);
                 let main = face_font(ex, fr, fb, face);
                 let dy = if t.fixed { 0.0 } else { scroll };
-                ng += self.text_ex(t, dy, main, ex.fallback.as_ref(), face, cache);
+                ng += self.text_ex(t, dy, main, ex.fallback.as_ref(), ex.emoji.as_ref(), face, cache);
             }
         }
         (nb, ng)

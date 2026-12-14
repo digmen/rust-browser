@@ -920,9 +920,11 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "ab_glyph",
  "image",
+ "memmap2",
  "net",
  "serde_json",
  "softbuffer",
+ "ttf-parser",
  "winit",
 ]
 
