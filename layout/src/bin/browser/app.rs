@@ -42,6 +42,13 @@ pub enum Ev {
 /// Шаг колеса мыши (строка) в пикселях.
 const WHEEL_LINE: f32 = 60.0;
 
+/// Запись истории: адрес и прокрутка, с которой с него ушли.
+#[derive(Clone)]
+struct Visit {
+    url: String,
+    scroll: f32,
+}
+
 pub struct App {
     proxy: EventLoopProxy<Ev>,
     source: Option<Box<dyn PageSource>>,
@@ -49,9 +56,11 @@ pub struct App {
     gen: u32,
     url: String,
     /// куда можно вернуться кнопкой «назад» (последний — самый недавний)
-    history: Vec<String>,
+    history: Vec<Visit>,
     /// куда можно вернуться кнопкой «вперёд»; новый переход по адресу очищает её
-    forward: Vec<String>,
+    forward: Vec<Visit>,
+    /// прокрутка, которую нужно восстановить, когда придёт первый кадр открытой страницы
+    restore: Option<f32>,
     /// адресная строка (правка текста)
     addr: AddressBar,
     /// нажатые Shift, Cmd и т. д.
@@ -105,6 +114,7 @@ impl App {
             url,
             history: vec![],
             forward: vec![],
+            restore: None,
             addr: AddressBar::new(),
             mods: ModifiersState::default(),
             tb_hover: None,
@@ -145,8 +155,9 @@ impl App {
     /// Открывает страницу: прежний источник закрывается, новый начинает загрузку.
     fn open(&mut self, url: &str, push_history: bool) {
         self.source = None;
+        self.restore = None;
         if push_history && !self.url.is_empty() {
-            self.history.push(self.url.clone());
+            self.history.push(Visit { url: self.url.clone(), scroll: self.scroll });
             self.forward.clear();
         }
         self.gen += 1;
@@ -188,27 +199,32 @@ impl App {
         self.open(url, url != self.url);
     }
 
+    /// «Назад»: возвращаемся на прежний адрес и на ту же прокрутку, с которой ушли.
     fn go_back(&mut self) {
-        if let Some(u) = self.history.pop() {
+        if let Some(v) = self.history.pop() {
             if !self.url.is_empty() {
-                self.forward.push(self.url.clone());
+                self.forward.push(Visit { url: self.url.clone(), scroll: self.scroll });
             }
-            self.open(&u, false);
+            self.open(&v.url, false);
+            self.restore = Some(v.scroll);
         }
     }
 
     fn go_forward(&mut self) {
-        if let Some(u) = self.forward.pop() {
+        if let Some(v) = self.forward.pop() {
             if !self.url.is_empty() {
-                self.history.push(self.url.clone());
+                self.history.push(Visit { url: self.url.clone(), scroll: self.scroll });
             }
-            self.open(&u, false);
+            self.open(&v.url, false);
+            self.restore = Some(v.scroll);
         }
     }
 
     fn reload(&mut self) {
-        let u = self.url.clone();
+        let (u, y) = (self.url.clone(), self.scroll);
         self.open(&u, false);
+        // обновление не сбрасывает прокрутку
+        self.restore = Some(y);
     }
 
     /// Ширина окна в css-пикселях.
@@ -267,6 +283,11 @@ impl App {
                 self.anchor = Some(frag.to_string());
             }
         }
+        if first {
+            if let Some(y) = self.restore.take() {
+                self.scroll = y;
+            }
+        }
         self.page = Some(Arc::new(f.page));
         self.dirty = true;
         self.status.clear();
@@ -275,7 +296,8 @@ impl App {
                 // первый кадр открытия: адрес изменился из-за переадресации, в историю его не кладём
                 self.url = f.url;
             } else {
-                self.history.push(std::mem::replace(&mut self.url, f.url));
+                let from = std::mem::replace(&mut self.url, f.url);
+                self.history.push(Visit { url: from, scroll: self.scroll });
                 self.forward.clear();
             }
         }
