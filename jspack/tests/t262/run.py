@@ -54,9 +54,9 @@ var $262 = { global: globalThis, gc: function () {}, evalScript: function (s) { 
 STATUSES = ['PASS', 'FAIL', 'TIMEOUT', 'PANIC', 'SKIP']
 
 class R:
-    __slots__ = ('st', 'why', 'features', 'flags', 'retried')
+    __slots__ = ('st', 'why', 'features', 'flags', 'retried', 'secs')
     def __init__(self, st, why='', features=(), flags=(), retried=False):
-        self.st, self.why, self.features, self.flags, self.retried = st, why, tuple(features), tuple(flags), retried
+        self.st, self.why, self.features, self.flags, self.retried, self.secs = st, why, tuple(features), tuple(flags), retried, 0.0
 
 def read(p):
     with open(p, encoding='utf-8', errors='replace') as f: return f.read()
@@ -89,6 +89,9 @@ def strict_eligible(fl):
     return not MODMODE and 'noStrict' not in fl and 'raw' not in fl and 'module' not in fl
 
 def run_one(path, strict=False):
+    t0 = time.time(); r = run_one_(path, strict); r.secs = time.time() - t0; return r
+
+def run_one_(path, strict=False):
     src = read(path); d = meta(src); fl = d['flags']; ft = d['features']
     def res(st, why='', retried=False): return R(st, why, ft, fl, retried)
     sk = SKIP_FEATURES & set(ft)
@@ -303,7 +306,8 @@ def main():
     if strict_res is not None:
         js['strict'] = {'totals': {s: sum(1 for r in strict_res.values() if r.st == s) for s in STATUSES}, 'timeout_retry': strict_retry,
                         'unpassed': [{'path': p, 'status': r.st, 'why': r.why} for p, r in sorted(strict_res.items()) if r.st != 'PASS']}
-    js['timing'] = {'seconds': round(elapsed, 1), 'jobs': JOBS, 'tmo': TMO}
+    js['timing'] = {'seconds': round(elapsed, 1), 'jobs': JOBS, 'tmo': TMO,
+                    'slowest': [[p, round(r.secs, 2)] for p, r in sorted(zip(allf, results), key=lambda x: -x[1].secs)[:15]]}
     with open(os.path.join(outdir, 'results%s.json' % tag), 'w', encoding='utf-8') as f: json.dump(js, f, ensure_ascii=False, indent=1, sort_keys=False)
     # старый режим: last.txt и fails.txt рядом с run.py
     if not shard and not allmode:
