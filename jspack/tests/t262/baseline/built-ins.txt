@@ -74,6 +74,7 @@ built-ins/Array/from/iter-adv-err.js
 built-ins/Array/from/iter-get-iter-err.js
 built-ins/Array/from/iter-get-iter-val-err.js
 built-ins/Array/from/iter-map-fn-args.js
+built-ins/Array/from/iter-map-fn-err.js
 built-ins/Array/from/iter-map-fn-return.js
 built-ins/Array/from/iter-map-fn-this-arg.js
 built-ins/Array/from/iter-map-fn-this-non-strict.js

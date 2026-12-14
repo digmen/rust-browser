@@ -101,12 +101,14 @@ impl VM {
         if self.exc.is_some() { return None; }
         if !callable(&f) { self.throw_err(1, &format!("{} is not iterable", to_s(v))); return None; }
         let it = self.call_fn(&f, v.clone(), vec![])?;
+        if !matches!(it, V::O(_) | V::C(_) | V::A(_)) { self.throw_err(1, "Result of the Symbol.iterator method is not an object"); return None; }
         if let V::O(o) = &it { if let Kind::Iter(b) = &mut o.borrow_mut().kind { if b.i != usize::MAX { let r = b.xs[b.i..].to_vec(); b.i = b.xs.len(); return Some(r); } } }
         if let V::O(o) = &it { if matches!(o.borrow().kind, Kind::MapIter(..)) { return Some(self.map_iter_rest(o)); } }
         let nx = self.get_prop(&it, self.kk.next); if self.exc.is_some() { return None; }
         let mut out = Vec::new();
         for _ in 0..50_000_000 {
             let r = self.call_fn(&nx, it.clone(), vec![])?;
+            if !matches!(r, V::O(_) | V::A(_) | V::C(_)) { let m = format!("Iterator result {} is not an object", to_s(&r)); self.throw_err(1, &m); return None; }
             let d = self.get_prop(&r, self.kk.done); if self.exc.is_some() { return None; }
             if truthy(&d) { break; }
             out.push(self.get_prop(&r, self.kk.value)); if self.exc.is_some() { return None; }
