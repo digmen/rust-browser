@@ -40,6 +40,9 @@ pub enum Ev {
 /// Шаг колеса мыши (строка) в пикселях.
 const WHEEL_LINE: f32 = 60.0;
 
+/// Сколько страница может грузиться, прежде чем окно сочтёт движок зависшим.
+const LOAD_LIMIT: Duration = Duration::from_secs(180);
+
 pub struct App {
     proxy: EventLoopProxy<Ev>,
     source: Option<Box<dyn PageSource>>,
@@ -166,7 +169,7 @@ impl App {
             let _ = proxy.send_event(Ev::Source(gen, e));
         }) {
             Ok(s) => self.source = Some(s),
-            Err(e) => self.status = e,
+            Err(e) => self.show_error(source::error_frame(url, &e)),
         }
         if let Some(w) = &self.window {
             w.set_title(&format!("{url} — rust-browser"));
@@ -283,16 +286,37 @@ impl App {
         self.redraw();
     }
 
-    /// Движок страницы закрылся: объясняем причину по-русски.
+    /// Движок страницы закрылся: если страницы не было, показываем страницу ошибки с причиной по-русски.
     fn on_source_gone(&mut self) {
         let code = self.source.as_mut().and_then(|s| s.exit_code());
         self.source = None;
-        self.status = if self.page.is_none() {
-            crate::engine::failure_text(&self.url, code)
+        if self.page.is_none() {
+            let reason = crate::engine::failure_reason(code);
+            self.show_error(source::error_frame(&self.url, &reason));
         } else {
-            "Связь с движком страницы потеряна: страница больше не обновляется. F5 — открыть заново".into()
-        };
+            self.status = "Связь с движком страницы потеряна: страница больше не обновляется. F5 — открыть заново".into();
+            self.redraw();
+        }
+    }
+
+    /// Показывает страницу ошибки вместо страницы. Адрес и история не меняются: кнопки «назад» и «вперёд» работают.
+    fn show_error(&mut self, f: source::Frame) {
+        self.page = Some(Arc::new(f.page));
+        self.dirty = true;
+        self.status.clear();
+        if let Some(w) = &self.window {
+            w.set_title(&format!("{} — rust-browser", f.title));
+        }
         self.redraw();
+    }
+
+    /// Страница грузится дольше `LOAD_LIMIT` (движок висит): останавливаем его и показываем ошибку.
+    fn check_load_limit(&mut self) {
+        if self.page.is_none() && self.source.is_some() && self.opened_at.elapsed() > LOAD_LIMIT {
+            self.source = None;
+            let reason = format!("страница не ответила за {} с", LOAD_LIMIT.as_secs());
+            self.show_error(source::error_frame(&self.url, &reason));
+        }
     }
 
     fn pump(&mut self) {
@@ -338,6 +362,7 @@ impl ApplicationHandler<Ev> for App {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        self.check_load_limit();
         self.send_hover();
         self.pump();
         el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(100)));

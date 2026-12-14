@@ -47,9 +47,9 @@ pub fn log_path() -> PathBuf {
     crate::data_dir().join("engine.log")
 }
 
-/// Понятное сообщение, почему страница не открылась: последняя строка журнала движка
-/// (он пишет туда причину) и подсказка, где искать подробности.
-pub fn failure_text(url: &str, exit_code: Option<i32>) -> String {
+/// Причина, почему движок не дал страницу: последняя строка его журнала (кроме строк хода загрузки),
+/// с кодом выхода, если он известен.
+pub fn failure_reason(exit_code: Option<i32>) -> String {
     let log = std::fs::read_to_string(log_path()).unwrap_or_default();
     let reason = log
         .lines()
@@ -58,8 +58,14 @@ pub fn failure_text(url: &str, exit_code: Option<i32>) -> String {
         .find(|l| !l.is_empty() && !l.starts_with("PROG"))
         .unwrap_or("движок остановился без сообщения");
     let code = exit_code.map(|c| format!(" (код {c})")).unwrap_or_default();
+    format!("{reason}{code}")
+}
+
+/// Одна строка для журнала и текстового режима: адрес, причина и где искать подробности.
+pub fn failure_text(url: &str, exit_code: Option<i32>) -> String {
     format!(
-        "Не удалось открыть {url}: {reason}{code}. Проверьте адрес и сеть; F5 — повторить, подробности: {}",
+        "Не удалось открыть {url}: {}. Проверьте адрес и сеть; F5 — повторить, подробности: {}",
+        failure_reason(exit_code),
         log_path().display()
     )
 }
@@ -88,6 +94,8 @@ impl PipeSource {
         cmd.args(["--open", url, "--viewport", &format!("{}x{}", viewport.0, viewport.1), "--serve"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
+        // папки данных может не быть при первом запуске: без неё журнал не создаётся и причина теряется
+        let _ = std::fs::create_dir_all(crate::data_dir());
         match std::fs::File::create(log_path()) {
             Ok(f) => cmd.stderr(f),
             Err(_) => cmd.stderr(Stdio::null()),
