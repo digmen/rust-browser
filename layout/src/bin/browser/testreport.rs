@@ -1,6 +1,6 @@
 //! Отчёты тест-режима: раскладка кадра, время рисования, значки, картинки и отладочные выгрузки.
 use crate::fonts::Typefaces;
-use crate::VIEWPORT;
+use crate::{test_dpr, viewport};
 use layout::paint::{build_view_page, load_img, Canvas, Images, Item, Scene, View};
 use layout::Page;
 use std::collections::HashMap;
@@ -15,9 +15,17 @@ fn visible(it: &Item, scroll: f32, vh: f32) -> bool {
     it.r.y - scroll < vh && it.r.y + it.r.h - scroll > 0.0
 }
 
-/// Рисует сцену в буфер окна (1x). Возвращает (коробок, букв).
+/// Размер буфера кадра в пикселях экрана: область просмотра, умноженная на dpr (по умолчанию 1280×800).
+pub fn device_size() -> (usize, usize) {
+    let (w, h) = viewport();
+    let d = test_dpr() as f64;
+    ((w * d).round() as usize, (h * d).round() as usize)
+}
+
+/// Рисует сцену в буфер окна (по умолчанию 1x). Возвращает (коробок, букв).
 fn paint_into(buf: &mut [u32], s: &Scene, scroll: f32, faces: &mut Typefaces, images: &Images) -> (usize, usize) {
-    Canvas { buf, w: VIEWPORT.0 as i32, h: VIEWPORT.1 as i32, sc: 1.0 }.paint_with(
+    let (dw, dh) = device_size();
+    Canvas { buf, w: dw as i32, h: dh as i32, sc: test_dpr() }.paint_with(
         s,
         scroll,
         &faces.regular,
@@ -31,14 +39,14 @@ fn paint_into(buf: &mut [u32], s: &Scene, scroll: f32, faces: &mut Typefaces, im
 /// Раскладка кадра и отчёты по отладочным переменным. Возвращает сцену.
 pub fn show(page: &Page, faces: &mut Typefaces, view: &View) -> Scene {
     let scroll = view.scroll;
-    let (vw, vh) = (VIEWPORT.0 as f32, VIEWPORT.1 as f32);
+    let (vw, vh) = (viewport().0 as f32, viewport().1 as f32);
     // как в окне: размеры картинок без width/height узнаём заранее, чтобы раскладка дала им место
     layout::paint::probe_sizes(&layout::paint::unsized_img_urls(page));
     let t = Instant::now();
-    let mut s = build_view_page(page, &faces.metrics, vw, vh, 1.0, view);
+    let mut s = build_view_page(page, &faces.metrics, vw, vh, test_dpr(), view);
     // веб-шрифты из @font-face: в режиме проверки качаем сразу и строим заново (в окне это делает фон)
     if crate::webfonts::fetch(layout::fontreg::take_pending()) {
-        s = build_view_page(page, &faces.metrics, vw, vh, 1.0, view);
+        s = build_view_page(page, &faces.metrics, vw, vh, test_dpr(), view);
     }
     println!(
         "  раскладка {:.0} мс, высота {:.0}, коробок {}, на экране: {}",
@@ -81,7 +89,8 @@ pub fn show(page: &Page, faces: &mut Typefaces, view: &View) -> Scene {
 
 /// Рисует кадр без картинок и с ними, печатает время. Возвращает (буфер без картинок, коробок, букв) и число отличающихся точек.
 fn paint_report(s: &Scene, scroll: f32, faces: &mut Typefaces, loaded: &Images) -> ((Vec<u32>, usize, usize), f64) {
-    let n = (VIEWPORT.0 * VIEWPORT.1) as usize;
+    let (dw, dh) = device_size();
+    let n = dw * dh;
     let (mut bare, mut with) = (vec![0u32; n], vec![0u32; n]);
     let none: Images = HashMap::new();
     let start = Instant::now();
@@ -93,7 +102,7 @@ fn paint_report(s: &Scene, scroll: f32, faces: &mut Typefaces, loaded: &Images) 
         for &c in &with {
             raw.extend_from_slice(&[(c >> 16) as u8, (c >> 8) as u8, c as u8]);
         }
-        if let Err(e) = image::save_buffer(&path, &raw, VIEWPORT.0 as u32, VIEWPORT.1 as u32, image::ColorType::Rgb8) {
+        if let Err(e) = image::save_buffer(&path, &raw, dw as u32, dh as u32, image::ColorType::Rgb8) {
             println!("  PIX_OUT: не записать кадр: {e}");
         }
     }
@@ -197,16 +206,17 @@ fn dump_pixels(s: &Scene, px: &[u32], boxes: usize, glyphs: usize) {
     let mut colours: Vec<_> = colours.into_iter().collect();
     colours.sort_by_key(|x| std::cmp::Reverse(x.1));
     println!("  цвета: {:?}, размер {}", &colours[..colours.len().min(6)], px.len());
-    let w = VIEWPORT.0 as usize;
-    let rows = (VIEWPORT.1 as usize / 50).min(px.len() / (50 * w)).max(0);
+    let (w, dh) = device_size();
+    let band = ((50.0 * test_dpr()).round() as usize).max(1);
+    let rows = (dh / band).min(px.len() / (band * w)).max(0);
     let bands: Vec<String> = (0..rows)
-        .map(|r| px[r * 50 * w..(r + 1) * 50 * w].iter().filter(|&&c| c & 0xffffff != 0xffffff).count().to_string())
+        .map(|r| px[r * band * w..(r + 1) * band * w].iter().filter(|&&c| c & 0xffffff != 0xffffff).count().to_string())
         .collect();
     println!("  не белых точек по полосам по 50 px: {}", bands.join(" "));
 }
 
 fn dump_text(page: &Page, s: &Scene, query: &str) {
-    let env = layout::css::Env { vw: VIEWPORT.0 as f32, vh: VIEWPORT.1 as f32, dpr: 1.0 };
+    let env = layout::css::Env { vw: viewport().0 as f32, vh: viewport().1 as f32, dpr: test_dpr() };
     let (sheet, _) = layout::sheet(page, &env);
     let styles = layout::style::compute_all(&page.dom, &sheet, &env);
     for t in s.texts.iter().map(|x| &x.2).filter(|t| t.t.contains(query)) {
@@ -246,5 +256,56 @@ fn dump_svg(svgs: &[&Item]) {
             println!("    {row}");
         }
         println!();
+    }
+}
+
+/// Сцена страницы с самого верха (прокрутка 0, блоки не прокручены): по ней строится машинный отчёт.
+pub fn scene_at_top(page: &Page, faces: &Typefaces) -> Scene {
+    let (vw, vh) = (viewport().0 as f32, viewport().1 as f32);
+    layout::paint::probe_sizes(&layout::paint::unsized_img_urls(page));
+    let view = View { scroll: 0.0, boxes: HashMap::new() };
+    let mut s = build_view_page(page, &faces.metrics, vw, vh, test_dpr(), &view);
+    if crate::webfonts::fetch(layout::fontreg::take_pending()) {
+        s = build_view_page(page, &faces.metrics, vw, vh, test_dpr(), &view);
+    }
+    s
+}
+
+/// Числа, которые получаются только рисованием первого экрана (для `--report-json`).
+pub struct Measured {
+    /// не белых точек в каждой полосе по 50 css-px сверху вниз (кадр с картинками)
+    pub ink_bands: Vec<usize>,
+    /// тегов `<img>` в дереве
+    pub img_total: usize,
+    /// коробок с адресом картинки в первом экране
+    pub img_visible: usize,
+    /// из них раскодировано
+    pub img_decoded: usize,
+    /// точек кадра, которые изменили картинки (кадр с картинками против кадра без них)
+    pub img_ink_px: usize,
+}
+
+/// Рисует первый экран (прокрутка 0) без картинок и с ними, считает чернила по полосам и картинки.
+pub fn measure(page: &Page, s: &Scene, faces: &mut Typefaces) -> Measured {
+    let vh = viewport().1 as f32;
+    let vis: Vec<&String> = s.items.iter().filter(|x| visible(&x.2, 0.0, vh)).filter_map(|x| x.2.src.as_ref()).collect();
+    let loaded: Images = vis.iter().filter_map(|u| load_img(u).map(|i| (u.to_string(), i))).collect();
+    let (dw, dh) = device_size();
+    let (mut bare, mut with) = (vec![0u32; dw * dh], vec![0u32; dw * dh]);
+    paint_into(&mut bare, s, 0.0, faces, &HashMap::new());
+    paint_into(&mut with, s, 0.0, faces, &loaded);
+    let band = ((50.0 * test_dpr()).round() as usize).max(1);
+    let ink_bands = (0..dh.div_ceil(band))
+        .map(|r| {
+            let (a, b) = (r * band * dw, ((r + 1) * band).min(dh) * dw);
+            with[a..b].iter().filter(|&&c| c & 0xffffff != 0xffffff).count()
+        })
+        .collect();
+    Measured {
+        ink_bands,
+        img_total: page.dom.iter().filter(|d| d.tag == "img").count(),
+        img_visible: vis.len(),
+        img_decoded: loaded.len(),
+        img_ink_px: bare.iter().zip(&with).filter(|(a, b)| a != b).count(),
     }
 }
