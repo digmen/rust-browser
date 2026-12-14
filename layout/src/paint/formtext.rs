@@ -38,7 +38,8 @@ pub(super) fn inputs(dom: &[Node], st: &[Style], l: &L, fonts: &Fonts, env: &Env
             continue;
         }
         let lh = s.lh();
-        let mut pl = if s.border[3] > 0.0 { s.border[3] } else { 0.0 } + 4.0;
+        // отступ слева: рамка + padding-left (у поиска Википедии он большой, под иконку лупы)
+        let mut pl = s.border[3] + s.padding[3].or0(r.w);
         if is_button_input(d) {
             // надпись кнопки стоит по центру
             pl = ((r.w - fonts.width(&t, s.font_size, false)) / 2.0).max(0.0);
