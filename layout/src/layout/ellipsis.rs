@@ -34,7 +34,7 @@ impl<'a> L<'a> {
                 }
                 let budget = |me: &Self, i: usize| {
                     let s = &me.st[me.texts[i].node];
-                    limit - me.fonts.width(DOTS, s.font_size, s.bold)
+                    limit - me.fonts.width_face(DOTS, s.font_size, s.face())
                 };
                 let mut done = false;
                 for &i in &idx {
@@ -53,13 +53,13 @@ impl<'a> L<'a> {
                     for ch in self.texts[i].text.chars() {
                         let mut t = text.clone();
                         t.push(ch);
-                        if self.fonts.width(&t, s.font_size, s.bold) > room {
+                        if self.fonts.width_face(&t, s.font_size, s.face()) > room {
                             break;
                         }
                         text = t;
                     }
                     let text = text.trim_end().to_string() + DOTS;
-                    self.texts[i].w = self.fonts.width(&text, s.font_size, s.bold);
+                    self.texts[i].w = self.fonts.width_face(&text, s.font_size, s.face());
                     self.texts[i].text = text;
                     done = true;
                 }

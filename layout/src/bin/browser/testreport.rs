@@ -22,6 +22,7 @@ fn paint_into(buf: &mut [u32], s: &Scene, scroll: f32, faces: &mut Typefaces, im
         scroll,
         &faces.regular,
         &faces.bold,
+        &faces.metrics.extra,
         &mut faces.glyphs,
         images,
     )

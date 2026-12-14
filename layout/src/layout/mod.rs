@@ -37,10 +37,87 @@ pub struct TextFrag {
     pub text: String,
 }
 
+/// Лица шрифта по номеру (ключ кэша глифов и выбор начертания): обычный, полужирный, курсив, моно, моно полужирный.
+pub const F_REG: u8 = 0;
+pub const F_BOLD: u8 = 1;
+pub const F_ITALIC: u8 = 2;
+pub const F_MONO: u8 = 3;
+pub const F_MONO_BOLD: u8 = 4;
+/// запасной шрифт для символов, которых нет в основном (арабский, китайский, …)
+pub const F_FALLBACK: u8 = 5;
+
+const SYS_ITALIC: &str = "/System/Library/Fonts/Supplemental/Arial Italic.ttf";
+const SYS_MONO: &str = "/System/Library/Fonts/Supplemental/Courier New.ttf";
+const SYS_MONO_BOLD: &str = "/System/Library/Fonts/Supplemental/Courier New Bold.ttf";
+const SYS_FALLBACK: &str = "/System/Library/Fonts/Supplemental/Arial Unicode.ttf";
+
+/// Дополнительные лица. Нет файла — None, и вместо него берётся обычный или полужирный.
+#[derive(Default)]
+pub struct Extra {
+    pub italic: Option<FontVec>,
+    pub mono: Option<FontVec>,
+    pub mono_bold: Option<FontVec>,
+    pub fallback: Option<FontVec>,
+}
+
+fn sys_font(p: &str) -> Option<FontVec> {
+    FontVec::try_from_vec(std::fs::read(p).ok()?).ok()
+}
+
+impl Extra {
+    pub fn load() -> Extra {
+        Extra {
+            italic: sys_font(SYS_ITALIC),
+            mono: sys_font(SYS_MONO),
+            mono_bold: sys_font(SYS_MONO_BOLD),
+            fallback: sys_font(SYS_FALLBACK),
+        }
+    }
+}
+
+/// Номер лица по стилю текста.
+pub fn face_of(bold: bool, italic: bool, mono: bool) -> u8 {
+    match (mono, bold, italic) {
+        (true, true, _) => F_MONO_BOLD,
+        (true, false, _) => F_MONO,
+        (false, _, true) => F_ITALIC,
+        (false, true, false) => F_BOLD,
+        _ => F_REG,
+    }
+}
+
+/// Основной шрифт для номера лица. Если файла нет — обычный или полужирный.
+pub fn face_font<'a>(x: &'a Extra, reg: &'a FontVec, bold: &'a FontVec, face: u8) -> &'a FontVec {
+    fn or_else<'b>(o: &'b Option<FontVec>, d: &'b FontVec) -> &'b FontVec {
+        o.as_ref().unwrap_or(d)
+    }
+    match face {
+        F_BOLD => bold,
+        F_ITALIC => or_else(&x.italic, reg),
+        F_MONO => or_else(&x.mono, reg),
+        F_MONO_BOLD => or_else(&x.mono_bold, or_else(&x.mono, bold)),
+        _ => reg,
+    }
+}
+
+/// Шрифт для символа: основной, а если в нём нет символа — запасной (если он есть и знает символ).
+pub fn glyph_font<'a>(x: &'a Extra, main: &'a FontVec, ch: char) -> (&'a FontVec, u8, bool) {
+    if main.glyph_id(ch).0 == 0 {
+        if let Some(fb) = x.fallback.as_ref() {
+            if fb.glyph_id(ch).0 != 0 {
+                return (fb, F_FALLBACK, true);
+            }
+        }
+    }
+    (main, 0, false)
+}
+
 pub struct Fonts {
     reg: FontVec,
     bold: FontVec,
-    adv: RefCell<HashMap<(char, bool), f32>>,
+    /// курсив, моноширинный и запасной шрифт (читаются с диска вместе с обычным)
+    pub extra: Extra,
+    adv: RefCell<HashMap<(char, u8), f32>>,
 }
 
 impl Fonts {
@@ -52,17 +129,26 @@ impl Fonts {
     }
     pub fn from_files(reg: &str, bold: &str) -> Fonts {
         let load = |p: &str| FontVec::try_from_vec(std::fs::read(p).expect("нет шрифта")).unwrap();
-        Fonts { reg: load(reg), bold: load(bold), adv: RefCell::new(HashMap::new()) }
+        Fonts { reg: load(reg), bold: load(bold), extra: Extra::load(), adv: RefCell::new(HashMap::new()) }
     }
+    /// Ширина строки в обычном (bold = false) или полужирном начертании.
     pub fn width(&self, t: &str, fs: f32, bold: bool) -> f32 {
-        let f = if bold { &self.bold } else { &self.reg };
-        let upm = f.units_per_em().unwrap_or(2048.0);
+        self.width_face(t, fs, if bold { F_BOLD } else { F_REG })
+    }
+    /// Ширина строки в нужном лице (см. `face_of`), с учётом запасного шрифта.
+    pub fn width_face(&self, t: &str, fs: f32, face: u8) -> f32 {
         let mut c = self.adv.borrow_mut();
         let mut w = 0.0;
         for ch in t.chars() {
-            w += *c.entry((ch, bold)).or_insert_with(|| f.h_advance_unscaled(f.glyph_id(ch)) / upm);
+            w += *c.entry((ch, face)).or_insert_with(|| self.advance(ch, face));
         }
         w * fs
+    }
+    fn advance(&self, ch: char, face: u8) -> f32 {
+        let main = face_font(&self.extra, &self.reg, &self.bold, face);
+        let (f, _, _) = glyph_font(&self.extra, main, ch);
+        let upm = f.units_per_em().unwrap_or(2048.0);
+        f.h_advance_unscaled(f.glyph_id(ch)) / upm
     }
 }
 

@@ -3,12 +3,13 @@
 use super::cover::{corner_cov, put, Shape};
 use super::image::{Images, Img};
 use super::scene::{rgb, Item, Scene};
-use crate::layout::Rect;
+use crate::layout::{face_font, face_of, Extra, Rect};
 use crate::style::xform::{apply, invert, mul, Mat};
 use ab_glyph::FontVec;
 use std::collections::HashMap;
 
-pub type Glyphs = HashMap<(char, bool, u32), (i32, i32, usize, usize, Vec<u8>)>;
+/// кэш растровых глифов: (символ, лицо шрифта, размер × 64)
+pub type Glyphs = HashMap<(char, u8, u32), (i32, i32, usize, usize, Vec<u8>)>;
 pub struct Canvas<'a> {
     pub buf: &'a mut [u32],
     pub w: i32,
@@ -262,7 +263,7 @@ impl Canvas<'_> {
     }
 
     pub fn paint(&mut self, sc: &Scene, scroll: f32, fr: &FontVec, fb: &FontVec, cache: &mut Glyphs) -> (usize, usize) {
-        self.paint_with(sc, scroll, fr, fb, cache, &HashMap::new())
+        self.paint_with(sc, scroll, fr, fb, &Extra::default(), cache, &HashMap::new())
     }
 
     pub fn paint_with(
@@ -271,6 +272,7 @@ impl Canvas<'_> {
         scroll: f32,
         fr: &FontVec,
         fb: &FontVec,
+        ex: &Extra,
         cache: &mut Glyphs,
         imgs: &Images,
     ) -> (usize, usize) {
@@ -302,7 +304,10 @@ impl Canvas<'_> {
             while ti < sc.texts.len() && sc.texts[ti].0 == layer {
                 let t = &sc.texts[ti].2;
                 ti += 1;
-                ng += self.text(t, if t.fixed { 0.0 } else { scroll }, if t.bold { fb } else { fr }, cache);
+                let face = face_of(t.bold, t.italic, t.mono);
+                let main = face_font(ex, fr, fb, face);
+                let dy = if t.fixed { 0.0 } else { scroll };
+                ng += self.text_ex(t, dy, main, ex.fallback.as_ref(), face, cache);
             }
         }
         (nb, ng)

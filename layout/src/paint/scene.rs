@@ -62,6 +62,9 @@ pub struct Txt {
     pub t: String,
     pub fs: f32,
     pub bold: bool,
+    /// курсив и моноширинный шрифт (см. `layout::face_of`)
+    pub italic: bool,
+    pub mono: bool,
     pub c: [u8; 4],
     pub a: f32,
     pub clip: Rect,
@@ -271,6 +274,8 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
                 t: t.text.clone(),
                 fs: tr.1,
                 bold: s.bold,
+                italic: s.italic,
+                mono: s.mono,
                 c: s.color,
                 a: alpha[p] * s.color[3] as f32 / 255.0,
                 clip: clip[p],

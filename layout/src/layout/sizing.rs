@@ -162,12 +162,12 @@ impl<'a> L<'a> {
     pub(super) fn text_widths(&self, n: usize) -> (f32, f32) {
         let s = &self.st[n];
         let shown = super::inline::transform_text(&self.dom[n].text, s.text_transform);
-        let sp = self.fonts.width(" ", s.font_size, s.bold);
+        let sp = self.fonts.width_face(" ", s.font_size, s.face());
         let words: Vec<&str> = shown.split_whitespace().collect();
         if words.is_empty() {
             return (0.0, 0.0);
         }
-        let ws: Vec<f32> = words.iter().map(|w| self.fonts.width(w, s.font_size, s.bold)).collect();
+        let ws: Vec<f32> = words.iter().map(|w| self.fonts.width_face(w, s.font_size, s.face())).collect();
         let total = ws.iter().sum::<f32>() + sp * (ws.len() as f32 - 1.0);
         let min = if s.nowrap { total } else { ws.iter().cloned().fold(0.0, f32::max) };
         (min, total)
@@ -182,7 +182,7 @@ impl<'a> L<'a> {
                 return mn;
             }
             let s = &self.st[k];
-            let sp = self.fonts.width(" ", s.font_size, s.bold);
+            let sp = self.fonts.width_face(" ", s.font_size, s.face());
             let t = &self.dom[k].text;
             if mx == 0.0 {
                 // только пробелы

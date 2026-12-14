@@ -31,7 +31,7 @@ impl<'a> L<'a> {
             let s = &st[k];
             let shown = transform_text(&self.dom[k].text, s.text_transform);
             let t: &String = &shown;
-            let sp = self.fonts.width(" ", s.font_size, s.bold);
+            let sp = self.fonts.width_face(" ", s.font_size, s.face());
             let push_space = |out: &mut Vec<Pc>| {
                 if !matches!(out.last(), Some(Pc::Space { .. }) | None | Some(Pc::Br)) {
                     out.push(Pc::Space { w: sp });
@@ -45,7 +45,7 @@ impl<'a> L<'a> {
                     if !line.is_empty() {
                         out.push(Pc::Word {
                             t: line.to_string(),
-                            w: self.fonts.width(line, s.font_size, s.bold),
+                            w: self.fonts.width_face(line, s.font_size, s.face()),
                             node: k,
                         });
                     }
@@ -59,7 +59,7 @@ impl<'a> L<'a> {
                 }
                 let nonempty = !joined.is_empty();
                 if nonempty {
-                    out.push(Pc::Word { w: self.fonts.width(&joined, s.font_size, s.bold), t: joined, node: k });
+                    out.push(Pc::Word { w: self.fonts.width_face(&joined, s.font_size, s.face()), t: joined, node: k });
                 }
                 if t.ends_with(char::is_whitespace) && nonempty {
                     push_space(out);
@@ -75,7 +75,7 @@ impl<'a> L<'a> {
                     push_space(out);
                 }
                 first = false;
-                out.push(Pc::Word { t: wd.to_string(), w: self.fonts.width(wd, s.font_size, s.bold), node: k });
+                out.push(Pc::Word { t: wd.to_string(), w: self.fonts.width_face(wd, s.font_size, s.face()), node: k });
             }
             if t.ends_with(char::is_whitespace) && !first {
                 push_space(out);
@@ -318,7 +318,7 @@ impl<'a> L<'a> {
         let chars: Vec<(usize, char)> = t.char_indices().collect();
         let width = |n: usize| {
             let end = chars.get(n).map_or(t.len(), |c| c.0);
-            self.fonts.width(&t[..end], s.font_size, s.bold)
+            self.fonts.width_face(&t[..end], s.font_size, s.face())
         };
         // наибольшее число букв, помещающихся в `room` (бинарный поиск по ширине начала)
         let (mut lo, mut hi) = (0usize, chars.len());
@@ -337,7 +337,7 @@ impl<'a> L<'a> {
         }
         let at = chars[n].0;
         let (head, tail) = (t[..at].to_string(), t[at..].to_string());
-        let (hw, tw) = (width(n), self.fonts.width(&tail, s.font_size, s.bold));
+        let (hw, tw) = (width(n), self.fonts.width_face(&tail, s.font_size, s.face()));
         let node = *node;
         pcs[i] = Pc::Word { t: head, w: hw, node };
         pcs.insert(i + 1, Pc::Word { t: tail, w: tw, node });

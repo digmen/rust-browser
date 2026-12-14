@@ -21,6 +21,8 @@ pub fn draw_status(cv: &mut Canvas, font: &FontVec, glyphs: &mut Glyphs, text: &
             t: line,
             fs: 16.0,
             bold: is_error && n == 0,
+            italic: false,
+            mono: false,
             c: if is_error { ERROR_COLOR } else { NOTE_COLOR },
             a: 1.0,
             clip: Rect { x: 0.0, y: 0.0, w: 1e6, h: 1e6 },

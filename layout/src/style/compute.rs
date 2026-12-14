@@ -171,6 +171,8 @@ fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env:
     s.font_size = parent.font_size;
     s.line_height = parent.line_height;
     s.bold = parent.bold;
+    s.italic = parent.italic;
+    s.mono = parent.mono;
     s.color = parent.color;
     s.nowrap = parent.nowrap;
     s.pre = parent.pre;
@@ -221,6 +223,19 @@ fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env:
             "normal" | "lighter" => false,
             x => x.parse::<f32>().map(|w| w >= 500.0).unwrap_or(s.bold),
         };
+    }
+    if let Some(v) = kw(map, "font-style") {
+        s.italic = match v.as_str() {
+            "italic" | "oblique" => true,
+            "normal" => false,
+            _ => s.italic,
+        };
+    }
+    if let Some(v) = kw(map, "font-family") {
+        // моноширинным считаем первый шрифт списка, если это monospace или известный моно-шрифт
+        let first = v.split(',').next().unwrap_or("").trim().trim_matches(['\'', '"']).to_string();
+        s.mono = first == "monospace"
+            || ["courier", "menlo", "consolas", "monaco", "source code", "lucida console"].iter().any(|m| first.contains(*m));
     }
     if let Some(v) = kw(map, "color") {
         if let Some(col) = parse_color(&v, parent.color) {

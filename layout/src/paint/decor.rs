@@ -176,7 +176,7 @@ pub(super) fn markers(dom: &[Node], st: &[Style], l: &L, fonts: &Fonts, env: &En
             }
             kind => {
                 let t = label(kind, ordinal(dom, i));
-                let w = fonts.width(&t, fs, s.bold);
+                let w = fonts.width_face(&t, fs, s.face());
                 out.texts.push((
                     env.layer[i],
                     base_key + i,
@@ -185,6 +185,8 @@ pub(super) fn markers(dom: &[Node], st: &[Style], l: &L, fonts: &Fonts, env: &En
                         t,
                         fs,
                         bold: s.bold,
+                        italic: s.italic,
+                        mono: s.mono,
                         c: s.color,
                         a: env.alpha[i] * s.color[3] as f32 / 255.0,
                         clip: env.clip[i],
