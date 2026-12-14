@@ -3083,24 +3083,40 @@ function edit(el, inputType, data) {
 host.type = function (text) {
   for (const ch of String(text)) {
     const el = focused();
+    // перенос строки (вставка из буфера): в textarea — перенос, в однострочном поле — ничего
+    if (ch === '\n') { if (el[S.name] === 'textarea') edit(el, 'insertLineBreak', '\n'); continue; }
     if (keyEv(el, 'keydown', ch) && keyEv(el, 'keypress', ch)) edit(el, 'insertText', ch);
     keyEv(el, 'keyup', ch);
   }
   return 'ok';
 };
+// Tab: фокус на следующий элемент в порядке документа (поля, кнопки, ссылки)
+function moveFocus() {
+  const list = Array.from(document.querySelectorAll('input,select,textarea,button,a')).filter(x => attrGet(x, 'disabled') == null && (attrGet(x, 'type') || '').toLowerCase() !== 'hidden' && (x[S.name] !== 'a' || attrGet(x, 'href') != null));
+  if (!list.length) return;
+  const next = list[(list.indexOf(focused()) + 1) % list.length];
+  if (typeof next.focus === 'function') next.focus();
+}
 host.key = function (key) {
   const el = focused();
   const ok = keyEv(el, 'keydown', key);
   if (ok && key === 'Backspace') edit(el, 'deleteContentBackward', null);
+  if (ok && key === 'Tab') moveFocus();
+  if (ok && (key === 'ArrowDown' || key === 'ArrowUp') && el[S.name] === 'select') {
+    const i = el.selectedIndex + (key === 'ArrowDown' ? 1 : -1);
+    if (i >= 0 && i < el.querySelectorAll('option').length) { el.selectedIndex = i; fire(el, 'input', { bubbles: true, composed: true }); fire(el, 'change', { bubbles: true }); }
+  }
   if (ok && key === 'Enter') {
     keyEv(el, 'keypress', '\r');
-    const form = el && el.closest && el.closest('form');
-    if (editable(el) && el[S.name] === 'input' && form) {
-      fire(el, 'change', { bubbles: true });
-      if (fire(form, 'submit', { bubbles: true, cancelable: true, submitter: null }, G.SubmitEvent || Event)) {
-        const q = new URLSearchParams(); for (const f of form.querySelectorAll('input[name],textarea[name],select[name]')) if (!/^(submit|button|image|reset|file)$/i.test(attrGet(f, 'type') || '') && (!/^(checkbox|radio)$/i.test(attrGet(f, 'type') || '') || f.checked)) q.append(attrGet(f, 'name'), f.value);
-        const u = new URLp(attrGet(form, 'action') || PAGE.url, PAGE.url); u.search = q.toString(); navigate(u.href, false);
-      }
+    const tag = el[S.name], type = (attrGet(el, 'type') || '').toLowerCase();
+    if (tag === 'textarea') edit(el, 'insertLineBreak', '\n');
+    else if (tag === 'button' || (tag === 'input' && /^(submit|button|reset|image)$/.test(type))) {
+      // Enter на кнопке — то же, что щелчок по ней
+      if (fire(el, 'click', { bubbles: true, cancelable: true, composed: true, view: G, detail: 1 }, MouseEvent)) activate(el, 0, 0);
+    } else if (editable(el) && tag === 'input') {
+      // неявная отправка: Enter в поле формы отправляет форму
+      const form = el.closest && el.closest('form');
+      if (form) { fire(el, 'change', { bubbles: true }); submitForm(form, null); }
     }
   }
   keyEv(el, 'keyup', key);
