@@ -6474,6 +6474,7 @@ built-ins/Object/defineProperties/15.2.3.7-6-a-174.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-175.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-177.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-178.js
+built-ins/Object/defineProperties/15.2.3.7-6-a-179.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-18.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-180.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-181.js
@@ -7171,6 +7172,7 @@ built-ins/Object/defineProperty/15.2.3.6-4-179-1.js
 built-ins/Object/defineProperty/15.2.3.6-4-18.js
 built-ins/Object/defineProperty/15.2.3.6-4-181.js
 built-ins/Object/defineProperty/15.2.3.6-4-182.js
+built-ins/Object/defineProperty/15.2.3.6-4-183.js
 built-ins/Object/defineProperty/15.2.3.6-4-184.js
 built-ins/Object/defineProperty/15.2.3.6-4-185.js
 built-ins/Object/defineProperty/15.2.3.6-4-186.js
