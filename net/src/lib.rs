@@ -5,6 +5,8 @@ use std::sync::OnceLock;
 use std::time::Duration;
 use ureq::ResponseExt;
 
+pub mod charset;
+
 pub const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
 
 /// Самый большой ответ, который мы готовы держать в памяти.
@@ -15,7 +17,10 @@ const RETRIES: usize = 2;
 #[derive(Clone, Debug)]
 pub struct Resp { pub status: u16, pub url: String, pub headers: Vec<(String, String)>, pub body: Vec<u8> }
 impl Resp {
-    pub fn text(&self) -> String { String::from_utf8_lossy(&self.body).into_owned() }
+    /// Текст по кодировке, как в браузере (BOM, Content-Type, <meta> для HTML, иначе UTF-8).
+    pub fn text(&self) -> String { let ct = self.header("content-type").unwrap_or(""); charset::decode(&self.body, ct, charset::kind_of(ct)) }
+    /// Текст таблицы стилей: кодировка из @charset, если заголовок её не задал.
+    pub fn css_text(&self) -> String { charset::decode(&self.body, self.header("content-type").unwrap_or(""), charset::Kind::Css) }
     pub fn header(&self, k: &str) -> Option<&str> { self.headers.iter().find(|(a, _)| a.eq_ignore_ascii_case(k)).map(|(_, v)| v.as_str()) }
 }
 
