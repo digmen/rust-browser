@@ -60,25 +60,43 @@ pub fn run(url: &str, actions: Vec<String>) {
             chain.clear();
         }
         let target = if let Some(typed) = action.strip_prefix("nav:") {
-            // адрес из строки; «#…» и «?…» — относительно текущей страницы
-            let u = if typed.starts_with('#') || typed.starts_with('?') {
-                crate::url::resolve(&current, typed)
-            } else {
-                crate::url::from_input(typed)
-            };
+            // адрес из строки (как в адресной строке): «#…» и «?…» — относительно открытой страницы
+            let u = crate::url::from_input_on(&current, typed);
             if u.is_empty() {
                 println!("переход: пустой адрес");
                 continue;
             }
             println!("переход: «{typed}» → {u}");
+            if u != current && u.split('#').next() == current.split('#').next() {
+                // тот же документ, меняется только фрагмент: страницу не грузим, прокручиваем к якорю
+                history.push((current.clone(), scroll));
+                forward.clear();
+                current = u.clone();
+                println!("адресная строка: {current}");
+                if let Some(frag) = u.split_once('#').map(|x| x.1.to_string()).filter(|f| !f.is_empty()) {
+                    if let Some(y) = anchor_scroll(&frag, &page, &scene) {
+                        scroll = y;
+                    }
+                } else {
+                    scroll = 0.0;
+                }
+                scene = show(&page, &mut faces, &View { scroll, boxes: boxes.clone() });
+                continue;
+            }
             if u != current {
                 history.push((current.clone(), scroll));
                 forward.clear();
             }
             restore = 0.0;
             Some(u)
-        } else if let Some(n) = action.strip_prefix("auto:") {
-            // страница сама перешла на n (скрипт): как у окна, с пределом и защитой от петли
+        } else if let Some(raw) = action.strip_prefix("auto:") {
+            // страница сама перешла (скрипт или мета-обновление): как у окна, с пределом и защитой от петли;
+            // «=» — замена записи истории (location.replace), новой записи нет
+            let (replace, n) = crate::url::nav_request(raw);
+            if !crate::url::openable(n) {
+                println!("переход на {n} окно не открывает");
+                continue;
+            }
             if let Some(why) = crate::url::chain_problem(&chain, &current, n) {
                 println!("переход на {n} остановлен: {why}");
                 (src, rx, page) = failed(n, &why);
@@ -86,10 +104,12 @@ pub fn run(url: &str, actions: Vec<String>) {
                 continue;
             }
             chain.push(n.to_string());
-            history.push((current.clone(), scroll));
-            forward.clear();
+            if !replace {
+                history.push((current.clone(), scroll));
+                forward.clear();
+            }
             restore = 0.0;
-            println!("страница сама переходит: {n}");
+            println!("страница сама переходит{}: {n}", if replace { " (замена записи)" } else { "" });
             Some(n.to_string())
         } else if action == "back" {
             let Some((u, y)) = history.pop() else {
@@ -181,17 +201,30 @@ pub fn run(url: &str, actions: Vec<String>) {
         scene = show(&page, &mut faces, &View { scroll, boxes: boxes.clone() });
         // переход на якорь (#раздел): прокрутка к элементу, как в окне
         if let Some(frag) = current.split_once('#').map(|(_, f)| f.to_string()).filter(|f| moved && !f.is_empty()) {
-            match page.dom.iter().position(|x| x.attr("id") == Some(frag.as_str())) {
-                Some(n) => match scene.ids.iter().find(|(i, _)| *i == n) {
-                    Some((_, y)) => {
-                        scroll = *y;
-                        println!("якорь #{frag}: прокрутка {y:.0}");
-                        scene = show(&page, &mut faces, &View { scroll, boxes: boxes.clone() });
-                    }
-                    None => println!("якорь #{frag}: у элемента нет места на странице"),
-                },
-                None => println!("якорь #{frag}: элемента нет"),
+            if let Some(y) = anchor_scroll(&frag, &page, &scene) {
+                scroll = y;
+                scene = show(&page, &mut faces, &View { scroll, boxes: boxes.clone() });
             }
+        }
+    }
+}
+
+/// Якорь (#раздел): прокрутка к элементу с таким id, как в окне. `None` — прокрутку не меняем.
+fn anchor_scroll(frag: &str, page: &Page, scene: &Scene) -> Option<f32> {
+    match page.dom.iter().position(|x| x.attr("id") == Some(frag)) {
+        Some(n) => match scene.ids.iter().find(|(i, _)| *i == n) {
+            Some((_, y)) => {
+                println!("якорь #{frag}: прокрутка {y:.0}");
+                Some(*y)
+            }
+            None => {
+                println!("якорь #{frag}: у элемента нет места на странице");
+                None
+            }
+        },
+        None => {
+            println!("якорь #{frag}: элемента нет");
+            None
         }
     }
 }
@@ -217,23 +250,34 @@ fn open_page(url: &str, faces: &mut Typefaces, t0: Instant) -> (Box<dyn PageSour
             return (s, r, p, None);
         }
     };
-    let mut page = match first_frame(&rx, faces, t0) {
+    let (mut page, mut asked) = match first_frame(&rx, faces, t0) {
         Ok(p) => p,
         Err(why) => {
             let (s, r, p) = failed(url, &why);
             return (s, r, p, None);
         }
     };
+    // мета-обновление первого кадра: как в окне, «=» — замена записи
+    if asked.is_none() {
+        if let Some((secs, to)) = crate::url::meta_refresh(&page.dom, &page.url) {
+            if crate::url::openable(&to) {
+                println!("обновление через {secs} с: {to}");
+                if secs > 0.0 {
+                    std::thread::sleep(Duration::from_secs_f64(secs.min(86_400.0)));
+                }
+                asked = Some(format!("={to}"));
+            }
+        }
+    }
     src.set_idle();
     src.pump(0.0);
-    let mut asked = None;
     wait_done(&rx, &mut *src, &mut page, t0, &mut asked);
     (src, rx, page, asked)
 }
 
 /// Ждёт первый кадр (он приходит без DONE), попутно показывая ход загрузки.
 /// `Err` — причина, по которой страницы не будет (покажем страницу ошибки).
-fn first_frame(rx: &Receiver<Event>, faces: &mut Typefaces, t0: Instant) -> Result<Page, String> {
+fn first_frame(rx: &Receiver<Event>, faces: &mut Typefaces, t0: Instant) -> Result<(Page, Option<String>), String> {
     let mut load = Load::default();
     let mut last_bar = 0u64;
     loop {
@@ -246,7 +290,9 @@ fn first_frame(rx: &Receiver<Event>, faces: &mut Typefaces, t0: Instant) -> Resu
                     f.page.dom.len(),
                     f.url
                 );
-                return Ok(f.page);
+                // переход, который страница запросила уже при загрузке (скрипт), тоже нужно выполнить
+                let asked = f.nav.iter().find(|n| *n != "reload").cloned();
+                return Ok((f.page, asked));
             }
             Ok(Event::Gone) => return Err(crate::engine::failure_reason(None)),
             Ok(Event::Prog(p)) => {

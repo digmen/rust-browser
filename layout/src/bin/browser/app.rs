@@ -39,6 +39,8 @@ pub enum Ev {
     Scene(Built),
     /// сцену задания (номер) не удалось построить даже со второй попытки
     SceneFailed(u64),
+    /// отложенный переход страницы (мета-обновление с задержкой); число — поколение открытия
+    Nav(u32, String),
 }
 
 /// Шаг колеса мыши (строка) в пикселях.
@@ -208,12 +210,29 @@ impl App {
     /// Тот же адрес, что открыт сейчас, — это «обновить».
     fn navigate(&mut self, url: &str) {
         self.nav_chain.clear();
+        // тот же документ, меняется только #фрагмент: страницу не перезагружаем, прокручиваем к якорю
+        let same_doc = url.split('#').next() == self.url.split('#').next();
+        if same_doc && url != self.url && self.page.is_some() && !self.url.is_empty() {
+            self.history.push(Visit { url: self.url.clone(), scroll: self.scroll });
+            self.forward.clear();
+            self.url = url.to_string();
+            self.anchor = url.split_once('#').map(|x| x.1.to_string()).filter(|f| !f.is_empty());
+            if self.anchor.is_none() {
+                self.scroll = 0.0;
+            }
+            self.dirty = true;
+            self.redraw();
+            return;
+        }
         self.open(url, url != self.url);
     }
 
     /// Переход, который запросила сама страница (скрипт): не дальше `NAV_CHAIN_LIMIT` шагов подряд
     /// и не по кругу. Иначе показываем страницу ошибки, адрес и история не меняются.
-    fn auto_nav(&mut self, next: String) {
+    /// `raw` с префиксом `=` — замена текущей записи истории (location.replace, мета-обновление).
+    fn auto_nav(&mut self, raw: &str) {
+        let (replace, next) = url::nav_request(raw);
+        let next = next.to_string();
         if let Some(why) = url::chain_problem(&self.nav_chain, &self.url, &next) {
             // движок прежней страницы больше не нужен; его события из старого открытия игнорируем
             self.source = None;
@@ -222,7 +241,16 @@ impl App {
             return;
         }
         self.nav_chain.push(next.clone());
-        self.open(&next, true);
+        self.open(&next, !replace);
+    }
+
+    /// «Остановить» (Cmd+.): страница, которая ещё грузится, больше не ждётся. Движок закрывается.
+    fn stop(&mut self) {
+        if self.page.is_none() && self.source.is_some() {
+            self.source = None;
+            self.gen += 1;
+            self.show_error(source::error_frame(&self.url, "загрузка остановлена"));
+        }
     }
 
     /// «Назад»: возвращаемся на прежний адрес и на ту же прокрутку, с которой ушли.
@@ -290,10 +318,30 @@ impl App {
     /// Пришёл новый кадр страницы (или просьба перейти по адресу).
     fn on_frame(&mut self, f: source::Frame) {
         let first = self.page.is_none();
-        if let Some(n) = f.nav.into_iter().next() {
-            if n != "reload" {
-                self.auto_nav(n);
+        // страница просит перейти (скрипт): адрес, который окно не открывает, просто игнорируем
+        let asked = f.nav.iter().find(|n| *n != "reload").cloned();
+        if let Some(n) = asked {
+            if url::openable(url::nav_request(&n).1) {
+                self.auto_nav(&n);
                 return;
+            }
+        }
+        // мета-обновление первого кадра: сразу (задержка 0) или через заданное время
+        if first {
+            if let Some((secs, to)) = url::meta_refresh(&f.page.dom, &f.url) {
+                let raw = format!("={to}");
+                if url::openable(&to) {
+                    if secs <= 0.0 {
+                        self.auto_nav(&raw);
+                        return;
+                    }
+                    let (proxy, gen) = (self.proxy.clone(), self.gen);
+                    let wait = Duration::from_secs_f64(secs.min(86_400.0));
+                    std::thread::spawn(move || {
+                        std::thread::sleep(wait);
+                        let _ = proxy.send_event(Ev::Nav(gen, raw));
+                    });
+                }
             }
         }
         if self.page.is_none() {
@@ -405,6 +453,11 @@ impl ApplicationHandler<Ev> for App {
     fn user_event(&mut self, _: &ActiveEventLoop, ev: Ev) {
         match ev {
             Ev::Source(gen, e) if gen == self.gen => self.on_source_event(e),
+            // отложенное обновление — по таймеру, а не цепочкой переходов: счётчик цепочки сбрасываем
+            Ev::Nav(gen, raw) if gen == self.gen => {
+                self.nav_chain.clear();
+                self.auto_nav(&raw);
+            }
             Ev::Scene(b) => self.on_scene_built(b),
             Ev::SceneFailed(seq) => self.on_scene_failed(seq),
             Ev::Img(u, Some(im)) => {
