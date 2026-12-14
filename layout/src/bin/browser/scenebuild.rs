@@ -102,6 +102,7 @@ impl SceneBuilder {
                         vw: job.vw,
                         vh: job.vh,
                         sc: job.sc,
+                        view: job.view.clone(),
                     };
                     let retry = retry.clone();
                     std::thread::spawn(move || {

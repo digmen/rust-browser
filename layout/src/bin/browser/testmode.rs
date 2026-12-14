@@ -82,7 +82,7 @@ pub fn run(url: &str, actions: Vec<String>) {
             if let Some(why) = crate::url::chain_problem(&chain, &current, n) {
                 println!("переход на {n} остановлен: {why}");
                 (src, rx, page) = failed(n, &why);
-                scene = show(&page, &mut faces, scroll);
+                scene = show(&page, &mut faces, &View { scroll, boxes: boxes.clone() });
                 continue;
             }
             chain.push(n.to_string());
