@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>a_table_widths</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;line-height:20px;color:#000}
+#c{position:relative;box-sizing:border-box;width:800px;height:600px;padding-top:1px;background:#fff}
+table{border-spacing:0;margin:20px;background:#eee}
+td{padding:10px;height:30px}
+.a{width:600px}
+.a td:nth-child(1){width:100px;background:#e53935}.a td:nth-child(2){width:200px;background:#43a047}.a td:nth-child(3){background:#1e88e5}
+.f{table-layout:fixed;width:500px}
+.f td:nth-child(1){width:50px;background:#fdd835}.f td:nth-child(2){width:150px;background:#8e24aa}.f td:nth-child(3){background:#fb8c00}
+</style>
+</head>
+<body>
+<div id="c" class="t">
+<table class="a t"><tr class="t"><td class="t">1</td><td class="t">2</td><td class="t">3</td></tr></table>
+<table class="f t"><tr class="t"><td class="t">1</td><td class="t">2</td><td class="t">3</td></tr></table>
+</div>
+</body>
+</html>

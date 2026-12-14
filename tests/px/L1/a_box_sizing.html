@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>a_box_sizing</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;line-height:20px;color:#000}
+#c{position:relative;box-sizing:border-box;width:800px;height:600px;padding-top:1px;background:#fff}
+.b{margin:10px 0 10px 20px;background:#fdd835;width:200px;height:50px;padding:20px;border:5px solid #e53935}
+.cb{box-sizing:content-box}.bb{box-sizing:border-box}
+.m{background:#fdd835;border-color:#1e88e5;padding:0 10px 0 30px;border-width:2px 8px}
+</style>
+</head>
+<body>
+<div id="c" class="t">
+<div class="b cb t">content-box</div>
+<div class="b bb t">border-box</div>
+<div class="b bb m t">border-box, padding</div>
+<div class="b cb m t">content-box, padding</div>
+</div>
+</body>
+</html>

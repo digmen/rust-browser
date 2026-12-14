@@ -1,0 +1,110 @@
+{
+ "meta": {
+  "chrome_version": "Chrome/158.0.8127.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "platform": "darwin",
+  "ready": "ok"
+ },
+ "url_final": "tests/px/L1/a_float_clear.html",
+ "title": "a_float_clear",
+ "nodes": 30,
+ "nodes_elements": 14,
+ "nodes_text": 15,
+ "doc_h": 600,
+ "doc_w": 800,
+ "selectors": {
+  "#c": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    }
+   ]
+  },
+  ".t": {
+   "count": 8,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 21,
+     "w": 508,
+     "h": 8
+    },
+    {
+     "tag": "div",
+     "x": 24,
+     "y": 25,
+     "w": 100,
+     "h": 80
+    },
+    {
+     "tag": "div",
+     "x": 424,
+     "y": 25,
+     "w": 100,
+     "h": 60
+    },
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 105,
+     "w": 800,
+     "h": 40
+    },
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 155,
+     "w": 800,
+     "h": 30
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 205,
+     "w": 508,
+     "h": 78
+    },
+    {
+     "tag": "div",
+     "x": 24,
+     "y": 209,
+     "w": 100,
+     "h": 70
+    }
+   ]
+  }
+ },
+ "text_first_viewport": "x",
+ "text_rects": [
+  {
+   "text": "x",
+   "rects": [
+    {
+     "x": 0,
+     "y": 106,
+     "w": 8,
+     "h": 18
+    }
+   ]
+  }
+ ],
+ "js_errors": []
+}

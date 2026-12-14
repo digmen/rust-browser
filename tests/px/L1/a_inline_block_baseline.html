@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>a_inline_block_baseline</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;line-height:20px;color:#000}
+#c{position:relative;box-sizing:border-box;width:800px;height:600px;padding-top:1px;background:#fff}
+.l{margin:20px;width:700px;background:#eee}
+.i{display:inline-block;width:60px;background:#e53935}
+.e{height:40px}.t1{background:#43a047;height:30px;overflow:hidden}.t2{background:#1e88e5;line-height:20px}.t3{background:#fdd835;height:50px}
+</style>
+</head>
+<body>
+<div id="c" class="t">
+<div class="l t">x<span class="i e t"></span>x<span class="i t1 t">Ab</span>x<span class="i t2 t">Ab<br>Cd</span>x<span class="i t3 t">Ab</span>x</div>
+<div class="l t" style="line-height:40px">x<span class="i e t" style="background:#8e24aa"></span>x<span class="i t3 t">Ab</span></div>
+</div>
+</body>
+</html>

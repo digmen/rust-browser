@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>a_flex_align</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;line-height:20px;color:#000}
+#c{position:relative;box-sizing:border-box;width:800px;height:600px;padding-top:1px;background:#fff}
+.r{display:flex;width:700px;height:100px;margin:10px 20px;background:#eee}
+.r>div{width:80px;background:#e53935}
+.r>div:nth-child(1){height:30px}.r>div:nth-child(2){height:50px;background:#43a047}.r>div:nth-child(3){height:70px;background:#1e88e5}
+.r>div.s{align-self:flex-end;background:#fdd835}
+.a1{align-items:flex-start}.a2{align-items:center}.a3{align-items:flex-end}
+.a4>div{height:auto!important}
+</style>
+</head>
+<body>
+<div id="c" class="t">
+<div class="r a1 t"><div class="t">1</div><div class="t">2</div><div class="t">3</div></div>
+<div class="r a2 t"><div class="t">1</div><div class="t">2</div><div class="t">3</div></div>
+<div class="r a3 t"><div class="t">1</div><div class="t">2</div><div class="t">3</div></div>
+<div class="r a4 t"><div class="t">1</div><div class="t">2</div><div class="t">3</div></div>
+<div class="r a1 t"><div class="t">1</div><div class="t">2</div><div class="s t">3</div></div>
+</div>
+</body>
+</html>

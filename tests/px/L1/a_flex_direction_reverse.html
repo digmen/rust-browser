@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>a_flex_direction_reverse</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;line-height:20px;color:#000}
+#c{position:relative;box-sizing:border-box;width:800px;height:600px;padding-top:1px;background:#fff}
+.r{display:flex;width:700px;margin:20px;background:#eee;height:100px}
+.rr{flex-direction:row-reverse}
+.cr{flex-direction:column-reverse;height:300px;width:200px}
+.r>div{background:#e53935}
+.r>div:nth-child(2){background:#43a047}.r>div:nth-child(3){background:#1e88e5}
+.r>div:nth-child(1){width:100px;height:40px}.r>div:nth-child(2){width:150px;height:60px}.r>div:nth-child(3){width:80px;height:50px}
+.cr>div:nth-child(1){width:100px;height:40px}.cr>div:nth-child(2){width:150px;height:60px}.cr>div:nth-child(3){width:80px;height:50px}
+</style>
+</head>
+<body>
+<div id="c" class="t">
+<div class="r rr t"><div class="t">1</div><div class="t">2</div><div class="t">3</div></div>
+<div class="r cr t"><div class="t">1</div><div class="t">2</div><div class="t">3</div></div>
+</div>
+</body>
+</html>

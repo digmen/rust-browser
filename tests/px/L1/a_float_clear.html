@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>a_float_clear</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;line-height:20px;color:#000}
+#c{position:relative;box-sizing:border-box;width:800px;height:600px;padding-top:1px;background:#fff}
+.f1{float:left;width:100px;height:80px;background:#e53935}
+.f2{float:right;width:100px;height:60px;background:#43a047}
+.cl{clear:both;height:40px;background:#1e88e5}
+.cl2{clear:left;height:30px;background:#fdd835;margin-top:10px}
+.nb{width:500px;border:4px solid #333;margin:20px;padding:0}
+.bfc{overflow:hidden;width:500px;border:4px solid #333;margin:20px}
+.f3{float:left;width:100px;height:70px;background:#8e24aa}
+</style>
+</head>
+<body>
+<div id="c" class="t">
+<div class="nb t"><div class="f1 t"></div><div class="f2 t"></div></div>
+<div class="cl t">x</div>
+<div class="cl2 t"></div>
+<div class="bfc t"><div class="f3 t"></div></div>
+</div>
+</body>
+</html>
