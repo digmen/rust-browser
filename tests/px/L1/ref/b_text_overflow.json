@@ -1,0 +1,199 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/158.0.8127.36",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1029,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "tests/px/L1/b_text_overflow.html",
+ "title": "text-overflow",
+ "nodes": 30,
+ "nodes_elements": 11,
+ "nodes_text": 18,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 19,
+ "selectors": {
+  "div": {
+   "count": 5,
+   "rects": [
+    {
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "x": 20,
+     "y": 0,
+     "w": 268,
+     "h": 32
+    },
+    {
+     "x": 20,
+     "y": 48,
+     "w": 268,
+     "h": 32
+    },
+    {
+     "x": 20,
+     "y": 96,
+     "w": 128,
+     "h": 32
+    },
+    {
+     "x": 20,
+     "y": 144,
+     "w": 268,
+     "h": 32
+    }
+   ]
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "span": {
+   "count": 0,
+   "rects": []
+  },
+  "h1": {
+   "count": 0,
+   "rects": []
+  },
+  "svg": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "rect": {
+   "count": 0,
+   "rects": []
+  },
+  "circle": {
+   "count": 0,
+   "rects": []
+  },
+  "ellipse": {
+   "count": 0,
+   "rects": []
+  },
+  "path": {
+   "count": 0,
+   "rects": []
+  },
+  "line": {
+   "count": 0,
+   "rects": []
+  },
+  "text": {
+   "count": 0,
+   "rects": []
+  },
+  "i": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "Ellipsis: this line is much longer than the box Clip: this line is much longer than the box Short box with long text inside Fits",
+ "text_rects": [
+  {
+   "text": "Ellipsis: this line is much longer than the box",
+   "rects": [
+    {
+     "x": 24,
+     "y": 4,
+     "w": 352.95,
+     "h": 24
+    },
+    {
+     "x": 24,
+     "y": 4,
+     "w": 243.55,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "Clip: this line is much longer than the box",
+   "rects": [
+    {
+     "x": 24,
+     "y": 52,
+     "w": 327.14,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "Short box with long text inside",
+   "rects": [
+    {
+     "x": 24,
+     "y": 100,
+     "w": 240.86,
+     "h": 24
+    },
+    {
+     "x": 24,
+     "y": 100,
+     "w": 105.06,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "Fits",
+   "rects": [
+    {
+     "x": 24,
+     "y": 148,
+     "w": 29.48,
+     "h": 24
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "js_errors": {
+  "count": 0,
+  "items": []
+ },
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 516301
+ },
+ "png": {
+  "file": "b_text_overflow.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "1726068b812b0f66c33b4bb1a5e51d7079bbec850f834246ccf4a6a821a92ba3"
+ },
+ "schema_version": 1,
+ "engine": "chrome",
+ "viewport": {
+  "w": 800,
+  "h": 600
+ },
+ "dpr": 1,
+ "engine_version": "Chrome/158.0.8127.36"
+}

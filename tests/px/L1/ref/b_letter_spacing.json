@@ -1,0 +1,188 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/158.0.8127.36",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1025,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "tests/px/L1/b_letter_spacing.html",
+ "title": "letter-spacing",
+ "nodes": 30,
+ "nodes_elements": 11,
+ "nodes_text": 18,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 14,
+ "selectors": {
+  "div": {
+   "count": 1,
+   "rects": [
+    {
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    }
+   ]
+  },
+  "p": {
+   "count": 4,
+   "rects": [
+    {
+     "x": 20,
+     "y": 0,
+     "w": 780,
+     "h": 37
+    },
+    {
+     "x": 20,
+     "y": 57,
+     "w": 780,
+     "h": 37
+    },
+    {
+     "x": 20,
+     "y": 114,
+     "w": 780,
+     "h": 37
+    },
+    {
+     "x": 20,
+     "y": 171,
+     "w": 780,
+     "h": 37
+    }
+   ]
+  },
+  "span": {
+   "count": 0,
+   "rects": []
+  },
+  "h1": {
+   "count": 0,
+   "rects": []
+  },
+  "svg": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "rect": {
+   "count": 0,
+   "rects": []
+  },
+  "circle": {
+   "count": 0,
+   "rects": []
+  },
+  "ellipse": {
+   "count": 0,
+   "rects": []
+  },
+  "path": {
+   "count": 0,
+   "rects": []
+  },
+  "line": {
+   "count": 0,
+   "rects": []
+  },
+  "text": {
+   "count": 0,
+   "rects": []
+  },
+  "i": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "Spacing normal Spacing 2px Spacing 6px Spacing minus 1px",
+ "text_rects": [
+  {
+   "text": "Spacing normal",
+   "rects": [
+    {
+     "x": 20,
+     "y": 0,
+     "w": 194.56,
+     "h": 37
+    }
+   ]
+  },
+  {
+   "text": "Spacing 2px",
+   "rects": [
+    {
+     "x": 20,
+     "y": 57,
+     "w": 174.41,
+     "h": 37
+    }
+   ]
+  },
+  {
+   "text": "Spacing 6px",
+   "rects": [
+    {
+     "x": 20,
+     "y": 114,
+     "w": 218.41,
+     "h": 37
+    }
+   ]
+  },
+  {
+   "text": "Spacing minus 1px",
+   "rects": [
+    {
+     "x": 20,
+     "y": 171,
+     "w": 219,
+     "h": 37
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "js_errors": {
+  "count": 0,
+  "items": []
+ },
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 516123
+ },
+ "png": {
+  "file": "b_letter_spacing.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "d5f82a5249f423be75c947e40caa7ec34b9acc8b1e5e668ca3d657de7e4712ad"
+ },
+ "schema_version": 1,
+ "engine": "chrome",
+ "viewport": {
+  "w": 800,
+  "h": 600
+ },
+ "dpr": 1,
+ "engine_version": "Chrome/158.0.8127.36"
+}

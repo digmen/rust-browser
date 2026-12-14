@@ -1,0 +1,246 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/158.0.8127.36",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1026,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "tests/px/L1/b_white_space.html",
+ "title": "white-space",
+ "nodes": 33,
+ "nodes_elements": 12,
+ "nodes_text": 20,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 20,
+ "selectors": {
+  "div": {
+   "count": 6,
+   "rects": [
+    {
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "x": 20,
+     "y": 0,
+     "w": 310,
+     "h": 48
+    },
+    {
+     "x": 20,
+     "y": 58,
+     "w": 310,
+     "h": 29
+    },
+    {
+     "x": 20,
+     "y": 97,
+     "w": 310,
+     "h": 48
+    },
+    {
+     "x": 20,
+     "y": 155,
+     "w": 310,
+     "h": 67
+    },
+    {
+     "x": 20,
+     "y": 232,
+     "w": 310,
+     "h": 67
+    }
+   ]
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "span": {
+   "count": 0,
+   "rects": []
+  },
+  "h1": {
+   "count": 0,
+   "rects": []
+  },
+  "svg": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "rect": {
+   "count": 0,
+   "rects": []
+  },
+  "circle": {
+   "count": 0,
+   "rects": []
+  },
+  "ellipse": {
+   "count": 0,
+   "rects": []
+  },
+  "path": {
+   "count": 0,
+   "rects": []
+  },
+  "line": {
+   "count": 0,
+   "rects": []
+  },
+  "text": {
+   "count": 0,
+   "rects": []
+  },
+  "i": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "normal: many spaces and a newline, plus some more words to wrap around nowrap: many spaces and a newline, plus some more words to wrap around pre: many spaces and a newline pre-wrap: many spaces and a newline, plus some more words to wrap around pre-line: many spaces and a newline, plus some more words to wrap around",
+ "text_rects": [
+  {
+   "text": "normal: many spaces and a newline, plus some more words to wrap around",
+   "rects": [
+    {
+     "x": 25,
+     "y": 5,
+     "w": 292.55,
+     "h": 19
+    },
+    {
+     "x": 25,
+     "y": 24,
+     "w": 171.05,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "nowrap: many spaces and a newline, plus some more words to wrap around",
+   "rects": [
+    {
+     "x": 25,
+     "y": 63,
+     "w": 469.5,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "pre: many spaces and a newline",
+   "rects": [
+    {
+     "x": 25,
+     "y": 102,
+     "w": 126.55,
+     "h": 19
+    },
+    {
+     "x": 25,
+     "y": 121,
+     "w": 85.39,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "pre-wrap: many spaces and a newline, plus some more words to wrap around",
+   "rects": [
+    {
+     "x": 25,
+     "y": 160,
+     "w": 160.88,
+     "h": 19
+    },
+    {
+     "x": 25,
+     "y": 179,
+     "w": 283.66,
+     "h": 19
+    },
+    {
+     "x": 308.66,
+     "y": 179,
+     "w": 3.47,
+     "h": 19
+    },
+    {
+     "x": 25,
+     "y": 198,
+     "w": 43.55,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "pre-line: many spaces and a newline, plus some more words to wrap around",
+   "rects": [
+    {
+     "x": 25,
+     "y": 237,
+     "w": 135.03,
+     "h": 19
+    },
+    {
+     "x": 25,
+     "y": 256,
+     "w": 283.66,
+     "h": 19
+    },
+    {
+     "x": 25,
+     "y": 275,
+     "w": 43.55,
+     "h": 19
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "js_errors": {
+  "count": 0,
+  "items": []
+ },
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 516560
+ },
+ "png": {
+  "file": "b_white_space.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "17a82f7f6291ad9bd1dac829fddd11c0bfb6c10c23b372dc9443d78bd229b345"
+ },
+ "schema_version": 1,
+ "engine": "chrome",
+ "viewport": {
+  "w": 800,
+  "h": 600
+ },
+ "dpr": 1,
+ "engine_version": "Chrome/158.0.8127.36"
+}
