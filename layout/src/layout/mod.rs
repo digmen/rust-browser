@@ -20,6 +20,7 @@ use ab_glyph::{Font, FontVec};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
+use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Rect {
@@ -222,10 +223,23 @@ impl Fonts {
         let face = resolve_face(&self.extra, face);
         let mut c = self.adv.borrow_mut();
         let mut w = 0.0;
-        for ch in t.chars() {
-            w += *c.entry((ch, face)).or_insert_with(|| self.advance(ch, face));
+        for g in t.graphemes(true) {
+            let mut it = g.chars();
+            match (it.next(), it.next()) {
+                (Some(ch), None) => w += *c.entry((ch, face)).or_insert_with(|| self.advance(ch, face)),
+                _ => w += self.cluster_advance(g, face),
+            }
         }
         w * fs
+    }
+    /// Ширина кластера из нескольких символов (em): цветной глиф целиком (флаг, клавиша, оттенок), иначе сумма символов.
+    fn cluster_advance(&self, g: &str, face: u8) -> f32 {
+        if let Some(e) = self.extra.emoji.as_ref() {
+            if let Some(a) = e.cluster_advance_em(g) {
+                return a;
+            }
+        }
+        g.chars().map(|ch| self.advance(ch, face)).sum()
     }
     fn advance(&self, ch: char, face: u8) -> f32 {
         if crate::paint::emoji::is_zero_width(ch) {

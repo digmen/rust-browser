@@ -17,6 +17,8 @@ wuff = { version = "0.2", default-features = false, features = ["brotli"] }
 # цветные эмодзи Apple: таблица sbix (растровые PNG), файл читается через mmap
 ttf-parser = "0.25"
 memmap2 = "0.9"
+# графемные кластеры (эмодзи из нескольких символов: флаги, клавиши, ZWJ, оттенки кожи), без зависимостей
+unicode-segmentation = "1"
 
 [[bin]]
 name = "yt-layout"

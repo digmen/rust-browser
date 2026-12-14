@@ -1,9 +1,16 @@
-//! Цветные эмодзи Apple: таблица sbix (растровые PNG) из системного `Apple Color Emoji.ttc`.
+//! Цветные эмодзи Apple: растровые PNG из таблицы sbix системного `Apple Color Emoji.ttc`.
 //! Файл большой (около 180 МБ), поэтому читается через mmap, а не целиком в память.
+//!
+//! Составные эмодзи (флаги, клавиши, оттенки кожи, ZWJ-последовательности) шрифт отдаёт одним глифом,
+//! только лигатуры лежат в таблице morx, а не в GSUB. Поэтому глиф ищется по имени в таблице post:
+//! `u1F1F0_u1F1EC` (флаг КГ), `u0031_u20E3` (клавиша 1), `u1F44D.3` (👍 с 3-м оттенком кожи),
+//! `u1F9D1_u1F4BB.0` (🧑‍💻). Если глифа с таким именем нет, кластер рисуется по символам, как раньше.
 
 use image::{imageops::FilterType, ImageFormat};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fs::File;
-use ttf_parser::{Face, RasterImageFormat};
+use ttf_parser::{Face, GlyphId, RasterImageFormat};
 
 pub const SYS_EMOJI: &str = "/System/Library/Fonts/Apple Color Emoji.ttc";
 
@@ -12,6 +19,8 @@ const STRIKE_PPEM: u16 = 160;
 
 pub struct Emoji {
     data: memmap2::Mmap,
+    /// Кластер → глиф (None — глифа нет). Один и тот же кластер приходит на каждом кадре.
+    names: RefCell<HashMap<String, Option<GlyphId>>>,
 }
 
 /// Символы без ширины и без рисунка: вариационные селекторы, соединитель, клавиша.
@@ -48,6 +57,26 @@ pub fn wanted(ch: char, main_has_glyph: bool) -> bool {
     is_emoji(ch) && (ch as u32 >= 0x1F000 || !main_has_glyph)
 }
 
+/// Имена глифов для кластера в порядке проверки: `основа.N`, затем `основа`.
+/// Основа — кодовые точки кластера в верхнем регистре через `_`, без селекторов вариантов (FE0E/FE0F)
+/// и соединителя (200D). Оттенок кожи (1F3FB–1F3FF) не входит в основу: его номер (1–5) идёт после точки.
+pub fn glyph_names(cluster: &str) -> Vec<String> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut skin = 0u32;
+    for ch in cluster.chars() {
+        match ch as u32 {
+            0xFE0E | 0xFE0F | 0x200D => {}
+            cp @ 0x1F3FB..=0x1F3FF => skin = cp - 0x1F3FA,
+            cp => parts.push(format!("u{:04X}", cp)),
+        }
+    }
+    if parts.is_empty() {
+        return Vec::new();
+    }
+    let base = parts.join("_");
+    vec![format!("{}.{}", base, skin), base]
+}
+
 impl Emoji {
     /// Открывает файл шрифта эмодзи. Нет файла или он не читается — None (эмодзи рисуются как текст).
     pub fn load(path: &str) -> Option<Emoji> {
@@ -55,27 +84,62 @@ impl Emoji {
         // SAFETY: системный файл только для чтения; карта живёт, пока жив `Emoji`.
         let data = unsafe { memmap2::Mmap::map(&file) }.ok()?;
         Face::parse(&data, 0).ok()?;
-        Some(Emoji { data })
+        Some(Emoji { data, names: RefCell::new(HashMap::new()) })
     }
 
     fn face(&self) -> Option<Face<'_>> {
         Face::parse(&self.data, 0).ok()
     }
 
-    /// Ширина эмодзи в долях em, если у символа есть цветной рисунок.
-    pub fn advance_em(&self, ch: char) -> Option<f32> {
+    /// Глиф цветного растра для одного символа (None — у символа нет цветного рисунка).
+    pub fn char_gid(&self, ch: char) -> Option<GlyphId> {
         let face = self.face()?;
         let gid = face.glyph_index(ch)?;
         face.glyph_raster_image(gid, STRIKE_PPEM)?;
+        Some(gid)
+    }
+
+    /// Глиф цветного растра для кластера из нескольких символов (флаг, клавиша, оттенок, ZWJ).
+    /// Кластер с текстовым селектором FE0E не рисуется цветом. None — такого глифа нет.
+    pub fn cluster_gid(&self, cluster: &str) -> Option<GlyphId> {
+        if cluster.contains('\u{FE0E}') {
+            return None;
+        }
+        if let Some(hit) = self.names.borrow().get(cluster) {
+            return *hit;
+        }
+        let names = glyph_names(cluster);
+        let gid = self.face().and_then(|face| {
+            names.iter().find_map(|name| {
+                let gid = face.glyph_index_by_name(name)?;
+                face.glyph_raster_image(gid, STRIKE_PPEM).map(|_| gid)
+            })
+        });
+        self.names.borrow_mut().insert(cluster.to_string(), gid);
+        gid
+    }
+
+    /// Ширина цветного глифа в долях em.
+    pub fn advance_gid(&self, gid: GlyphId) -> Option<f32> {
+        let face = self.face()?;
         let adv = face.glyph_hor_advance(gid)?;
         Some(adv as f32 / face.units_per_em() as f32)
     }
 
-    /// Цветной растр символа при размере `px` пикселей на em.
+    /// Ширина цветного символа в долях em, если у него есть цветной рисунок.
+    pub fn advance_em(&self, ch: char) -> Option<f32> {
+        self.advance_gid(self.char_gid(ch)?)
+    }
+
+    /// Ширина цветного кластера в долях em, если для него есть цветной глиф.
+    pub fn cluster_advance_em(&self, cluster: &str) -> Option<f32> {
+        self.advance_gid(self.cluster_gid(cluster)?)
+    }
+
+    /// Цветной растр глифа при размере `px` пикселей на em.
     /// Результат: смещение левого верхнего угла от точки (перо, базовая линия), ширина, высота, RGBA-байты.
-    pub fn raster(&self, ch: char, px: f32) -> Option<(i32, i32, usize, usize, Vec<u8>)> {
+    pub fn raster(&self, gid: GlyphId, px: f32) -> Option<(i32, i32, usize, usize, Vec<u8>)> {
         let face = self.face()?;
-        let gid = face.glyph_index(ch)?;
         let img = face.glyph_raster_image(gid, STRIKE_PPEM)?;
         if !matches!(img.format, RasterImageFormat::PNG) {
             return None;
@@ -88,5 +152,19 @@ impl Emoji {
         let ox = (img.x as f32 * k).round() as i32;
         let oy = -((img.y as f32 + img.height as f32) * k).round() as i32;
         Some((ox, oy, w as usize, h as usize, out.into_raw()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::glyph_names;
+
+    #[test]
+    fn names_follow_font_convention() {
+        assert_eq!(glyph_names("\u{1F44D}\u{1F3FD}"), vec!["u1F44D.3", "u1F44D"]);
+        assert_eq!(glyph_names("\u{1F1F0}\u{1F1EC}"), vec!["u1F1F0_u1F1EC.0", "u1F1F0_u1F1EC"]);
+        assert_eq!(glyph_names("1\u{FE0F}\u{20E3}"), vec!["u0031_u20E3.0", "u0031_u20E3"]);
+        assert_eq!(glyph_names("\u{1F9D1}\u{200D}\u{1F4BB}"), vec!["u1F9D1_u1F4BB.0", "u1F9D1_u1F4BB"]);
+        assert!(glyph_names("\u{FE0F}").is_empty());
     }
 }

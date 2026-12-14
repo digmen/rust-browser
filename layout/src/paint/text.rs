@@ -6,6 +6,36 @@ use super::scene::{rgb, Txt};
 use super::emoji::{is_zero_width, wanted, Emoji};
 use crate::layout::{face_of, face_with, Rect, F_EMOJI, F_FALLBACK};
 use ab_glyph::{point, Font, FontVec, GlyphId, PxScale, ScaleFont};
+use unicode_segmentation::UnicodeSegmentation;
+
+/// Единица рисования: обычный символ или цветной глиф (символ или целый кластер: флаг, клавиша, оттенок, ZWJ).
+enum Unit {
+    Ch(char),
+    Color(GlyphId),
+}
+
+/// Делит строку на единицы рисования по границам графемных кластеров.
+fn units(s: &str, f: &FontVec, emoji: Option<&Emoji>) -> Vec<Unit> {
+    let Some(e) = emoji else {
+        return s.chars().map(Unit::Ch).collect();
+    };
+    let mut out = Vec::with_capacity(s.len());
+    for g in s.graphemes(true) {
+        if g.chars().count() > 1 {
+            if let Some(gid) = e.cluster_gid(g) {
+                out.push(Unit::Color(gid));
+                continue;
+            }
+        }
+        for ch in g.chars() {
+            match e.char_gid(ch) {
+                Some(gid) if wanted(ch, f.glyph_id(ch).0 != 0) => out.push(Unit::Color(gid)),
+                _ => out.push(Unit::Ch(ch)),
+            }
+        }
+    }
+    out
+}
 
 /// Лицо для кэша глифов по стилю текста (семейство и начертание, см. `layout::face_with`).
 pub fn face_key(t: &Txt) -> u8 {
@@ -45,44 +75,52 @@ impl Canvas<'_> {
         let mut prev: Option<(bool, GlyphId)> = None;
         let mut drawn = 0;
         let c = rgb(t.c);
-        for ch in t.t.chars() {
-            if is_zero_width(ch) {
-                continue;
-            }
-            // цветной эмодзи: растр из таблицы sbix, кэш хранит RGBA (лицо F_EMOJI)
-            if let Some(e) = emoji.filter(|e| wanted(ch, f.glyph_id(ch).0 != 0) && e.advance_em(ch).is_some()) {
-                let (ox, oy, w, h, rgba) = cache
-                    .entry((ch, F_EMOJI, (size * 64.0) as u32))
-                    .or_insert_with(|| e.raster(ch, size).unwrap_or((0, 0, 0, 0, vec![])));
-                let (gx, gy) = (pen.round() as i32 + *ox, base.round() as i32 + *oy);
-                if *w > 0 {
-                    drawn += 1;
-                }
-                for yy in 0..*h {
-                    for xx in 0..*w {
-                        let i = (yy * *w + xx) * 4;
-                        let a = rgba[i + 3] as f32 / 255.0 * t.a;
-                        let (px, py) = (gx + xx as i32, gy + yy as i32);
-                        if a > 0.0
-                            && px >= 0
-                            && py >= 0
-                            && px < self.w
-                            && py < self.h
-                            && (px as f32) >= clip.x
-                            && (px as f32) < clip.x + clip.w
-                            && (py as f32) >= clip.y
-                            && (py as f32) < clip.y + clip.h
-                        {
-                            let src = ((rgba[i] as u32) << 16) | ((rgba[i + 1] as u32) << 8) | rgba[i + 2] as u32;
-                            let p = &mut self.buf[(py * self.w + px) as usize];
-                            *p = blend(*p, src, a);
-                        }
+        for u in units(&t.t, f, emoji) {
+            let ch = match u {
+                Unit::Ch(ch) => {
+                    if is_zero_width(ch) {
+                        continue;
                     }
+                    ch
                 }
-                pen += e.advance_em(ch).unwrap_or(0.0) * size;
-                prev = None;
-                continue;
-            }
+                Unit::Color(gid) => {
+                    if let Some(e) = emoji {
+                        // цветной глиф: растр из таблицы sbix, кэш хранит RGBA (лицо F_EMOJI, ключ — номер глифа)
+                        let key = char::from_u32(0xF0000 + gid.0 as u32).unwrap_or('\u{FFFD}');
+                        let (ox, oy, w, h, rgba) = cache
+                            .entry((key, F_EMOJI, (size * 64.0) as u32))
+                            .or_insert_with(|| e.raster(gid, size).unwrap_or((0, 0, 0, 0, vec![])));
+                        let (gx, gy) = (pen.round() as i32 + *ox, base.round() as i32 + *oy);
+                        if *w > 0 {
+                            drawn += 1;
+                        }
+                        for yy in 0..*h {
+                            for xx in 0..*w {
+                                let i = (yy * *w + xx) * 4;
+                                let a = rgba[i + 3] as f32 / 255.0 * t.a;
+                                let (px, py) = (gx + xx as i32, gy + yy as i32);
+                                if a > 0.0
+                                    && px >= 0
+                                    && py >= 0
+                                    && px < self.w
+                                    && py < self.h
+                                    && (px as f32) >= clip.x
+                                    && (px as f32) < clip.x + clip.w
+                                    && (py as f32) >= clip.y
+                                    && (py as f32) < clip.y + clip.h
+                                {
+                                    let src = ((rgba[i] as u32) << 16) | ((rgba[i + 1] as u32) << 8) | rgba[i + 2] as u32;
+                                    let p = &mut self.buf[(py * self.w + px) as usize];
+                                    *p = blend(*p, src, a);
+                                }
+                            }
+                        }
+                        pen += e.advance_gid(gid).unwrap_or(0.0) * size;
+                    }
+                    prev = None;
+                    continue;
+                }
+            };
             let (g, key_face, is_fb) = match fallback {
                 Some(fb) if f.glyph_id(ch).0 == 0 && fb.glyph_id(ch).0 != 0 => (fb, F_FALLBACK, true),
                 _ => (f, face, false),
