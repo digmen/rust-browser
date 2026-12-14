@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>filter</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;color:#111;line-height:normal}
+#c{position:relative;width:800px;height:600px;overflow:hidden;background:#fff}
+.b{position:absolute;width:160px;height:120px;background:linear-gradient(90deg,#ff0000,#00cc00,#0000ff);font-size:24px;color:#fff;font-weight:700}#f1{left:20px;top:20px}#f2{left:230px;top:20px;filter:blur(4px)}#f3{left:440px;top:20px;filter:blur(10px)}#f4{left:20px;top:200px;filter:grayscale(100%)}#f5{left:230px;top:200px;filter:grayscale(50%)}#f6{left:440px;top:200px;filter:grayscale(1) blur(2px)}
+</style>
+</head>
+<body>
+<div id="c">
+<div class="b" id="f1">Plain</div><div class="b" id="f2">Blur 4</div><div class="b" id="f3">Blur 10</div><div class="b" id="f4">Gray</div><div class="b" id="f5">Half</div><div class="b" id="f6">Both</div>
+</div>
+</body>
+</html>

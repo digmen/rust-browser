@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>svg-path</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;color:#111;line-height:normal}
+#c{position:relative;width:800px;height:600px;overflow:hidden;background:#fff}
+svg{position:absolute;left:20px;top:20px;background:#fff8e0}
+</style>
+</head>
+<body>
+<div id="c">
+<svg width="760" height="400" viewBox="0 0 760 400">
+<path d="M40 40 L200 40 L120 160 Z" fill="#ff3300"/>
+<path d="M260 160 C 260 40, 420 40, 420 160" fill="none" stroke="#0066ff" stroke-width="8"/>
+<path d="M480 40 Q 560 160 640 40 T 740 40" fill="none" stroke="#00aa44" stroke-width="6" stroke-linecap="round"/>
+<path d="M60 260 A 60 60 0 1 1 180 260 A 60 60 0 1 1 60 260 Z" fill="#ffcc00" stroke="#000" stroke-width="4"/>
+<path d="M260 220 h 120 v 120 h -120 z M290 250 h 60 v 60 h -60 z" fill="#8000ff" fill-rule="evenodd"/>
+<path d="M440 340 L520 220 L600 340 L680 220 L740 340" fill="none" stroke="#ff00aa" stroke-width="10" stroke-linejoin="round"/>
+</svg>
+</div>
+</body>
+</html>

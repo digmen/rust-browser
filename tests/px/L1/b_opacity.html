@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>opacity</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;color:#111;line-height:normal}
+#c{position:relative;width:800px;height:600px;overflow:hidden;background:#fff}
+.bg{position:absolute;left:0;top:0;width:800px;height:200px;background:linear-gradient(90deg,#ff0000 50%,#0000ff 50%)}.b{position:absolute;top:40px;width:100px;height:100px;background:#00cc44}#o1{left:20px;opacity:1}#o2{left:170px;opacity:.75}#o3{left:320px;opacity:.5}#o4{left:470px;opacity:.25}#o5{left:620px;opacity:0}#grp{position:absolute;left:20px;top:260px;width:200px;height:120px;opacity:.5;background:#ffcc00}#grp i{position:absolute;left:40px;top:30px;width:120px;height:60px;background:#ff00aa;display:block}#txt{position:absolute;left:300px;top:280px;font-size:40px;color:#000;opacity:.4}
+</style>
+</head>
+<body>
+<div id="c">
+<div class="bg"></div>
+<div class="b" id="o1"></div><div class="b" id="o2"></div><div class="b" id="o3"></div><div class="b" id="o4"></div><div class="b" id="o5"></div>
+<div id="grp"><i></i></div>
+<div id="txt">Opacity text</div>
+</div>
+</body>
+</html>

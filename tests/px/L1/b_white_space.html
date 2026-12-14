@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>white-space</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;color:#111;line-height:normal}
+#c{position:relative;width:800px;height:600px;overflow:hidden;background:#fff}
+div.t{width:300px;margin:0 0 10px 20px;padding:4px;background:#c8f0ff;font-size:14px;border:1px solid #0080c0}#w1{white-space:normal}#w2{white-space:nowrap}#w3{white-space:pre}#w4{white-space:pre-wrap}#w5{white-space:pre-line}
+</style>
+</head>
+<body>
+<div id="c">
+<div class="t" id="w1">normal:   many    spaces
+and a newline, plus some more words to wrap around</div>
+<div class="t" id="w2">nowrap:   many    spaces
+and a newline, plus some more words to wrap around</div>
+<div class="t" id="w3">pre:   many    spaces
+and a newline</div>
+<div class="t" id="w4">pre-wrap:   many    spaces
+and a newline, plus some more words to wrap around</div>
+<div class="t" id="w5">pre-line:   many    spaces
+and a newline, plus some more words to wrap around</div>
+</div>
+</body>
+</html>

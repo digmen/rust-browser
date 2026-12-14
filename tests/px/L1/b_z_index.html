@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>z-index</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;color:#111;line-height:normal}
+#c{position:relative;width:800px;height:600px;overflow:hidden;background:#fff}
+.b{position:absolute;width:200px;height:140px;font-size:24px;color:#fff;font-weight:700}#a{left:40px;top:40px;background:#ff0000;z-index:1}#b{left:120px;top:90px;background:#0000ff;z-index:3}#c3{left:200px;top:140px;background:#00aa00;z-index:2}#d{left:460px;top:40px;background:#ff00ff}#e{left:540px;top:90px;background:#ffaa00;z-index:-1}#f{left:500px;top:160px;background:#00cccc;z-index:0}
+</style>
+</head>
+<body>
+<div id="c">
+<div class="b" id="a">z 1</div><div class="b" id="b">z 3</div><div class="b" id="c3">z 2</div><div class="b" id="d">auto</div><div class="b" id="e">z -1</div><div class="b" id="f">z 0</div>
+</div>
+</body>
+</html>
