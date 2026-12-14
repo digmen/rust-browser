@@ -5,6 +5,7 @@ mod render;
 
 use pointer::HoverTarget;
 use render::debug_frames;
+use std::collections::HashMap;
 
 use crate::addressbar::AddressBar;
 use crate::fonts::Typefaces;
@@ -88,6 +89,8 @@ pub struct App {
     shown_seq: u64,
     /// страница изменилась: сцену надо построить заново
     dirty: bool,
+    /// прокрутка блоков с overflow (узел → смещение) на текущей странице
+    scrolls: HashMap<usize, f32>,
     type_faces: Typefaces,
     /// ширина (css-пикселей), для которой построена сцена
     scene_width: f32,
@@ -134,6 +137,7 @@ impl App {
             accept_from: 0,
             shown_seq: 0,
             dirty: false,
+            scrolls: HashMap::new(),
             type_faces,
             scene_width: 0.0,
             scene_scale: 0.0,
@@ -435,12 +439,16 @@ impl ApplicationHandler<Ev> for App {
                 self.on_mouse_move(&w);
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                self.scroll -= match delta {
-                    MouseScrollDelta::LineDelta(_, y) => y * WHEEL_LINE,
-                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / sc,
+                let d = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => -y * WHEEL_LINE,
+                    MouseScrollDelta::PixelDelta(p) => -(p.y as f32 / sc),
                 };
-                let vh = (w.inner_size().height as f32 / sc - TOOLBAR_H).max(1.0);
-                self.clamp_scroll(vh);
+                // колесо сначала берёт блок с прокруткой под мышью, странице — только если блок не может сдвинуться
+                if !self.wheel_box(d) {
+                    self.scroll += d;
+                    let vh = (w.inner_size().height as f32 / sc - TOOLBAR_H).max(1.0);
+                    self.clamp_scroll(vh);
+                }
                 w.request_redraw();
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => self.on_click(),

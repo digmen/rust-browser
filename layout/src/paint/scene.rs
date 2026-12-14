@@ -4,6 +4,7 @@ use super::image::Img;
 use crate::layout::{Fonts, Rect, L};
 use crate::style::xform::{mul, Mat};
 use crate::style::{Pos, Style};
+use std::collections::HashMap;
 use crate::{css, style, Page};
 use std::time::Instant;
 
@@ -72,6 +73,65 @@ pub struct Txt {
     pub clip: Rect,
     pub fixed: bool,
 }
+/// Блок с прокруткой (`overflow-y: auto | scroll`) на сцене: коробка (координаты страницы, а для `fixed` — окна),
+/// предел прокрутки и прокрутка, с которой построена сцена.
+#[derive(Clone, Copy)]
+pub struct Scroller {
+    pub node: usize,
+    pub r: Rect,
+    pub fixed: bool,
+    pub max: f32,
+    pub scroll: f32,
+}
+
+/// Вид, с которым строится сцена: прокрутка страницы и прокрутка каждого блока с прокруткой (узел → смещение).
+/// Сцена не знает про окно: при прокрутке блока или прилипшего элемента её нужно построить заново.
+#[derive(Clone, Default)]
+pub struct View {
+    pub scroll: f32,
+    pub boxes: HashMap<usize, f32>,
+}
+
+const NO_SCROLLER: usize = usize::MAX;
+
+/// `top` прилипшего элемента в пикселях (`None` — `auto` или проценты: прилипания нет).
+fn sticky_top(s: &Style) -> Option<f32> {
+    match s.inset[0] {
+        crate::style::Val::Px(v) => Some(v),
+        _ => None,
+    }
+}
+
+/// Нижняя граница содержимого каждого блока с прокруткой (в координатах раскладки): максимум по потомкам и тексту.
+fn content_bottoms(dom: &[crate::html::Node], st: &[Style], l: &L) -> Vec<f32> {
+    let mut bot = vec![f32::MIN; dom.len()];
+    if !(0..dom.len()).any(|i| dom[i].is_el() && st[i].scroll_y) {
+        return bot;
+    }
+    let mut add = |from: usize, b: f32| {
+        let mut j = from;
+        while j != 0 {
+            let par = dom[j].parent;
+            if par == j {
+                break;
+            }
+            j = par;
+            if dom[j].is_el() && st[j].scroll_y && b > bot[j] {
+                bot[j] = b;
+            }
+        }
+    };
+    for i in 0..dom.len() {
+        if let Some(r) = l.rects[i] {
+            add(i, r.y + r.h);
+        }
+    }
+    for t in &l.texts {
+        add(t.node, t.y + t.h);
+    }
+    bot
+}
+
 pub struct Scene {
     pub items: Vec<(i32, usize, Item)>,
     pub texts: Vec<(i32, usize, Txt)>,
@@ -80,6 +140,10 @@ pub struct Scene {
     pub hits: Vec<(i32, usize, Rect, bool, Rect)>,
     /// элементы с id или name (даже нулевого размера): узел и его верх на странице, для якорей #раздел
     pub ids: Vec<(usize, f32)>,
+    /// блоки с прокруткой, самые внутренние — с меньшей площадью (для колеса)
+    pub scrollers: Vec<Scroller>,
+    /// есть прилипший элемент, зависящий от прокрутки страницы: при её смене сцену надо строить заново
+    pub sticky: bool,
 }
 
 /// `<input type=submit|button|reset>`: рисуется как кнопка, надпись по центру.
@@ -136,6 +200,25 @@ pub fn build_cached(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, cache: 
 
 /// Вторая половина: дерево + готовая таблица стилей → сцена (каскад, раскладка, рисование).
 pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &css::Sheet) -> Scene {
+    build_view(p, fonts, vw, vh, dpr, sheet, &View::default())
+}
+
+/// Сцена страницы с видом (см. `View`): таблица стилей разбирается заново, как в `build`.
+pub fn build_view_page(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, view: &View) -> Scene {
+    let env = css::Env { vw, vh, dpr };
+    let (sheet, _) = crate::sheet(p, &env);
+    build_view(p, fonts, vw, vh, dpr, &sheet, view)
+}
+
+/// Сцена с прокруткой страницы и блоков (см. `View`); с кэшем стилей.
+pub fn build_cached_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, cache: &mut crate::StyleCache, view: &View) -> Scene {
+    let env = css::Env { vw, vh, dpr };
+    let sheet = cache.get(p, &env);
+    build_view(p, fonts, vw, vh, dpr, sheet, view)
+}
+
+/// То же, что `build_with`, но с видом страницы: прокрутка влияет на блоки с overflow и на прилипание.
+pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &css::Sheet, view: &View) -> Scene {
     let t0 = Instant::now();
     if let Ok(path) = std::env::var("SNAP_SAVE") {
         let _ = std::fs::write(path, crate::snapshot::to_html(p));
@@ -166,6 +249,24 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
     let mut h = vh;
     let mut hits = vec![];
     let mut ids = vec![];
+    // прокрутка блоков: предел по нижней границе содержимого (раскладка), текущая прокрутка
+    let bot = content_bottoms(dom, &st, &l);
+    let mut scr = vec![0.0f32; n];
+    let mut smax = vec![0.0f32; n];
+    for c in 0..n {
+        if !(dom[c].is_el() && st[c].scroll_y) {
+            continue;
+        }
+        let Some(r) = l.rects[c] else { continue };
+        smax[c] = (bot[c] - (r.y + r.h)).max(0.0);
+        scr[c] = view.boxes.get(&c).copied().unwrap_or(0.0).clamp(0.0, smax[c]);
+    }
+    let mut scrollers: Vec<Scroller> = vec![];
+    // sh — сдвиг коробки узла по вертикали, cs — сдвиг его детей; sa — ближайший предок с прокруткой
+    let mut sh = vec![0.0f32; n];
+    let mut cs = vec![0.0f32; n];
+    let mut sa = vec![NO_SCROLLER; n];
+    let mut sticky = false;
     for i in 0..n {
         let par = dom[i].parent;
         let (pa, pc, pf, pl) =
@@ -188,7 +289,38 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
         };
         clip[i] = pc;
         xf[i] = if par == i || i == 0 { None } else { xf[par] };
-        let Some(r) = l.rects[i] else { continue };
+        // сдвиг от предков: прокрутка блока с overflow и прилипание; фиксированные узлы страницу не сдвигает
+        let root = par == i || i == 0;
+        let inh = if root || (fixed[i] && !fixed[par]) { 0.0 } else { cs[par] };
+        sa[i] = if root {
+            NO_SCROLLER
+        } else if dom[par].is_el() && st[par].scroll_y {
+            par
+        } else {
+            sa[par]
+        };
+        sh[i] = inh;
+        cs[i] = inh;
+        let Some(r0) = l.rects[i] else { continue };
+        if !fixed[i] && dom[i].is_el() && s.position == Pos::Sticky {
+            if let Some(top) = sticky_top(s) {
+                // верх не выше порога (верх предка с прокруткой или прокрутка страницы + top), низ не ниже родителя
+                let anc = if sa[i] != NO_SCROLLER { l.rects[sa[i]].map(|a| a.y + sh[sa[i]]) } else { None };
+                let want_top = anc.unwrap_or(view.scroll) + top;
+                let pb = if root { f32::MAX } else { l.rects[par].map_or(f32::MAX, |q| q.y + sh[par] + q.h) };
+                let y0 = r0.y + inh;
+                let stick = (want_top - y0).max(0.0).min((pb - r0.h - y0).max(0.0));
+                sh[i] = inh + stick;
+                if sa[i] == NO_SCROLLER {
+                    sticky = true;
+                }
+            }
+        }
+        let r = Rect { y: r0.y + sh[i], ..r0 };
+        cs[i] = sh[i] - if dom[i].is_el() && s.scroll_y { scr[i] } else { 0.0 };
+        if dom[i].is_el() && s.scroll_y {
+            scrollers.push(Scroller { node: i, r, fixed: fixed[i], max: smax[i], scroll: scr[i] });
+        }
         if dom[i].is_el() && (dom[i].attr("id").is_some() || dom[i].attr("name").is_some()) {
             ids.push((i, r.y));
         }
@@ -196,7 +328,7 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
             let own = mul(&[1.0, 0.0, 0.0, 1.0, r.x, r.y], &mul(&x.matrix(r.w, r.h), &[1.0, 0.0, 0.0, 1.0, -r.x, -r.y]));
             xf[i] = Some(xf[i].map_or(own, |p| mul(&p, &own)));
         }
-        if !fixed[i] {
+        if !fixed[i] && sa[i] == NO_SCROLLER {
             h = h.max(r.y + r.h);
         }
         // overflow корня (html, body) относится к окну и содержимое не обрезает
@@ -266,6 +398,15 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
             },
         ));
     }
+    // сдвинутые коробки и тексты: формы, линии и маркеры берут их из раскладки
+    for i in 0..n {
+        if let Some(q) = l.rects[i] {
+            l.rects[i] = Some(Rect { y: q.y + sh[i], ..q });
+        }
+    }
+    for t in l.texts.iter_mut() {
+        t.y += cs[dom[t.node].parent];
+    }
     let mut texts = vec![];
     for (k, t) in l.texts.iter().enumerate() {
         let s = &st[t.node];
@@ -331,10 +472,25 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
     if std::env::var("SCENE_DBG").is_ok() {
         eprintln!("  фазы: псевдо {:.1} каскад {:.1} раскладка {:.1} сцена {:.1} мс", t_ps.as_secs_f64()*1e3, (t_st-t_ps).as_secs_f64()*1e3, (t_l-t_st).as_secs_f64()*1e3, (t0.elapsed()-t_l).as_secs_f64()*1e3);
     }
-    Scene { items, texts, h, canvas: root_bg, hits, ids }
+    Scene { items, texts, h, canvas: root_bg, hits, ids, scrollers, sticky }
 }
 
 impl Scene {
+    /// Колесо над блоком с прокруткой: самый внутренний блок под точкой (x, y — в окне страницы), который может
+    /// сдвинуться на `d`. Возвращает узел и его новую прокрутку; `None` — колесо идёт странице.
+    pub fn wheel(&self, x: f32, y: f32, scroll: f32, d: f32) -> Option<(usize, f32)> {
+        let mut c: Vec<&Scroller> = self
+            .scrollers
+            .iter()
+            .filter(|s| s.max > 0.0 && px_in(&s.r, x, if s.fixed { y } else { y + scroll }))
+            .collect();
+        c.sort_by(|a, b| (a.r.w * a.r.h).total_cmp(&(b.r.w * b.r.h)));
+        c.into_iter().find_map(|s| {
+            let next = (s.scroll + d).clamp(0.0, s.max);
+            (next != s.scroll).then_some((s.node, next))
+        })
+    }
+
     /// Узел под точкой окна (x, y в css-пикселях окна): верхний слой, затем самый поздний в документе.
     pub fn hit(&self, x: f32, y: f32, scroll: f32) -> Option<usize> {
         self.hits

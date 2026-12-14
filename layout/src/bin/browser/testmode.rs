@@ -11,7 +11,8 @@ use crate::protocol::Progress;
 use crate::source::{self, Command, Event, PageSource};
 use crate::testreport::show;
 use crate::VIEWPORT;
-use layout::paint::{Canvas, Scene};
+use layout::paint::{Canvas, Scene, View};
+use std::collections::HashMap;
 use layout::Page;
 use std::collections::VecDeque;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
@@ -35,7 +36,9 @@ pub fn run(url: &str, actions: Vec<String>) {
     println!("шрифт: {}", faces.regular_path);
     let (mut src, mut rx, mut page, asked) = open_page(url, &mut faces, t0);
     let mut scroll = 0.0f32;
-    let mut scene = show(&page, &mut faces, scroll);
+    // прокрутка блоков с overflow (узел → смещение): колесо над ними (wheel:x,y,d)
+    let mut boxes: HashMap<usize, f32> = HashMap::new();
+    let mut scene = show(&page, &mut faces, &View { scroll, boxes: boxes.clone() });
     // история переходов, как у окна: назад, вперёд, обновить
     let mut current = if page.url.is_empty() { url.to_string() } else { page.url.clone() };
     // запись: адрес и прокрутка, с которой с него ушли (как у окна)
@@ -123,7 +126,7 @@ pub fn run(url: &str, actions: Vec<String>) {
             scroll = restore;
             current = if page.url.is_empty() { u } else { page.url.clone() };
             println!("адресная строка: {current}");
-            scene = show(&page, &mut faces, scroll);
+            scene = show(&page, &mut faces, &View { scroll, boxes: boxes.clone() });
             if let Some(n) = asked {
                 queue.push_front(format!("auto:{n}"));
             }
@@ -139,6 +142,24 @@ pub fn run(url: &str, actions: Vec<String>) {
             },
             None => action,
         };
+        if let Some(arg) = action.strip_prefix("wheel:") {
+            let v: Vec<f32> = arg.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+            if v.len() == 3 {
+                let (x, y, d) = (v[0], v[1], v[2]);
+                match scene.wheel(x, y, scroll, d) {
+                    Some((n, next)) => {
+                        boxes.insert(n, next);
+                        println!("колесо {x},{y}: блок {n} прокрутка {next:.0}");
+                    }
+                    None => {
+                        scroll = (scroll + d).clamp(0.0, (scene.h - VIEWPORT.1 as f32).max(0.0));
+                        println!("колесо {x},{y}: страница {scroll:.0}");
+                    }
+                }
+                scene = show(&page, &mut faces, &View { scroll, boxes: boxes.clone() });
+                continue;
+            }
+        }
         if !perform(&action, &mut *src, &page, &scene, &mut scroll) {
             continue;
         }
@@ -157,7 +178,7 @@ pub fn run(url: &str, actions: Vec<String>) {
             queue.push_front(format!("auto:{n}"));
             continue;
         }
-        scene = show(&page, &mut faces, scroll);
+        scene = show(&page, &mut faces, &View { scroll, boxes: boxes.clone() });
         // переход на якорь (#раздел): прокрутка к элементу, как в окне
         if let Some(frag) = current.split_once('#').map(|(_, f)| f.to_string()).filter(|f| moved && !f.is_empty()) {
             match page.dom.iter().position(|x| x.attr("id") == Some(frag.as_str())) {
@@ -165,7 +186,7 @@ pub fn run(url: &str, actions: Vec<String>) {
                     Some((_, y)) => {
                         scroll = *y;
                         println!("якорь #{frag}: прокрутка {y:.0}");
-                        scene = show(&page, &mut faces, scroll);
+                        scene = show(&page, &mut faces, &View { scroll, boxes: boxes.clone() });
                     }
                     None => println!("якорь #{frag}: у элемента нет места на странице"),
                 },

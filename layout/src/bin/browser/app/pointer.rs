@@ -329,3 +329,17 @@ impl App {
         self.redraw();
     }
 }
+
+impl App {
+    /// Колесо над блоком с прокруткой (вложенным, не страницей): true, если блок его взял.
+    pub(super) fn wheel_box(&mut self, d: f32) -> bool {
+        let (x, y) = self.mouse;
+        let y = y - TOOLBAR_H;
+        let Some((node, next)) = self.scene.as_ref().and_then(|s| s.wheel(x, y, self.scroll, d)) else {
+            return false;
+        };
+        self.scrolls.insert(node, next);
+        self.dirty = true;
+        true
+    }
+}
