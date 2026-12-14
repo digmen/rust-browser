@@ -35,6 +35,8 @@ pub enum Ev {
     Img(String, Option<Img>),
     /// сцена построена в фоновом потоке
     Scene(Built),
+    /// сцену задания (номер) не удалось построить даже со второй попытки
+    SceneFailed(u64),
 }
 
 /// Шаг колеса мыши (строка) в пикселях.
@@ -329,6 +331,7 @@ impl ApplicationHandler<Ev> for App {
         match ev {
             Ev::Source(gen, e) if gen == self.gen => self.on_source_event(e),
             Ev::Scene(b) => self.on_scene_built(b),
+            Ev::SceneFailed(seq) => self.on_scene_failed(seq),
             Ev::Img(u, Some(im)) => {
                 self.images.insert(u, im);
                 self.redraw();

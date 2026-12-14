@@ -22,12 +22,28 @@ impl App {
         self.seq += 1;
         let proxy = self.proxy.clone();
         let paths = (self.type_faces.regular_path.clone(), self.type_faces.bold_path.clone());
+        let proxy_failed = proxy.clone();
         let builder = self.builder.get_or_insert_with(|| {
-            SceneBuilder::new(paths, move |b| {
-                let _ = proxy.send_event(Ev::Scene(b));
-            })
+            SceneBuilder::new(
+                paths,
+                move |b| {
+                    let _ = proxy.send_event(Ev::Scene(b));
+                },
+                move |seq| {
+                    let _ = proxy_failed.send_event(Ev::SceneFailed(seq));
+                },
+            )
         });
-        builder.request(Job { seq: self.seq, page: page.clone(), vw, vh, sc });
+        builder.request(Job { seq: self.seq, gen: self.gen, page: page.clone(), vw, vh, sc });
+    }
+
+    /// Сцену не удалось построить: страница остаётся прежней, пользователь видит сообщение.
+    pub(super) fn on_scene_failed(&mut self, seq: u64) {
+        if seq < self.accept_from || seq < self.shown_seq {
+            return;
+        }
+        self.status = "страницу не удалось отрисовать".to_string();
+        self.redraw();
     }
 
     /// Готовая сцена из фонового потока: показываем её и просим картинки.
