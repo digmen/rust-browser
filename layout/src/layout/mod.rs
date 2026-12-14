@@ -214,6 +214,11 @@ impl Fonts {
         let load = |p: &str| FontVec::try_from_vec(std::fs::read(p).expect("нет шрифта")).unwrap();
         Fonts { reg: load(reg), bold: load(bold), extra: Extra::load(), adv: RefCell::new(HashMap::new()) }
     }
+    /// Основные шрифты из готовых байтов (вшитые в бинарник, без чтения файлов). Битый шрифт — Err.
+    pub fn from_bytes(reg: &[u8], bold: &[u8]) -> Result<Fonts, String> {
+        let load = |b: &[u8]| FontVec::try_from_vec(b.to_vec()).map_err(|_| "шрифт повреждён".to_string());
+        Ok(Fonts { reg: load(reg)?, bold: load(bold)?, extra: Extra::load(), adv: RefCell::new(HashMap::new()) })
+    }
     /// Ширина строки в обычном (bold = false) или полужирном начертании.
     pub fn width(&self, t: &str, fs: f32, bold: bool) -> f32 {
         self.width_face(t, fs, if bold { F_BOLD } else { F_REG })
