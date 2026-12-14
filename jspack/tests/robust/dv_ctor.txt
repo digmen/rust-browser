@@ -1,0 +1,12 @@
+off 0:0/8
+off 8:8/0
+off 9:RangeError
+off Inf:RangeError
+off -1:RangeError
+len 8:0/8
+len 9:RangeError
+len Inf:RangeError
+len -1:RangeError
+off 4 len 4:4/4
+off 4 len 5:RangeError
+off 1e21:RangeError
