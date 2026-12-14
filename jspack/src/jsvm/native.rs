@@ -350,7 +350,7 @@ impl VM {
             WithGet | WithSet => {
                 let name = self.to_str(&a(1)); let k = self.ks(&name); let strict = truthy(&a(if n == WithGet { 2 } else { 3 }));
                 let h = self.has_prop(&a(0), k); if self.exc.is_some() { return V::U; }
-                if !h && strict { return self.throw_err(4, &format!("{} is not defined", name)); }
+                if !h && strict { if self.miss.is_some() { self.miss_hit(k); } return self.throw_err(4, &format!("{} is not defined", name)); }
                 if n == WithGet { if !h { return V::U; } self.get_prop(&a(0), k) }
                 else { let v = a(2); self.set_prop(&a(0), k, v.clone()); if self.ro_fail.is_some() { let m = self.ro_fail.take().unwrap(); if strict { return self.throw_err(1, &m); } } v }
             }

@@ -105,6 +105,7 @@ fn open_page(vm: &mut VM, mut cp: Comp, args: &Args, dir: &str, live: bool) {
     if args.flag("--serve") { serve(vm, &h); return; }
     let kr = vm.ks("report"); let f = vm.get_prop(&h, kr);
     let rep = vm.invoke(f, h.clone(), 0);
+    vm.miss_attach(&rep);
     let kj = vm.ks("JSON"); let js = vm.get_prop(&g, kj);
     let ks = vm.ks("stringify"); let fs = vm.get_prop(&js, ks);
     vm.st.push(rep); vm.st.push(V::N); vm.st.push(V::F(1.0));

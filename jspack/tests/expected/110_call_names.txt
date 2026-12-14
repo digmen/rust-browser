@@ -1,0 +1,13 @@
+TypeError: o.foo is not a function
+TypeError: o.a.bar is not a function
+TypeError: o.a.bar is not a function
+TypeError: u is not a function
+TypeError: o.a is not a function
+TypeError: o.n is not a function
+TypeError: o.baz is not a constructor
+TypeError: o.a is not a constructor
+TypeError: o.k is not a function
+TypeError: o.a[0] is not a function
+TypeError: Cannot read properties of undefined (reading 'yy')
+ReferenceError: missingFn is not defined
+TypeError: Cannot read properties of undefined (reading 'c')

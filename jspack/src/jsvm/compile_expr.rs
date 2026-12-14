@@ -1,6 +1,30 @@
 // Перевод выражений.
 use super::*;
 
+// Подпись вызываемого для TypeError «x.foo is not a function» (как печать вызова в V8): имена, this, точка, [ключ], f(...); сложное — «(intermediate value)»
+fn callee_text(e: &Value, depth: u32) -> Option<String> {
+    if depth > 6 { return None; }
+    match ty(e) {
+        "Identifier" => e["name"].as_str().map(|s| s.to_string()),
+        "ThisExpression" => Some("this".into()),
+        "ParenthesizedExpression" => callee_text(&e["expression"], depth + 1),
+        "CallExpression" => callee_text(&e["callee"], depth + 1).map(|t| format!("{}(...)", t)),
+        "MemberExpression" => {
+            let o = callee_text(&e["object"], depth + 1).unwrap_or_else(|| "(intermediate value)".into());
+            let p = &e["property"];
+            let op = if tru(&e["optional"]) { "?." } else { "." };
+            if tru(&e["computed"]) {
+                match ty(p) {
+                    "Identifier" => Some(format!("{}[{}]", o, p["name"].as_str()?)),
+                    "Literal" => match &p["value"] { Value::String(v) => Some(format!("{}{}{}", o, op, v)), Value::Number(_) => Some(format!("{}[{}]", o, p["raw"].as_str()?)), _ => None },
+                    _ => None,
+                }
+            } else if ty(p) == "PrivateIdentifier" { Some(format!("{}{}#{}", o, op, p["name"].as_str()?)) }
+            else { Some(format!("{}{}{}", o, op, p["name"].as_str()?)) }
+        }
+        _ => None,
+    }
+}
 impl Comp {
     pub(super) fn member_obj_key(&mut self, m: &Value) -> Option<u32> {
         if ty(&m["object"]) == "Super" { if !self.super_home() { self.e(Op::Undef, 0); self.unsup("super"); } } else { self.expr(&m["object"]); }
@@ -325,8 +349,14 @@ impl Comp {
                 } else { self.expr(c); }
                 if tru(&e["optional"]) { let l = *self.chain.last().unwrap(); self.f().code.push(Ins { op: Op::OptJ, a: l, b: method as u32 }); }
                 let op = if ty(e) == "NewExpression" { Op::New } else if method { Op::CallM } else { Op::Call };
-                if Self::has_spread(args) { self.spread_list(args); self.f().code.push(Ins { op, a: 0, b: 1 }); }
-                else { self.args(args); self.e(op, args.len() as u32); }
+                // операнд b: бит 0 — распыление, бит 1 — только имя свойства (подпись длинная), с бита 2 — строка подписи плюс 1; нужен для «x.foo is not a function»
+                let nb = { let t = callee_text(c, 0).filter(|t| t.len() <= 48);
+                    match (t, ty(c) == "MemberExpression" && !tru(&c["computed"]) && ty(&c["property"]) == "Identifier") {
+                        (Some(t), _) => (self.name(&t) + 1) << 2,
+                        (None, true) => ((self.name(c["property"]["name"].as_str().unwrap()) + 1) << 2) | 2,
+                        _ => 0 } };
+                if Self::has_spread(args) { self.spread_list(args); self.f().code.push(Ins { op, a: 0, b: 1 | nb }); }
+                else { self.args(args); self.f().code.push(Ins { op, a: args.len() as u32, b: nb }); }
             }
             "FunctionExpression" if e["id"]["name"].is_string() && e.get(" selfb").is_none() && self_ref(e) => {
                 // имя функции-выражения видно внутри неё: (function(){ var f = function f(){..}; return f })()
