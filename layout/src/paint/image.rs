@@ -216,19 +216,43 @@ pub fn probe_sizes(urls: &[String]) -> bool {
     l
 }
 
+/// Режим проверки без окна: скачанные картинки остаются в кэше байтов, и каждая следующая отрисовка
+/// той же страницы не качает их заново (иначе один щелчок ждёт сеть на каждую картинку). В окне выключен.
+static KEEP_LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn keep_loaded_bytes(on: bool) {
+    KEEP_LOADED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Загрузить и раскодировать картинку (jpeg, png, webp, gif, svg) по полному адресу.
 pub fn load_img(url: &str) -> Option<Img> {
+    let keep = KEEP_LOADED.load(std::sync::atomic::Ordering::Relaxed);
     let kept = {
         let mut k = known().lock().ok()?;
-        let b = k.bytes.remove(url);
-        if let Some(b) = &b {
-            k.bytes_total = k.bytes_total.saturating_sub(b.len());
+        if keep {
+            k.bytes.get(url).cloned()
+        } else {
+            let b = k.bytes.remove(url);
+            if let Some(b) = &b {
+                k.bytes_total = k.bytes_total.saturating_sub(b.len());
+            }
+            b
         }
-        b
     };
     let bytes = match kept {
         Some(b) => b,
-        None => fetch(url)?,
+        None => {
+            let b = fetch(url)?;
+            if keep {
+                if let Ok(mut k) = known().lock() {
+                    if !k.bytes.contains_key(url) && k.bytes_total + b.len() <= KEEP_BYTES {
+                        k.bytes_total += b.len();
+                        k.bytes.insert(url.to_string(), b.clone());
+                    }
+                }
+            }
+            b
+        }
     };
     if crate::svg::is_svg_file(&bytes) {
         let im = crate::svg::file_img(&bytes)?;
