@@ -28,6 +28,7 @@ h3 { font-size: 1.17em; margin-top: 1em; margin-bottom: 1em; font-weight: bold }
 h4 { margin-top: 1.33em; margin-bottom: 1.33em; font-weight: bold }
 b, strong, th { font-weight: bold }
 pre, code, kbd, samp, tt { font-family: monospace }
+em, i, cite, dfn, var, address { font-style: italic }
 small { font-size: smaller }
 big { font-size: larger }
 sub, sup { font-size: smaller }

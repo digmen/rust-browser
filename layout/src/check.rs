@@ -60,7 +60,7 @@ pub fn render(page: &Page, vw: f32, vh: f32) -> Rendered {
     let (w, h) = (vw as usize, vh as usize);
     let mut buf = vec![0u32; w * h];
     let mut cache = HashMap::new();
-    Canvas { buf: &mut buf, w: w as i32, h: h as i32, sc: 1.0 }.paint_with(&scene, 0.0, &fr, &fb, &mut cache, &imgs);
+    Canvas { buf: &mut buf, w: w as i32, h: h as i32, sc: 1.0 }.paint_with(&scene, 0.0, &fr, &fb, &fonts.extra, &mut cache, &imgs);
     Rendered { dom: dom.into_owned(), rects, texts, buf, w, h, canvas: scene.canvas }
 }
 

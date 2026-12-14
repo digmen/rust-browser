@@ -3,13 +3,33 @@
 use super::cover::blend;
 use super::raster::{Canvas, Glyphs};
 use super::scene::{rgb, Txt};
-use crate::layout::Rect;
-use ab_glyph::{point, Font, FontVec, PxScale, ScaleFont};
+use crate::layout::{face_of, Rect, F_FALLBACK};
+use ab_glyph::{point, Font, FontVec, GlyphId, PxScale, ScaleFont};
+
+/// Лицо для кэша глифов по стилю текста (см. `layout::face_of`).
+pub fn face_key(t: &Txt) -> u8 {
+    face_of(t.bold, t.italic, t.mono)
+}
 
 impl Canvas<'_> {
+    /// Рисует строку одним шрифтом `f`, без запасного.
     pub fn text(&mut self, t: &Txt, dy: f32, f: &FontVec, cache: &mut Glyphs) -> usize {
+        self.text_ex(t, dy, f, None, face_key(t), cache)
+    }
+
+    /// Рисует строку: `f` — основной шрифт лица `face`, `fallback` — запасной для символов, которых нет в `f`.
+    pub fn text_ex(
+        &mut self,
+        t: &Txt,
+        dy: f32,
+        f: &FontVec,
+        fallback: Option<&FontVec>,
+        face: u8,
+        cache: &mut Glyphs,
+    ) -> usize {
         let size = t.fs * self.sc;
-        let scale = PxScale::from(size * f.height_unscaled() / f.units_per_em().unwrap());
+        let scale_of = |g: &FontVec| PxScale::from(size * g.height_unscaled() / g.units_per_em().unwrap());
+        let scale = scale_of(f);
         let sf = f.as_scaled(scale);
         let base = (t.r.y - dy) * self.sc + (t.r.h * self.sc - (sf.ascent() - sf.descent())) / 2.0 + sf.ascent();
         if base < -50.0 || base > self.h as f32 + 50.0 {
@@ -18,16 +38,25 @@ impl Canvas<'_> {
         let clip =
             Rect { x: t.clip.x * self.sc, y: (t.clip.y - dy) * self.sc, w: t.clip.w * self.sc, h: t.clip.h * self.sc };
         let mut pen = t.r.x * self.sc;
-        let mut prev = None;
+        // предыдущий символ: (шрифт — основной?, глиф); кернинг только внутри одного шрифта
+        let mut prev: Option<(bool, GlyphId)> = None;
         let mut drawn = 0;
         let c = rgb(t.c);
         for ch in t.t.chars() {
-            let gid = f.glyph_id(ch);
-            if let Some(p) = prev {
-                pen += sf.kern(p, gid);
+            let (g, key_face, is_fb) = match fallback {
+                Some(fb) if f.glyph_id(ch).0 == 0 && fb.glyph_id(ch).0 != 0 => (fb, F_FALLBACK, true),
+                _ => (f, face, false),
+            };
+            let gscale = if is_fb { scale_of(g) } else { scale };
+            let gsf = g.as_scaled(gscale);
+            let gid = g.glyph_id(ch);
+            if let Some((prev_main, p)) = prev {
+                if prev_main && !is_fb {
+                    pen += sf.kern(p, gid);
+                }
             }
-            let (ox, oy, w, h, bmp) = cache.entry((ch, t.bold, (size * 64.0) as u32)).or_insert_with(|| {
-                match f.outline_glyph(gid.with_scale_and_position(scale, point(0.0, 0.0))) {
+            let (ox, oy, w, h, bmp) = cache.entry((ch, key_face, (size * 64.0) as u32)).or_insert_with(|| {
+                match g.outline_glyph(gid.with_scale_and_position(gscale, point(0.0, 0.0))) {
                     Some(og) => {
                         let bb = og.px_bounds();
                         let (w, h) = (bb.width() as usize, bb.height() as usize);
@@ -67,8 +96,8 @@ impl Canvas<'_> {
                     }
                 }
             }
-            pen += sf.h_advance(gid);
-            prev = Some(gid);
+            pen += gsf.h_advance(gid);
+            prev = Some((!is_fb, gid));
         }
         drawn
     }

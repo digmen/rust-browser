@@ -196,6 +196,10 @@ pub struct Style {
     pub font_size: f32,
     pub line_height: f32,
     pub bold: bool,
+    /// `font-style: italic | oblique` (наследуется)
+    pub italic: bool,
+    /// моноширинный шрифт: `font-family` с monospace/courier и т.п. (наследуется)
+    pub mono: bool,
     pub nowrap: bool,
     pub pre: bool,
     /// `word-break: break-all`: слово можно рвать в любом месте
@@ -242,6 +246,11 @@ pub struct Style {
 }
 
 impl Style {
+    /// Номер лица шрифта (см. `layout::face_of`).
+    pub fn face(&self) -> u8 {
+        crate::layout::face_of(self.bold, self.italic, self.mono)
+    }
+
     pub fn initial() -> Style {
         let z = || [Val::Px(0.0), Val::Px(0.0), Val::Px(0.0), Val::Px(0.0)];
         Style {
@@ -276,6 +285,8 @@ impl Style {
             font_size: 16.0,
             line_height: LH_NORMAL,
             bold: false,
+            italic: false,
+            mono: false,
             nowrap: false,
             pre: false,
             break_all: false,

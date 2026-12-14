@@ -87,7 +87,7 @@ impl App {
         let tf = &mut self.type_faces;
         if let Some(scene) = &self.scene {
             self.scroll = self.scroll.clamp(0.0, (scene.h - vh).max(0.0));
-            cv.paint_with(scene, self.scroll, &tf.regular, &tf.bold, &mut tf.glyphs, &self.images);
+            cv.paint_with(scene, self.scroll, &tf.regular, &tf.bold, &tf.metrics.extra, &mut tf.glyphs, &self.images);
         } else {
             cv.buf.fill(0xffffff);
         }
