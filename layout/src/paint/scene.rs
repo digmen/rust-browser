@@ -164,7 +164,13 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
         alpha[i] = pa * if dom[i].is_el() { s.opacity } else { 1.0 };
         fixed[i] = pf || (dom[i].is_el() && s.position == Pos::Fixed);
         layer[i] = if dom[i].is_el() && s.position != Pos::Static && s.z != 0 {
-            s.z
+            // z-index внутри уже поднятого предка остаётся в его слое (порядок по дереву): иначе
+            // фон формы с z-index 12 закрывал бы поле ввода внутри неё с z-index 1 (поиск на DuckDuckGo)
+            if pl != 0 {
+                pl
+            } else {
+                s.z
+            }
         } else if dom[i].is_el() && s.position == Pos::Fixed {
             pl.max(1)
         } else {
