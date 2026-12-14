@@ -1,0 +1,56 @@
+{
+  "name": "wikipedia-article",
+  "tier": "tier0",
+  "gate": "tier0",
+  "kind": "site",
+  "url": "https://en.wikipedia.org/wiki/Web_browser",
+  "lang": "en",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "dpr": 1,
+  "ready": {
+    "load": true,
+    "net_quiet_ms": 1000,
+    "dom_quiet_ms": 500,
+    "max_wait_ms": 15000
+  },
+  "check": {
+    "selectors": [
+      "#firstHeading",
+      "#mw-content-text p",
+      "h2",
+      "img",
+      "table",
+      "a",
+      "li"
+    ],
+    "must_phrases": [
+      "Web browser",
+      "Contents"
+    ],
+    "focus": [
+      "layout",
+      "text",
+      "fonts",
+      "images",
+      "grid"
+    ],
+    "important": [
+      "Длинная статья: типографика, врезка (infobox), оглавление, картинки; высота документа больше окна."
+    ]
+  },
+  "store": "local_only",
+  "network": {
+    "mode": "record_replay",
+    "archive": "wikipedia-article"
+  },
+  "notes": "Статья правится людьми, текст со временем меняется; стабильность даёт только архив сети. Эталон и наш прогон обязаны брать одну и ту же запись.",
+  "probe": {
+    "date": "2026-12-14",
+    "chrome": "Chrome/158.0.8127.36",
+    "result": "ok",
+    "detail": "Открылась, обе фразы и все селекторы нашлись, готово за 2,6 с."
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "name": "mdn-grid",
+  "tier": "tier1",
+  "gate": "tier1",
+  "kind": "site",
+  "url": "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/grid",
+  "lang": "en",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "dpr": 1,
+  "ready": {
+    "load": true,
+    "net_quiet_ms": 1000,
+    "dom_quiet_ms": 500,
+    "max_wait_ms": 15000
+  },
+  "check": {
+    "selectors": [
+      "main",
+      "aside",
+      "h1",
+      "h2",
+      "pre",
+      "code",
+      "table",
+      "nav",
+      "a"
+    ],
+    "must_phrases": [
+      "grid",
+      "CSS",
+      "Syntax"
+    ],
+    "focus": [
+      "layout",
+      "text",
+      "fonts",
+      "grid",
+      "scripts"
+    ],
+    "important": [
+      "Документация: код, таблицы, боковая навигация, адаптивная вёрстка на grid/flex."
+    ]
+  },
+  "store": "local_only",
+  "network": {
+    "mode": "record_replay",
+    "archive": "mdn-grid"
+  },
+  "notes": "Адрес после перенаправления со старого /CSS/grid (301, проверено curl-ом). Страницу правят, текст со временем меняется.",
+  "probe": {
+    "date": "2026-12-14",
+    "chrome": "Chrome/158.0.8127.36",
+    "result": "not_quiet",
+    "detail": "Открылась, фразы нашлись; страница не стала тихой за 15 с (ready=timeout). Селектор article у Chrome 0, заменён."
+  }
+}

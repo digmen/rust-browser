@@ -1,0 +1,57 @@
+{
+  "name": "youtube",
+  "tier": "tier2",
+  "gate": "live",
+  "kind": "site",
+  "url": "https://www.youtube.com/",
+  "lang": "en",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "dpr": 1,
+  "ready": {
+    "load": true,
+    "net_quiet_ms": 1000,
+    "dom_quiet_ms": 500,
+    "max_wait_ms": 15000
+  },
+  "check": {
+    "selectors": [
+      "ytd-app",
+      "ytd-rich-item-renderer",
+      "ytd-masthead",
+      "ytd-rich-grid-renderer",
+      "#guide",
+      "a",
+      "img",
+      "button"
+    ],
+    "must_phrases": [],
+    "focus": [
+      "layout",
+      "images",
+      "fonts",
+      "scripts",
+      "svg",
+      "grid",
+      "sticky",
+      "js_errors"
+    ],
+    "important": [
+      "Главная YouTube: главная цель проекта. Две формы сравнения: «замороженная» копия (gate frozen) и живая (gate live), см. tools/accept/thresholds.toml."
+    ]
+  },
+  "store": "local_only",
+  "network": {
+    "mode": "record_replay",
+    "archive": "youtube"
+  },
+  "notes": "Лента персонализирована и меняется при каждом открытии: живой Chrome против живого Chrome не совпадает. Пригодность записи для replay [не проверено]: первая задача 5E. Гость без истории видит пустую ленту (см. probe), значит эталон ленты нужен из замороженной копии или записи.",
+  "probe": {
+    "date": "2026-12-14",
+    "chrome": "Chrome/158.0.8127.36",
+    "result": "not_quiet",
+    "detail": "Открылась как гость (интерфейс на русском, язык зависит от места), ready=timeout за 15 с; лента карточек (ytd-rich-item-renderer) пуста: 0 штук, виден текст «Начните смотреть видео, и мы подберем для вас рекомендации». Логотип YouTube это svg, текстом его нет, поэтому must_phrases пуст."
+  }
+}

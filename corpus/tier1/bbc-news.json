@@ -1,0 +1,57 @@
+{
+  "name": "bbc-news",
+  "tier": "tier1",
+  "gate": "tier1",
+  "kind": "site",
+  "url": "https://www.bbc.com/news",
+  "lang": "en",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "dpr": 1,
+  "ready": {
+    "load": true,
+    "net_quiet_ms": 1000,
+    "dom_quiet_ms": 500,
+    "max_wait_ms": 15000
+  },
+  "check": {
+    "selectors": [
+      "header",
+      "nav",
+      "h2",
+      "h3",
+      "img",
+      "a",
+      "section",
+      "li"
+    ],
+    "must_phrases": [
+      "BBC",
+      "News"
+    ],
+    "focus": [
+      "layout",
+      "images",
+      "fonts",
+      "scripts",
+      "grid"
+    ],
+    "important": [
+      "Новостная главная: сетка карточек с картинками (34 img у Chrome), шапка с навигацией."
+    ]
+  },
+  "store": "local_only",
+  "network": {
+    "mode": "record_replay",
+    "archive": "bbc-news"
+  },
+  "notes": "Заголовки новостей меняются, фразы только интерфейс. Сеть шумная (174 запроса по пробе), поэтому воспроизводимость даёт только архив сети (replay).",
+  "probe": {
+    "date": "2026-12-14",
+    "chrome": "Chrome/158.0.8127.36",
+    "result": "not_quiet",
+    "detail": "Открылась, фразы нашлись; ready=timeout за 15 с, 174 запроса, одна ошибка JS (browsingTopics не поддержан в headless). Селектор time у Chrome 0, заменён."
+  }
+}

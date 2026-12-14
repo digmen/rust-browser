@@ -1,0 +1,55 @@
+{
+  "name": "lenta-ru",
+  "tier": "tier1",
+  "gate": "tier1",
+  "kind": "site",
+  "url": "https://lenta.ru/",
+  "lang": "ru",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "dpr": 1,
+  "ready": {
+    "load": true,
+    "net_quiet_ms": 1000,
+    "dom_quiet_ms": 500,
+    "max_wait_ms": 15000
+  },
+  "check": {
+    "selectors": [
+      "header",
+      "h1,h2,h3",
+      "a",
+      "img",
+      "time",
+      "section",
+      "nav"
+    ],
+    "must_phrases": [
+      "Лента"
+    ],
+    "focus": [
+      "i18n",
+      "layout",
+      "images",
+      "fonts",
+      "scripts"
+    ],
+    "important": [
+      "Русский новостной портал: кириллица, плотная сетка новостей, реклама и счётчики (внешние запросы)."
+    ]
+  },
+  "store": "local_only",
+  "network": {
+    "mode": "record_replay",
+    "archive": "lenta-ru"
+  },
+  "notes": "Заголовки меняются; в must_phrases только название. Реклама и счётчики дают шумную сеть: воспроизводимость даёт только архив сети (replay).",
+  "probe": {
+    "date": "2026-12-14",
+    "chrome": "Chrome/158.0.8127.36",
+    "result": "not_quiet",
+    "detail": "Открылась, фраза нашлась; ready=timeout за 15 с, 287 запросов, 5 неудачных, 2 ошибки JS (AxiosError)."
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "name": "lib-ru",
+  "tier": "tier0",
+  "gate": "tier0",
+  "kind": "site",
+  "url": "http://lib.ru/",
+  "lang": "ru",
+  "viewport": {
+    "w": 1280,
+    "h": 800
+  },
+  "dpr": 1,
+  "ready": {
+    "load": true,
+    "net_quiet_ms": 1000,
+    "dom_quiet_ms": 500,
+    "max_wait_ms": 15000
+  },
+  "check": {
+    "selectors": [
+      "a",
+      "li",
+      "h2",
+      "table",
+      "ul",
+      "body > *"
+    ],
+    "must_phrases": [
+      "Библиотека"
+    ],
+    "focus": [
+      "text",
+      "i18n",
+      "layout"
+    ],
+    "important": [
+      "Очень старая вёрстка: кодировка не UTF-8 (если сервер так отдаёт), текст и ссылки без CSS. Проверяет кодировку и простейший поток."
+    ]
+  },
+  "store": "local_only",
+  "network": {
+    "mode": "record_replay",
+    "archive": "lib-ru"
+  },
+  "notes": "Адрес по http: https тоже отвечает 200 (проверено curl-ом), но пользователь открывает http. Кодировку ответа не проверяли [не проверено].",
+  "probe": {
+    "date": "2026-12-14",
+    "chrome": "Chrome/158.0.8127.36",
+    "result": "ok",
+    "detail": "Открылась (6 запросов, 3 из них неудачные), все фразы и селекторы кроме dl нашлись; dl у Chrome 0, заменён на ul."
+  }
+}
