@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>a_vertical_align</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;line-height:20px;color:#000}
+#c{position:relative;box-sizing:border-box;width:800px;height:600px;padding-top:1px;background:#fff}
+.l{margin:10px 20px;width:700px;height:60px;background:#eee;line-height:30px}
+.i{display:inline-block;width:30px;height:20px;background:#e53935;margin-right:6px}
+.va1{vertical-align:baseline}.va2{vertical-align:top}.va3{vertical-align:middle}.va4{vertical-align:bottom}.va5{vertical-align:text-top}.va6{vertical-align:text-bottom}.va7{vertical-align:sub}.va8{vertical-align:super}
+table{border-spacing:0;margin:10px 20px;background:#eee}
+td{width:100px;height:100px;padding:0;background:#1e88e5}
+td.c2{background:#43a047;vertical-align:middle}td.c3{background:#fdd835;vertical-align:bottom}td.c4{background:#8e24aa;vertical-align:top}
+</style>
+</head>
+<body>
+<div id="c" class="t">
+<div class="l t">x<span class="i va1 t"></span>x<span class="i va2 t"></span>x<span class="i va3 t"></span>x<span class="i va4 t"></span>x<span class="i va5 t"></span>x<span class="i va6 t"></span>x<span class="i va7 t"></span>x<span class="i va8 t"></span></div>
+<table class="t"><tr class="t"><td class="t"><span class="i t">1</span></td><td class="c2 t"><span class="i t">2</span></td><td class="c3 t"><span class="i t">3</span></td><td class="c4 t"><span class="i t">4</span></td></tr></table>
+</div>
+</body>
+</html>

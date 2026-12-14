@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>a_grid_areas</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;line-height:20px;color:#000}
+#c{position:relative;box-sizing:border-box;width:800px;height:600px;padding-top:1px;background:#fff}
+.g{display:grid;width:700px;margin:20px;background:#eee;grid-template-columns:150px 1fr 1fr;grid-template-rows:60px 200px 60px;
+grid-template-areas:"h h h" "s m m" "f f f"}
+.h{grid-area:h;background:#e53935}.s{grid-area:s;background:#43a047}.m{grid-area:m;background:#1e88e5}.f{grid-area:f;background:#fdd835}
+</style>
+</head>
+<body>
+<div id="c" class="t">
+<div class="g t"><div class="h t">h</div><div class="s t">s</div><div class="m t">m</div><div class="f t">f</div></div>
+</div>
+</body>
+</html>

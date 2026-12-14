@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>a_pos_absolute</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;line-height:20px;color:#000}
+#c{position:relative;box-sizing:border-box;width:800px;height:600px;padding-top:1px;background:#fff}
+.p{position:relative;width:500px;height:300px;margin:20px;background:#eee}
+.p>div{position:absolute;width:80px;height:50px}
+.a{top:10px;left:10px;background:#e53935}.b{right:10px;bottom:10px;background:#43a047}
+.c{left:0;right:0;margin:0 auto;top:100px;background:#1e88e5}
+.d{left:50%;top:200px;background:#fdd835}
+.e{top:10px;bottom:10px;left:150px;height:auto!important;width:60px!important;background:#8e24aa}
+</style>
+</head>
+<body>
+<div id="c" class="t">
+<div class="p t"><div class="a t">a</div><div class="b t">b</div><div class="c t">c</div><div class="d t">d</div><div class="e t">e</div></div>
+</div>
+</body>
+</html>

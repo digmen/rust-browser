@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>a_overflow</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;line-height:20px;color:#000}
+#c{position:relative;box-sizing:border-box;width:800px;height:600px;padding-top:1px;background:#fff}
+.o{position:absolute;width:150px;height:100px;background:#eee;border:2px solid #333}
+.o>div{width:300px;height:200px;background:#e53935}
+.o1{left:20px;top:20px;overflow:hidden}.o2{left:220px;top:20px;overflow:hidden;overflow-y:visible}
+.o3{left:420px;top:20px;overflow:auto}.o4{left:620px;top:20px;overflow:scroll}
+.o5{left:600px;top:450px;overflow:visible}.o5>div{background:#1e88e5}
+</style>
+</head>
+<body>
+<div id="c" class="t">
+<div class="o o1 t"><div class="t">1</div></div><div class="o o2 t"><div class="t">2</div></div><div class="o o3 t"><div class="t">3</div></div><div class="o o4 t"><div class="t">4</div></div><div class="o o5 t"><div class="t">5</div></div>
+</div>
+</body>
+</html>

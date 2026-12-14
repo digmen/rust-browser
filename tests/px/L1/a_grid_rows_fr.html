@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>a_grid_rows_fr</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;line-height:20px;color:#000}
+#c{position:relative;box-sizing:border-box;width:800px;height:600px;padding-top:1px;background:#fff}
+.g{display:grid;width:600px;height:400px;margin:20px;background:#eee;grid-template-rows:50px 1fr 2fr;grid-template-columns:1fr 1fr;gap:10px}
+.g>div{background:#e53935}
+.g>div:nth-child(even){background:#43a047}.g>div:nth-child(3n){background:#1e88e5}
+</style>
+</head>
+<body>
+<div id="c" class="t">
+<div class="g t"><div class="t">x</div><div class="t">x</div><div class="t">x</div><div class="t">x</div><div class="t">x</div><div class="t">x</div></div>
+</div>
+</body>
+</html>

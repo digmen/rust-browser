@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>a_flex_justify</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Roboto,sans-serif;font-size:16px;line-height:20px;color:#000}
+#c{position:relative;box-sizing:border-box;width:800px;height:600px;padding-top:1px;background:#fff}
+.r{display:flex;width:600px;height:40px;margin:10px 20px;background:#eee}
+.r>div{width:60px;height:30px;background:#e53935}
+.r>div:nth-child(2){background:#43a047}.r>div:nth-child(3){background:#1e88e5}
+.j1{justify-content:flex-start}.j2{justify-content:center}.j3{justify-content:flex-end}.j4{justify-content:space-between}.j5{justify-content:space-around}.j6{justify-content:space-evenly}
+</style>
+</head>
+<body>
+<div id="c" class="t">
+<div class="r j1 t"><div class="t">1</div><div class="t">2</div><div class="t">3</div></div>
+<div class="r j2 t"><div class="t">1</div><div class="t">2</div><div class="t">3</div></div>
+<div class="r j3 t"><div class="t">1</div><div class="t">2</div><div class="t">3</div></div>
+<div class="r j4 t"><div class="t">1</div><div class="t">2</div><div class="t">3</div></div>
+<div class="r j5 t"><div class="t">1</div><div class="t">2</div><div class="t">3</div></div>
+<div class="r j6 t"><div class="t">1</div><div class="t">2</div><div class="t">3</div></div>
+</div>
+</body>
+</html>
