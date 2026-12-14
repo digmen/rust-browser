@@ -73,7 +73,7 @@ fn ar_entry(c: char) -> Option<&'static (u32, [u32; 4], bool)> {
 
 /// Символ справа-налево: арабские блоки и их формы (цифры Арабско-Индийские — нет).
 pub(super) fn is_rtl(c: char) -> bool {
-    matches!(c as u32, 0x600..=0x6FF | 0x750..=0x77F | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF)
+    matches!(c as u32, 0x590..=0x5FF | 0x600..=0x6FF | 0x750..=0x77F | 0x7C0..=0x85F | 0xFB1D..=0xFB4F | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF)
         && !matches!(c as u32, 0x660..=0x669 | 0x6F0..=0x6F9)
 }
 
@@ -138,9 +138,10 @@ fn mirror(c: char) -> char {
     }
 }
 
-/// Слово с арабскими буквами → визуальный порядок слева направо: куски переставляются,
-/// арабский кусок пишется задом наперёд от логического, латиница и цифры остаются как есть.
-fn shape_word(w: &[char]) -> Vec<char> {
+/// Слово с арабскими и ивритскими буквами → визуальный порядок слева направо. Куски переставляются, только если
+/// абзац справа налево (`base_rtl`): в абзаце слева направо куски идут в логическом порядке, а справа-налево
+/// кусок пишется задом наперёд от логического; латиница, цифры и знаки остаются как есть.
+fn shape_word(w: &[char], base_rtl: bool) -> Vec<char> {
     let mut runs: Vec<(bool, Vec<char>)> = vec![];
     for &c in w {
         let r = is_rtl(c);
@@ -153,12 +154,13 @@ fn shape_word(w: &[char]) -> Vec<char> {
         runs.push((r, vec![c]));
     }
     let mut out = Vec::with_capacity(w.len());
-    for (rtl, run) in runs.iter().rev() {
+    let order: Vec<&(bool, Vec<char>)> = if base_rtl { runs.iter().rev().collect() } else { runs.iter().collect() };
+    for (rtl, run) in order {
         if *rtl {
             let mut s = shape_run(run);
             s.reverse();
             out.extend(s);
-        } else if run.len() == 1 {
+        } else if base_rtl && run.len() == 1 {
             out.push(mirror(run[0]));
         } else {
             out.extend(run.iter().copied());
@@ -167,31 +169,33 @@ fn shape_word(w: &[char]) -> Vec<char> {
     out
 }
 
-fn push_word(word: &mut Vec<char>, out: &mut String) {
+fn push_word(word: &mut Vec<char>, out: &mut String, base_rtl: bool) {
     if word.iter().any(|&c| is_rtl(c)) {
-        out.extend(shape_word(&word[..]));
+        out.extend(shape_word(&word[..], base_rtl));
     } else {
         out.extend(word.iter());
     }
     word.clear();
 }
 
-/// Арабский текст: буквы соединяются и каждое слово пишется в визуальном порядке (пробелы не трогаем).
+/// Арабский и ивритский текст: буквы соединяются и каждое слово пишется в визуальном порядке (пробелы не трогаем).
+/// Направление абзаца — по первой букве текста: справа налево, если она арабская или ивритская.
 pub(super) fn shape_arabic(t: &str) -> String {
     if !t.chars().any(is_rtl) {
         return t.to_string();
     }
+    let base_rtl = t.chars().find(|c| c.is_alphabetic()).is_some_and(is_rtl);
     let mut out = String::with_capacity(t.len());
     let mut word: Vec<char> = Vec::new();
     for c in t.chars() {
         if c.is_whitespace() {
-            push_word(&mut word, &mut out);
+            push_word(&mut word, &mut out, base_rtl);
             out.push(c);
         } else {
             word.push(c);
         }
     }
-    push_word(&mut word, &mut out);
+    push_word(&mut word, &mut out, base_rtl);
     out
 }
 
