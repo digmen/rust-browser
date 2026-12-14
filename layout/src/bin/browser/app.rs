@@ -14,6 +14,7 @@ use crate::loadbar::Load;
 use crate::scenebuild::{Built, SceneBuilder};
 use crate::source::{self, Command, Event, PageSource};
 use crate::toolbar::{self, TOOLBAR_H};
+use crate::url;
 use crate::VIEWPORT;
 use layout::paint::{Images, Img, Scene};
 use layout::Page;
@@ -62,6 +63,8 @@ pub struct App {
     history: Vec<Visit>,
     /// куда можно вернуться кнопкой «вперёд»; новый переход по адресу очищает её
     forward: Vec<Visit>,
+    /// переходы, которые страница сделала сама подряд (скрипт), с последнего действия пользователя
+    nav_chain: Vec<String>,
     /// прокрутка, которую нужно восстановить, когда придёт первый кадр открытой страницы
     restore: Option<f32>,
     /// адресная строка (правка текста)
@@ -117,6 +120,7 @@ impl App {
             url,
             history: vec![],
             forward: vec![],
+            nav_chain: vec![],
             restore: None,
             addr: AddressBar::new(),
             mods: ModifiersState::default(),
@@ -199,11 +203,27 @@ impl App {
     /// Переход по новому адресу (из адресной строки): текущая страница уходит в историю.
     /// Тот же адрес, что открыт сейчас, — это «обновить».
     fn navigate(&mut self, url: &str) {
+        self.nav_chain.clear();
         self.open(url, url != self.url);
+    }
+
+    /// Переход, который запросила сама страница (скрипт): не дальше `NAV_CHAIN_LIMIT` шагов подряд
+    /// и не по кругу. Иначе показываем страницу ошибки, адрес и история не меняются.
+    fn auto_nav(&mut self, next: String) {
+        if let Some(why) = url::chain_problem(&self.nav_chain, &self.url, &next) {
+            // движок прежней страницы больше не нужен; его события из старого открытия игнорируем
+            self.source = None;
+            self.gen += 1;
+            self.show_error(source::error_frame(&next, &why));
+            return;
+        }
+        self.nav_chain.push(next.clone());
+        self.open(&next, true);
     }
 
     /// «Назад»: возвращаемся на прежний адрес и на ту же прокрутку, с которой ушли.
     fn go_back(&mut self) {
+        self.nav_chain.clear();
         if let Some(v) = self.history.pop() {
             if !self.url.is_empty() {
                 self.forward.push(Visit { url: self.url.clone(), scroll: self.scroll });
@@ -214,6 +234,7 @@ impl App {
     }
 
     fn go_forward(&mut self) {
+        self.nav_chain.clear();
         if let Some(v) = self.forward.pop() {
             if !self.url.is_empty() {
                 self.history.push(Visit { url: self.url.clone(), scroll: self.scroll });
@@ -224,6 +245,7 @@ impl App {
     }
 
     fn reload(&mut self) {
+        self.nav_chain.clear();
         let (u, y) = (self.url.clone(), self.scroll);
         self.open(&u, false);
         // обновление не сбрасывает прокрутку
@@ -266,7 +288,7 @@ impl App {
         let first = self.page.is_none();
         if let Some(n) = f.nav.into_iter().next() {
             if n != "reload" {
-                self.open(&n, true);
+                self.auto_nav(n);
                 return;
             }
         }

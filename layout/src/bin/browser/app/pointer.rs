@@ -100,6 +100,8 @@ impl App {
         let typing = hit.is_some_and(|n| input::is_field(dom, n));
         let jid = hit.and_then(|n| input::jid_of(dom, n));
         self.typing = typing;
+        // щелчок — действие пользователя: цепочка переходов страницы начинается заново
+        self.nav_chain.clear();
         if let Some(jid) = jid {
             self.send(Command::Click { jid, x, y });
         }
