@@ -65,9 +65,28 @@ pub struct Env {
     pub dpr: f32,
 }
 
+/// Один адрес из `src` правила @font-face: файл и формат из `format(...)` (пусто, если не указан).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FontSrc {
+    pub url: String,
+    pub format: String,
+}
+
+/// Правило @font-face: семейство (в нижнем регистре), адреса по порядку предпочтения, жирность и наклон.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FontFace {
+    pub family: String,
+    pub src: Vec<FontSrc>,
+    /// диапазон жирности из font-weight: для одного значения (от, до) совпадают
+    pub weight: (u16, u16),
+    pub italic: bool,
+}
+
 #[derive(Default)]
 pub struct Sheet {
     pub rules: Vec<Rule>,
+    /// все правила @font-face страницы в порядке документа (позже объявленное побеждает при совпадении)
+    pub font_faces: Vec<FontFace>,
     pub by_id: HashMap<String, Vec<u32>>,
     pub by_class: HashMap<String, Vec<u32>>,
     pub by_tag: HashMap<String, Vec<u32>>,

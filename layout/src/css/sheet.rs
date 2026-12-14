@@ -108,6 +108,7 @@ impl Sheet {
                             self.parse_rules(body, env, origin)
                         }
                     }
+                    "font-face" => self.add_font_face(body),
                     _ => {}
                 }
                 continue;
@@ -122,6 +123,28 @@ impl Sheet {
                     Some(_) => self.skipped_pe += 1,
                     None => self.bad_sel += 1,
                 }
+            }
+        }
+    }
+
+    /// Правило @font-face. Без семейства или без пригодного src (только local()) — пропускаем.
+    fn add_font_face(&mut self, body: &str) {
+        let (mut family, mut src, mut weight, mut italic) = (None, Vec::new(), (400, 400), false);
+        for d in parse_decls(body) {
+            match d.name.as_str() {
+                "font-family" => family = first_family(&d.value),
+                "src" => src = parse_font_src(&d.value),
+                "font-weight" => weight = parse_weight(&d.value).unwrap_or(weight),
+                "font-style" => {
+                    let v = d.value.to_ascii_lowercase();
+                    italic = v.starts_with("italic") || v.starts_with("oblique");
+                }
+                _ => {}
+            }
+        }
+        if let Some(family) = family {
+            if !src.is_empty() {
+                self.font_faces.push(FontFace { family, src, weight, italic });
             }
         }
     }
@@ -194,6 +217,55 @@ pub fn split_top(s: &str, sep: u8) -> Vec<&str> {
     }
     out.push(&s[start..]);
     out
+}
+
+/// Первое семейство из font-family, без кавычек и в нижнем регистре.
+fn first_family(v: &str) -> Option<String> {
+    let parts = split_top(v, b',');
+    let f = parts.first()?.trim().trim_matches(['"', '\'']).trim();
+    (!f.is_empty()).then(|| f.to_ascii_lowercase())
+}
+
+/// Адреса из src: `url(...) format(...)` через запятую. local(...) и пустые адреса пропускаем.
+fn parse_font_src(v: &str) -> Vec<FontSrc> {
+    let mut out = Vec::new();
+    for part in split_top(v, b',') {
+        let p = part.trim();
+        let Some(u) = p.find("url(") else { continue };
+        let rest = &p[u + 4..];
+        let Some(e) = rest.find(')') else { continue };
+        let url = rest[..e].trim().trim_matches(['"', '\'']).to_string();
+        if url.is_empty() {
+            continue;
+        }
+        let format = p
+            .find("format(")
+            .and_then(|f| {
+                let r = &p[f + 7..];
+                r.find(')').map(|e| r[..e].trim().trim_matches(['"', '\'']).to_ascii_lowercase())
+            })
+            .unwrap_or_default();
+        out.push(FontSrc { url, format });
+    }
+    out
+}
+
+/// font-weight правила @font-face: одно значение или диапазон «100 900».
+fn parse_weight(v: &str) -> Option<(u16, u16)> {
+    let mut nums = Vec::new();
+    for w in v.split_whitespace() {
+        let n = match w.to_ascii_lowercase().as_str() {
+            "normal" => 400,
+            "bold" => 700,
+            other => other.parse::<f32>().ok()?.clamp(1.0, 1000.0) as u16,
+        };
+        nums.push(n);
+    }
+    match nums.as_slice() {
+        [a] => Some((*a, *a)),
+        [a, b, ..] => Some((*a, *b)),
+        _ => None,
+    }
 }
 
 pub fn parse_decls(body: &str) -> Vec<Decl> {
