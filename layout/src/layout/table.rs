@@ -155,7 +155,8 @@ impl<'a> L<'a> {
         let total = acc;
         for (ri, &tr) in trs.iter().enumerate() {
             let mut boxes = vec![];
-            let mut rowh = 0.0f32;
+            // высота строки не меньше height у tr (пустые строки-распорки, style="height:5px")
+            let mut rowh = self.spec_h(tr, cw, ch).unwrap_or(0.0);
             for &(c, col, span) in &cells[ri] {
                 let x = cx + xs[col];
                 let w: f32 = widths[col..col + span].iter().sum::<f32>() + sp * (span - 1) as f32;
