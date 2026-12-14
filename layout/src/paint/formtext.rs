@@ -1,6 +1,6 @@
 //! Текст внутри элементов формы: строка ввода (значение или подсказка) и выбранный пункт закрытого списка.
 
-use super::decor::Env;
+use super::decor::{flat, Decor, Env};
 use super::scene::{inter, is_button_input, Txt};
 use crate::html::Node;
 use crate::layout::{Fonts, Rect, L, SELECT_ARROW};
@@ -33,7 +33,9 @@ pub(super) fn inputs(dom: &[Node], st: &[Style], l: &L, fonts: &Fonts, env: &Env
             ),
             None => (d.attr("placeholder").unwrap_or("").to_string(), [117, 117, 117, 255]),
         };
-        let t = if d.attr("data-focus").is_some() && !is_button_input(d) {
+        // при выделении каретка не рисуется: подложка выделения точная по тексту
+        let no_selection = caret_pair(d.attr("data-caret")).map_or(true, |(a, f)| a == f);
+        let t = if d.attr("data-focus").is_some() && !is_button_input(d) && no_selection {
             let has_value = d.attr("value").is_some_and(|v| !v.is_empty());
             caret_text(&t, d.attr("data-caret"), has_value)
         } else {
@@ -64,6 +66,48 @@ pub(super) fn inputs(dom: &[Node], st: &[Style], l: &L, fonts: &Fonts, env: &Env
                 fixed: fixed[i],
             },
         ));
+    }
+}
+
+/// Позиция выделения из `data-caret` ("якорь фокус") в единицах UTF-16.
+fn caret_pair(c: Option<&str>) -> Option<(usize, usize)> {
+    let mut it = c?.split(' ').map(|x| x.parse::<usize>().ok());
+    Some((it.next()??, it.next()??))
+}
+
+/// Байтовая позиция в строке по позиции в единицах UTF-16.
+fn byte_at(t: &str, units: usize) -> usize {
+    let mut u = 0;
+    for (b, ch) in t.char_indices() {
+        if u >= units {
+            return b;
+        }
+        u += ch.len_utf16();
+    }
+    t.len()
+}
+
+/// Выделенный текст в поле с фокусом: светлая подложка за выбранными буквами.
+pub(super) fn selection(dom: &[Node], st: &[Style], l: &L, fonts: &Fonts, env: &Env, out: &mut Decor) {
+    for i in 0..dom.len() {
+        let d = &dom[i];
+        if !(d.tag == "input" || d.tag == "textarea") || !st[i].visible || d.attr("data-focus").is_none() || is_button_input(d) {
+            continue;
+        }
+        let Some((a, f)) = caret_pair(d.attr("data-caret")) else { continue };
+        let value = d.attr("value").unwrap_or("");
+        let Some(r) = l.rects[i] else { continue };
+        if a == f || value.is_empty() {
+            continue;
+        }
+        let s = &st[i];
+        let (lo, hi) = (byte_at(value, a.min(f)), byte_at(value, a.max(f)));
+        let x0 = fonts.width(&value[..lo], s.font_size, false);
+        let x1 = fonts.width(&value[..hi], s.font_size, false);
+        let pl = if s.border[3] > 0.0 { s.border[3] } else { 0.0 } + 4.0;
+        let lh = s.lh();
+        let rect = Rect { x: r.x + pl + x0, y: r.y + ((r.h - lh) / 2.0).max(0.0), w: x1 - x0, h: lh };
+        out.items.push((env.layer[i], i, flat(rect, [184, 215, 255, 255], 0.0, env, i)));
     }
 }
 
