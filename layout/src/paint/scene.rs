@@ -73,6 +73,8 @@ pub struct Scene {
     pub h: f32,
     pub canvas: u32,
     pub hits: Vec<(i32, usize, Rect, bool, Rect)>,
+    /// элементы с id или name (даже нулевого размера): узел и его верх на странице, для якорей #раздел
+    pub ids: Vec<(usize, f32)>,
 }
 
 /// `<input type=submit|button|reset>`: рисуется как кнопка, надпись по центру.
@@ -158,6 +160,7 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
     let mut order: Vec<(i32, usize)> = vec![];
     let mut h = vh;
     let mut hits = vec![];
+    let mut ids = vec![];
     for i in 0..n {
         let par = dom[i].parent;
         let (pa, pc, pf, pl) =
@@ -181,6 +184,9 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
         clip[i] = pc;
         xf[i] = if par == i || i == 0 { None } else { xf[par] };
         let Some(r) = l.rects[i] else { continue };
+        if dom[i].is_el() && (dom[i].attr("id").is_some() || dom[i].attr("name").is_some()) {
+            ids.push((i, r.y));
+        }
         if let (Some(x), true) = (&s.xform, dom[i].is_el()) {
             let own = mul(&[1.0, 0.0, 0.0, 1.0, r.x, r.y], &mul(&x.matrix(r.w, r.h), &[1.0, 0.0, 0.0, 1.0, -r.x, -r.y]));
             xf[i] = Some(xf[i].map_or(own, |p| mul(&p, &own)));
@@ -316,7 +322,7 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
     if std::env::var("SCENE_DBG").is_ok() {
         eprintln!("  фазы: псевдо {:.1} каскад {:.1} раскладка {:.1} сцена {:.1} мс", t_ps.as_secs_f64()*1e3, (t_st-t_ps).as_secs_f64()*1e3, (t_l-t_st).as_secs_f64()*1e3, (t0.elapsed()-t_l).as_secs_f64()*1e3);
     }
-    Scene { items, texts, h, canvas: root_bg, hits }
+    Scene { items, texts, h, canvas: root_bg, hits, ids }
 }
 
 impl Scene {
