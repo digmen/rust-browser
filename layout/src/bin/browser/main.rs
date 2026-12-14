@@ -30,6 +30,7 @@ mod loadbar;
 mod overlay;
 mod protocol;
 mod scenebuild;
+mod selectmenu;
 mod source;
 mod testmode;
 mod testreport;

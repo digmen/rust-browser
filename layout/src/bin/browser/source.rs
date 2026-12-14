@@ -74,16 +74,39 @@ pub trait PageSource {
 /// Открывает страницу. `sink` вызывается из потока источника для каждого события.
 /// Локальный текст и картинку показываем сами, без движка. Если движок не запустился,
 /// возвращается `Err`: окно покажет страницу ошибки (см. `error_frame`).
+/// Тело отправки формы методом POST: тип тела и сами данные.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Post {
+    pub ctype: String,
+    pub body: String,
+}
+
+/// Переход, который запросила страница: строка из движка. Обычный адрес, либо
+/// «POST», адрес, тип тела и тело (каждое с новой строки; тело идёт до конца строки).
+pub fn parse_nav(s: &str) -> (String, Option<Post>) {
+    let mut it = s.splitn(4, '\n');
+    if it.next() != Some("POST") {
+        return (s.to_string(), None);
+    }
+    match (it.next(), it.next(), it.next()) {
+        (Some(url), Some(ctype), Some(body)) => (url.to_string(), Some(Post { ctype: ctype.to_string(), body: body.to_string() })),
+        _ => (s.to_string(), None),
+    }
+}
+
 pub fn open(
     url: &str,
     viewport: (f64, f64),
     sink: impl Fn(Event) + Send + 'static,
+    post: Option<&Post>,
 ) -> Result<Box<dyn PageSource>, String> {
-    if let Some(f) = local_document(url) {
-        sink(Event::Frame(f));
-        return Ok(Box::new(Still));
+    if post.is_none() {
+        if let Some(f) = local_document(url) {
+            sink(Event::Frame(f));
+            return Ok(Box::new(Still));
+        }
     }
-    Ok(Box::new(crate::engine::PipeSource::start(url, viewport, sink)?))
+    Ok(Box::new(crate::engine::PipeSource::start(url, viewport, sink, post)?))
 }
 
 /// Источник без движка: документ готов сразу, команды ему не нужны.

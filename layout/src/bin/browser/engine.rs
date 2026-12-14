@@ -88,12 +88,20 @@ fn find_jsvm() -> PathBuf {
 }
 
 impl PipeSource {
-    pub fn start(url: &str, viewport: (f64, f64), sink: impl Fn(Event) + Send + 'static) -> Result<PipeSource, String> {
+    pub fn start(
+        url: &str,
+        viewport: (f64, f64),
+        sink: impl Fn(Event) + Send + 'static,
+        post: Option<&crate::source::Post>,
+    ) -> Result<PipeSource, String> {
         let jsvm = find_jsvm();
         let mut cmd = Process::new(&jsvm);
         cmd.args(["--open", url, "--viewport", &format!("{}x{}", viewport.0, viewport.1), "--serve"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
+        if let Some(p) = post {
+            cmd.args(["--post-type", &p.ctype, "--post-body", &p.body]);
+        }
         // папки данных может не быть при первом запуске: без неё журнал не создаётся и причина теряется
         let _ = std::fs::create_dir_all(crate::data_dir());
         match std::fs::File::create(log_path()) {
