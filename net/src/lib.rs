@@ -1,7 +1,8 @@
 //! Сеть браузера: HTTP(S) с куками, сжатием, общим пулом соединений, повтором при обрыве
 //! и дисковым кэшем для неизменяемых файлов (скрипты, стили, шрифты, картинки по адресам с версией).
+use std::collections::HashMap;
 use std::io::Read;
-use std::sync::OnceLock;
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
 use ureq::ResponseExt;
 
@@ -11,6 +12,10 @@ pub const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKi
 pub const MAX_BODY: u64 = 256 << 20;
 /// Сколько раз повторять запрос на чтение (GET/HEAD) после обрыва соединения.
 const RETRIES: usize = 2;
+/// Сколько запросов одновременно ведём к одному серверу (как браузеры; больше — 429 от Википедии и CDN).
+const PER_HOST: usize = 6;
+/// Дольше этого не ждём по Retry-After: лучше показать 429, чем висеть.
+const MAX_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug)]
 pub struct Resp { pub status: u16, pub url: String, pub headers: Vec<(String, String)>, pub body: Vec<u8> }
@@ -25,7 +30,7 @@ fn agent() -> &'static ureq::Agent {
     A.get_or_init(|| ureq::Agent::config_builder()
         .http_status_as_error(false)
         .user_agent(UA)
-        .max_redirects(10)
+        .max_redirects(20)
         .max_idle_connections(64)
         .max_idle_connections_per_host(16)
         .timeout_resolve(Some(Duration::from_secs(8)))
@@ -181,6 +186,47 @@ fn read_local(url: &str) -> Result<Resp, String> {
     }
 }
 
+/// Хост адреса в нижнем регистре (для лимита параллельных запросов).
+fn host_of(url: &str) -> String {
+    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
+    let auth = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    auth.rsplit('@').next().unwrap_or(auth).to_ascii_lowercase()
+}
+
+/// Место для запроса к серверу. Держится до конца обмена (включая тело), освобождается при уходе.
+struct Slot(String);
+
+fn slots() -> &'static (Mutex<HashMap<String, usize>>, Condvar) {
+    static S: OnceLock<(Mutex<HashMap<String, usize>>, Condvar)> = OnceLock::new();
+    S.get_or_init(|| (Mutex::new(HashMap::new()), Condvar::new()))
+}
+
+fn take_slot(url: &str) -> Slot {
+    let host = host_of(url);
+    let (m, cv) = slots();
+    let mut busy = m.lock().unwrap_or_else(|e| e.into_inner());
+    while busy.get(&host).copied().unwrap_or(0) >= PER_HOST {
+        busy = cv.wait(busy).unwrap_or_else(|e| e.into_inner());
+    }
+    *busy.entry(host.clone()).or_insert(0) += 1;
+    Slot(host)
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let (m, cv) = slots();
+        let mut busy = m.lock().unwrap_or_else(|e| e.into_inner());
+        let left = busy.get_mut(&self.0).map(|n| { *n -= 1; *n });
+        if left == Some(0) { busy.remove(&self.0); }
+        cv.notify_all();
+    }
+}
+
+/// Сколько ждать по заголовку Retry-After (только числом секунд; дата в HTTP-формате не разбираем).
+fn retry_after(r: &Resp) -> Option<Duration> {
+    r.header("retry-after")?.trim().parse::<u64>().ok().map(Duration::from_secs)
+}
+
 fn send(method: &str, url: &str, headers: &[(String, String)], body: Option<&[u8]>, ua: Option<&str>) -> Result<Resp, String> {
     if url.starts_with("file://") { return read_local(url); }
     if !url.starts_with("http://") && !url.starts_with("https://") { return Err("адрес должен начинаться с http://, https:// или file://".into()); }
@@ -188,9 +234,20 @@ fn send(method: &str, url: &str, headers: &[(String, String)], body: Option<&[u8
     if cacheable { if let Some(r) = from_cache(url) { return Ok(r); } }
     let idempotent = matches!(method, "GET" | "HEAD");
     let mut attempt = 0;
+    let mut throttled = false;
     loop {
         match send_once(method, url, headers, body, ua) {
             Ok(r) => {
+                // 429/503: один повтор после паузы из Retry-After (по умолчанию 1 с), если пауза короткая
+                if idempotent && !throttled && matches!(r.status, 429 | 503) {
+                    let wait = retry_after(&r).unwrap_or(Duration::from_secs(1));
+                    if wait <= MAX_WAIT {
+                        throttled = true;
+                        log(&format!("СЕТЬ {} жду {} мс и повторю: {}", r.status, wait.as_millis(), url));
+                        std::thread::sleep(wait);
+                        continue;
+                    }
+                }
                 if cacheable && r.status == 200 { to_cache(url, &r); }
                 return Ok(r);
             }
@@ -220,6 +277,7 @@ fn send_once(method: &str, url: &str, headers: &[(String, String)], body: Option
     if !has_lang { b = b.header("accept-language", "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7"); }
     if let Some(u) = ua { b = b.header("user-agent", u); }
     let req = b.body(body.map(|x| x.to_vec()).unwrap_or_default()).map_err(ureq::Error::Http)?;
+    let _slot = take_slot(url);
     let t0 = std::time::Instant::now();
     let mut res = agent().run(req)?;
     let status = res.status().as_u16();
@@ -357,6 +415,68 @@ mod tests {
         assert_eq!(final_url("http://a.b", "http://a.b/"), "http://a.b");
         assert_eq!(final_url("http://a.b/p#x", "http://a.b/p"), "http://a.b/p#x");
         assert_eq!(final_url("http://a.b/p", "https://www.a.b/p"), "https://www.a.b/p");
+    }
+
+    #[test]
+    fn set_cookie_is_stored_by_path_and_sent_back() {
+        // ureq хранит куки в общем клиенте: Set-Cookie разбирается, Path сверяется при отправке
+        let (base, h) = serve(|req, s, _| {
+            let low = req.to_ascii_lowercase();
+            if req.starts_with("GET /set ") {
+                let _ = write!(s, "HTTP/1.1 200 OK\r\nset-cookie: rbtest_a=1; Path=/\r\nset-cookie: rbtest_p=2; Path=/sub\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+            } else {
+                let body = format!("a={} p={}", low.contains("cookie: rbtest_a=1") as u8, low.contains("rbtest_p=2") as u8);
+                ok(s, &body);
+            }
+            true
+        });
+        assert!(get(&format!("{base}/set")).is_some());
+        assert_eq!(get(&format!("{base}/other")).unwrap().text(), "a=1 p=0");
+        assert_eq!(get(&format!("{base}/sub/x")).unwrap().text(), "a=1 p=1");
+        let _ = get(&format!("{base}/stop"));
+        h.join().unwrap();
+    }
+
+    #[test]
+    fn throttled_get_waits_once_and_long_retry_after_is_not_retried() {
+        let (base, h) = serve(|req, s, n| {
+            if req.starts_with("GET /busy ") {
+                let _ = s.write_all(b"HTTP/1.1 429 Too Many Requests\r\nretry-after: 60\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+            } else if req.starts_with("GET /enc ") {
+                let gz = req.to_ascii_lowercase().contains("accept-encoding") && req.to_ascii_lowercase().contains("gzip");
+                ok(s, if gz { "gzip-offered" } else { "none" });
+            } else if n == 0 {
+                let _ = s.write_all(b"HTTP/1.1 429 Too Many Requests\r\nretry-after: 0\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+            } else {
+                ok(s, "after-wait");
+            }
+            true
+        });
+        assert_eq!(get(&format!("{base}/slow")).unwrap().text(), "after-wait");
+        assert_eq!(get(&format!("{base}/busy")).unwrap().status, 429);
+        assert_eq!(get(&format!("{base}/enc")).unwrap().text(), "gzip-offered");
+        let _ = get(&format!("{base}/stop"));
+        h.join().unwrap();
+    }
+
+    #[test]
+    fn retry_after_parses_seconds_only() {
+        let mk = |v: &str| Resp { status: 429, url: String::new(), headers: vec![("Retry-After".into(), v.into())], body: vec![] };
+        assert_eq!(retry_after(&mk(" 3 ")), Some(Duration::from_secs(3)));
+        assert_eq!(retry_after(&mk("Wed, 21 Oct 2026 07:28:00 GMT")), None);
+        let none = Resp { status: 503, url: String::new(), headers: vec![], body: vec![] };
+        assert_eq!(retry_after(&none), None);
+    }
+
+    #[test]
+    fn host_key_and_per_host_slots() {
+        assert_eq!(host_of("https://En.Wiki.org:443/wiki/x?y#z"), "en.wiki.org:443");
+        assert_eq!(host_of("http://user@h.test/a"), "h.test");
+        // до лимита слоты берутся сразу; освобождённый слот снова доступен
+        let mut held: Vec<Slot> = (0..PER_HOST).map(|_| take_slot("http://slot-test.invalid/")).collect();
+        held.pop();
+        let _again = take_slot("http://slot-test.invalid/");
+        drop(held);
     }
 
     #[test]
