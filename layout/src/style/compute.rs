@@ -6,6 +6,7 @@ use super::values::{parse_color, parse_len, parse_num, Ctx};
 use super::*;
 use crate::css::Env;
 use crate::html::Node;
+use crate::layout::FAM_MONO;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -45,6 +46,27 @@ fn css_url(v: &str) -> Option<String> {
     };
     let u = u.trim();
     (!u.is_empty()).then(|| u.to_string())
+}
+
+/// Системное семейство по одному имени из `font-family` (без кавычек, любой регистр); None — такого не знаем.
+fn family_of(name: &str) -> Option<u8> {
+    use crate::layout::{FAM_ARIAL, FAM_DEFAULT, FAM_GEORGIA, FAM_MONO, FAM_SERIF, FAM_TAHOMA, FAM_TREBUCHET, FAM_VERDANA};
+    let n = name.trim().trim_matches(['\'', '"']).trim().to_ascii_lowercase();
+    // веб-шрифт страницы (@font-face) важнее системного имени; пока он не загружен, семейство пропускаем
+    if let Some(id) = crate::fontreg::id_of(&n) {
+        return Some(id);
+    }
+    Some(match n.as_str() {
+        "sans-serif" | "system-ui" | "-apple-system" | "blinkmacsystemfont" | "ui-sans-serif" | "roboto" => FAM_DEFAULT,
+        "monospace" | "ui-monospace" | "courier new" | "courier" | "menlo" | "consolas" | "monaco" | "lucida console" => FAM_MONO,
+        "serif" | "ui-serif" | "times new roman" | "times" => FAM_SERIF,
+        "arial" | "helvetica" | "helvetica neue" => FAM_ARIAL,
+        "verdana" => FAM_VERDANA,
+        "tahoma" => FAM_TAHOMA,
+        "georgia" => FAM_GEORGIA,
+        "trebuchet ms" | "trebuchet" => FAM_TREBUCHET,
+        _ => return None,
+    })
 }
 
 fn kw(map: &HashMap<String, String>, k: &str) -> Option<String> {
@@ -173,6 +195,7 @@ fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env:
     s.bold = parent.bold;
     s.italic = parent.italic;
     s.mono = parent.mono;
+    s.fam = parent.fam;
     s.color = parent.color;
     s.nowrap = parent.nowrap;
     s.pre = parent.pre;
@@ -232,10 +255,11 @@ fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env:
         };
     }
     if let Some(v) = kw(map, "font-family") {
-        // моноширинным считаем первый шрифт списка, если это monospace или известный моно-шрифт
-        let first = v.split(',').next().unwrap_or("").trim().trim_matches(['\'', '"']).to_string();
-        s.mono = first == "monospace"
-            || ["courier", "menlo", "consolas", "monaco", "source code", "lucida console"].iter().any(|m| first.contains(*m));
+        // берём первое известное семейство списка; неизвестные пропускаем (как браузер без веб-шрифта)
+        if let Some(f) = v.split(',').find_map(family_of) {
+            s.fam = f;
+        }
+        s.mono = s.fam == FAM_MONO;
     }
     if let Some(v) = kw(map, "color") {
         if let Some(col) = parse_color(&v, parent.color) {

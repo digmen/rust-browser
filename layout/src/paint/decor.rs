@@ -187,6 +187,7 @@ pub(super) fn markers(dom: &[Node], st: &[Style], l: &L, fonts: &Fonts, env: &En
                         bold: s.bold,
                         italic: s.italic,
                         mono: s.mono,
+                        fam: s.fam,
                         c: s.color,
                         a: env.alpha[i] * s.color[3] as f32 / 255.0,
                         clip: env.clip[i],

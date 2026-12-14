@@ -189,6 +189,7 @@ pub fn draw_bar(cv: &mut Canvas, ld: &mut Load, open: Duration, sc: f32, vw: f32
             bold: i == 0,
             italic: false,
             mono: false,
+            fam: 0,
             c: [60, 64, 67, 255],
             a: 1.0,
             clip,

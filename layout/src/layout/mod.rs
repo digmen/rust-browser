@@ -19,6 +19,7 @@ use crate::style::{Disp, Pos, Style, Val};
 use ab_glyph::{Font, FontVec};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Rect {
@@ -45,11 +46,38 @@ pub const F_MONO: u8 = 3;
 pub const F_MONO_BOLD: u8 = 4;
 /// запасной шрифт для символов, которых нет в основном (арабский, китайский, …)
 pub const F_FALLBACK: u8 = 5;
+/// полужирный курсив (в старой раскладке — обычный курсив)
+pub const F_BOLD_ITALIC: u8 = 6;
 
+/// Семейство шрифта: в старших битах номера лица (см. `face_with`). 0 — основной шрифт (Roboto или Arial).
+pub const FAM_DEFAULT: u8 = 0;
+pub const FAM_MONO: u8 = 1;
+pub const FAM_SERIF: u8 = 2;
+pub const FAM_ARIAL: u8 = 3;
+pub const FAM_VERDANA: u8 = 4;
+pub const FAM_TAHOMA: u8 = 5;
+pub const FAM_GEORGIA: u8 = 6;
+pub const FAM_TREBUCHET: u8 = 7;
+const FAM_COUNT: usize = 8;
+
+const SUPP: &str = "/System/Library/Fonts/Supplemental/";
+const SYS_FALLBACK: &str = "/System/Library/Fonts/Supplemental/Arial Unicode.ttf";
 const SYS_ITALIC: &str = "/System/Library/Fonts/Supplemental/Arial Italic.ttf";
 const SYS_MONO: &str = "/System/Library/Fonts/Supplemental/Courier New.ttf";
 const SYS_MONO_BOLD: &str = "/System/Library/Fonts/Supplemental/Courier New Bold.ttf";
-const SYS_FALLBACK: &str = "/System/Library/Fonts/Supplemental/Arial Unicode.ttf";
+
+/// Файлы системных семейств (есть на macOS в /System/Library/Fonts/Supplemental): обычный, полужирный,
+/// курсив, полужирный курсив. Пустая строка — такого начертания нет, берётся основной шрифт.
+const FAM_FILES: [[&str; 4]; FAM_COUNT] = [
+    ["", "", "", ""],
+    ["Courier New.ttf", "Courier New Bold.ttf", "Courier New Italic.ttf", "Courier New Bold Italic.ttf"],
+    ["Times New Roman.ttf", "Times New Roman Bold.ttf", "Times New Roman Italic.ttf", "Times New Roman Bold Italic.ttf"],
+    ["Arial.ttf", "Arial Bold.ttf", "Arial Italic.ttf", "Arial Bold Italic.ttf"],
+    ["Verdana.ttf", "Verdana Bold.ttf", "Verdana Italic.ttf", "Verdana Bold Italic.ttf"],
+    ["Tahoma.ttf", "Tahoma Bold.ttf", "", ""],
+    ["Georgia.ttf", "Georgia Bold.ttf", "Georgia Italic.ttf", "Georgia Bold Italic.ttf"],
+    ["Trebuchet MS.ttf", "Trebuchet MS Bold.ttf", "Trebuchet MS Italic.ttf", "Trebuchet MS Bold Italic.ttf"],
+];
 
 /// Дополнительные лица. Нет файла — None, и вместо него берётся обычный или полужирный.
 #[derive(Default)]
@@ -58,6 +86,8 @@ pub struct Extra {
     pub mono: Option<FontVec>,
     pub mono_bold: Option<FontVec>,
     pub fallback: Option<FontVec>,
+    /// лица системных семейств, читаются с диска при первом нужде: индекс = семейство * 4 + начертание
+    fams: Vec<OnceLock<Option<FontVec>>>,
 }
 
 fn sys_font(p: &str) -> Option<FontVec> {
@@ -71,29 +101,73 @@ impl Extra {
             mono: sys_font(SYS_MONO),
             mono_bold: sys_font(SYS_MONO_BOLD),
             fallback: sys_font(SYS_FALLBACK),
+            fams: (0..FAM_COUNT * 4).map(|_| OnceLock::new()).collect(),
         }
+    }
+    /// Лицо системного семейства `fam` в начертании `k` (0 обычный, 1 полужирный, 2 курсив, 3 полужирный курсив).
+    /// Файла нет или семейство основное — None.
+    pub fn family(&self, fam: u8, k: usize) -> Option<&FontVec> {
+        if fam >= crate::fontreg::FIRST {
+            return crate::fontreg::get(fam, k);
+        }
+        let slot = self.fams.get(fam as usize * 4 + k)?;
+        let path = FAM_FILES.get(fam as usize)?[k];
+        slot.get_or_init(|| if path.is_empty() { None } else { sys_font(&format!("{SUPP}{path}")) }).as_ref()
     }
 }
 
-/// Номер лица по стилю текста.
+/// Номер лица по стилю текста (без семейства).
 pub fn face_of(bold: bool, italic: bool, mono: bool) -> u8 {
     match (mono, bold, italic) {
         (true, true, _) => F_MONO_BOLD,
         (true, false, _) => F_MONO,
+        (false, true, true) => F_BOLD_ITALIC,
         (false, _, true) => F_ITALIC,
         (false, true, false) => F_BOLD,
         _ => F_REG,
     }
 }
 
-/// Основной шрифт для номера лица. Если файла нет — обычный или полужирный.
+/// Номер лица с семейством: старшие биты — семейство (`FAM_*`), младшие — начертание из `face_of`.
+pub fn face_with(fam: u8, face: u8) -> u8 {
+    (fam << 3) | (face & 7)
+}
+
+/// Начертание семейства (0…3) для номера лица: см. `Extra::family`.
+fn face_slot(base: u8) -> usize {
+    match base {
+        F_BOLD | F_MONO_BOLD => 1,
+        F_ITALIC => 2,
+        F_BOLD_ITALIC => 3,
+        _ => 0,
+    }
+}
+
+/// Номер лица, который реально нарисуется: если у семейства нет файла этого начертания, берётся основной шрифт.
+/// Так кэш глифов и ширин не хранит запасные буквы под именем ещё не загруженного веб-шрифта.
+pub fn resolve_face(x: &Extra, face: u8) -> u8 {
+    let (fam, base) = (face >> 3, face & 7);
+    if fam == FAM_DEFAULT || x.family(fam, face_slot(base)).is_some() {
+        face
+    } else {
+        base
+    }
+}
+
+/// Основной шрифт для номера лица. Семейство задано и есть его файл — берём его; иначе обычный, полужирный, курсив.
 pub fn face_font<'a>(x: &'a Extra, reg: &'a FontVec, bold: &'a FontVec, face: u8) -> &'a FontVec {
     fn or_else<'b>(o: &'b Option<FontVec>, d: &'b FontVec) -> &'b FontVec {
         o.as_ref().unwrap_or(d)
     }
-    match face {
+    let (fam, base) = (face >> 3, face & 7);
+    if fam != FAM_DEFAULT {
+        if let Some(f) = x.family(fam, face_slot(base)) {
+            return f;
+        }
+    }
+    match base {
         F_BOLD => bold,
-        F_ITALIC => or_else(&x.italic, reg),
+        F_ITALIC | F_BOLD_ITALIC => or_else(&x.italic, reg),
         F_MONO => or_else(&x.mono, reg),
         F_MONO_BOLD => or_else(&x.mono_bold, or_else(&x.mono, bold)),
         _ => reg,
@@ -137,6 +211,7 @@ impl Fonts {
     }
     /// Ширина строки в нужном лице (см. `face_of`), с учётом запасного шрифта.
     pub fn width_face(&self, t: &str, fs: f32, face: u8) -> f32 {
+        let face = resolve_face(&self.extra, face);
         let mut c = self.adv.borrow_mut();
         let mut w = 0.0;
         for ch in t.chars() {

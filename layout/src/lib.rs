@@ -1,5 +1,6 @@
 pub mod check;
 pub mod css;
+pub mod fontreg;
 pub mod html;
 pub mod layout;
 pub mod paint;
@@ -115,7 +116,20 @@ pub fn sheet(p: &Page, env: &css::Env) -> (css::Sheet, usize) {
             }
         }
     }
+    declare_faces(&sheet, &p.url);
     (sheet, ncss)
+}
+
+/// Правила @font-face → реестр веб-шрифтов: адреса в очередь на загрузку (woff2 пока не читаем, берём следующий адрес).
+fn declare_faces(sheet: &css::Sheet, base: &str) {
+    for ff in &sheet.font_faces {
+        let usable = |s: &css::FontSrc| {
+            !s.format.to_ascii_lowercase().contains("woff2") && !s.url.to_ascii_lowercase().contains(".woff2")
+        };
+        if let Some(url) = ff.src.iter().filter(|s| usable(*s)).find_map(|s| paint::resolve(base, &s.url)) {
+            fontreg::declare(&ff.family, ff.weight.0, ff.italic, &url);
+        }
+    }
 }
 
 /// Подготовленные стили: разобранная таблица и ключ, по которому её можно не разбирать заново.

@@ -23,6 +23,25 @@ pub fn load_face(bytes: &[u8]) -> Option<FontVec> {
     FontVec::try_from_vec(to_sfnt(bytes)?).ok()
 }
 
+/// Больше такого файла шрифта не берём.
+const MAX_FACE: usize = 4 << 20;
+
+/// Скачивает лица из очереди реестра (`layout::fontreg::take_pending`) и кладёт их туда.
+/// true — хоть одно загрузилось, и страницу надо построить заново.
+pub fn fetch(faces: Vec<(u8, usize, String)>) -> bool {
+    let mut any = false;
+    for (fam, k, url) in faces {
+        let Some(r) = net::get(&url).filter(|r| r.status == 200 && r.body.len() <= MAX_FACE) else {
+            continue;
+        };
+        if let Some(font) = load_face(&r.body) {
+            layout::fontreg::put(fam, k, font);
+            any = true;
+        }
+    }
+    any
+}
+
 fn u32_at(b: &[u8], o: usize) -> Option<usize> {
     Some(u32::from_be_bytes(b.get(o..o + 4)?.try_into().ok()?) as usize)
 }

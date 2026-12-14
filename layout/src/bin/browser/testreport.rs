@@ -34,7 +34,11 @@ pub fn show(page: &Page, faces: &mut Typefaces, scroll: f32) -> Scene {
     // как в окне: размеры картинок без width/height узнаём заранее, чтобы раскладка дала им место
     layout::paint::probe_sizes(&layout::paint::unsized_img_urls(page));
     let t = Instant::now();
-    let s = build(page, &faces.metrics, vw, vh, 1.0);
+    let mut s = build(page, &faces.metrics, vw, vh, 1.0);
+    // веб-шрифты из @font-face: в режиме проверки качаем сразу и строим заново (в окне это делает фон)
+    if crate::webfonts::fetch(layout::fontreg::take_pending()) {
+        s = build(page, &faces.metrics, vw, vh, 1.0);
+    }
     println!(
         "  раскладка {:.0} мс, высота {:.0}, коробок {}, на экране: {}",
         t.elapsed().as_secs_f64() * 1000.0,

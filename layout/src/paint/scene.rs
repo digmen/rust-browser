@@ -65,6 +65,8 @@ pub struct Txt {
     /// курсив и моноширинный шрифт (см. `layout::face_of`)
     pub italic: bool,
     pub mono: bool,
+    /// системное семейство шрифта (`layout::FAM_*`)
+    pub fam: u8,
     pub c: [u8; 4],
     pub a: f32,
     pub clip: Rect,
@@ -282,6 +284,7 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
                 bold: s.bold,
                 italic: s.italic,
                 mono: s.mono,
+                fam: s.fam,
                 c: s.color,
                 a: alpha[p] * s.color[3] as f32 / 255.0,
                 clip: clip[p],

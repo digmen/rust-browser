@@ -3,7 +3,7 @@
 use super::cover::{corner_cov, put, Shape};
 use super::image::{Images, Img};
 use super::scene::{rgb, Item, Scene};
-use crate::layout::{face_font, face_of, Extra, Rect};
+use crate::layout::{face_font, resolve_face, Extra, Rect};
 use crate::style::xform::{apply, invert, mul, Mat};
 use ab_glyph::FontVec;
 use std::collections::HashMap;
@@ -304,7 +304,7 @@ impl Canvas<'_> {
             while ti < sc.texts.len() && sc.texts[ti].0 == layer {
                 let t = &sc.texts[ti].2;
                 ti += 1;
-                let face = face_of(t.bold, t.italic, t.mono);
+                let face = resolve_face(ex, super::text::face_key(t));
                 let main = face_font(ex, fr, fb, face);
                 let dy = if t.fixed { 0.0 } else { scroll };
                 ng += self.text_ex(t, dy, main, ex.fallback.as_ref(), face, cache);

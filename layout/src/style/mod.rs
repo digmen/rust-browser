@@ -200,6 +200,8 @@ pub struct Style {
     pub italic: bool,
     /// моноширинный шрифт: `font-family` с monospace/courier и т.п. (наследуется)
     pub mono: bool,
+    /// системное семейство шрифта (`layout::FAM_*`), наследуется; 0 — основной шрифт
+    pub fam: u8,
     pub nowrap: bool,
     pub pre: bool,
     /// `word-break: break-all`: слово можно рвать в любом месте
@@ -248,7 +250,7 @@ pub struct Style {
 impl Style {
     /// Номер лица шрифта (см. `layout::face_of`).
     pub fn face(&self) -> u8 {
-        crate::layout::face_of(self.bold, self.italic, self.mono)
+        crate::layout::face_with(self.fam, crate::layout::face_of(self.bold, self.italic, self.mono))
     }
 
     pub fn initial() -> Style {
@@ -287,6 +289,7 @@ impl Style {
             bold: false,
             italic: false,
             mono: false,
+            fam: 0,
             nowrap: false,
             pre: false,
             break_all: false,
