@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sample article</title>
+<style>
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:24px;color:#222}
+header{background:#1a237e;color:#fff;padding:16px 32px}
+header h1{margin:0;font-size:24px;line-height:32px}
+nav a{color:#c5cae9;margin-right:16px;text-decoration:none;font-size:14px}
+main{max-width:720px;margin:0 auto;padding:24px 32px}
+h2{font-size:20px;line-height:28px;margin:24px 0 8px}
+p{margin:0 0 16px}
+a{color:#1565c0}
+blockquote{margin:16px 0;padding:8px 16px;border-left:4px solid #90a4ae;background:#eceff1;color:#455a64}
+ul,ol{margin:0 0 16px;padding-left:28px}
+code{font-family:Menlo,Consolas,monospace;font-size:14px;background:#f5f5f5;padding:1px 4px}
+pre{background:#263238;color:#eceff1;padding:12px 16px;font-size:13px;line-height:20px;overflow:auto}
+footer{border-top:1px solid #cfd8dc;color:#78909c;font-size:13px;padding:16px 32px;margin-top:32px}
+</style>
+</head>
+<body>
+<header><h1>Notes on small browsers</h1><nav><a href="#a">Intro</a><a href="#b">Details</a><a href="#c">Code</a></nav></header>
+<main>
+<h2 id="a">Why write one</h2>
+<p>A browser is a large program, but its core idea is small: read markup, apply style rules, place boxes on a page and paint them. This sample page has headings, paragraphs, a list, a quotation and a code block, so that the line breaking and the vertical rhythm of the text can be compared with a reference browser.</p>
+<p>Long paragraphs are the usual place where engines disagree: the width of each letter decides where a line ends, and one wrong break moves every block under it. Read the <a href="#b">details</a> next, or go straight to the <a href="#c">code</a>.</p>
+<blockquote>Measure twice, paint once. A shifted block is easy to see and hard to explain.</blockquote>
+<h2 id="b">Details</h2>
+<ul><li>Block layout and margins</li><li>Inline text and line breaking</li><li>Lists with markers</li><li>Colours and borders</li></ul>
+<ol><li>Parse the markup</li><li>Match the rules</li><li>Compute the layout</li><li>Paint the boxes</li></ol>
+<h2 id="c">Code</h2>
+<p>Inline code such as <code>display: flex</code> sits in the text line.</p>
+<pre>fn main() {
+    println!("hello");
+}</pre>
+<p>The final paragraph is short.</p>
+</main>
+<footer>Sample page for the corpus runner. Not real content.</footer>
+</body>
+</html>
