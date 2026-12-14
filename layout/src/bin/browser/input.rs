@@ -119,6 +119,22 @@ pub fn selected_text(dom: &[Node]) -> Option<String> {
     (s < e).then(|| String::from_utf16_lossy(&value[s..e]))
 }
 
+/// Позиция каретки после щелчка с координатой `x` (от левого края текста): единицы UTF-16, как в JS.
+/// `width` — ширина префикса строки.
+pub fn caret_index(value: &str, x: f32, width: impl Fn(&str) -> f32) -> usize {
+    let (mut prefix, mut prev, mut units) = (String::new(), 0.0f32, 0usize);
+    for c in value.chars() {
+        prefix.push(c);
+        let next = width(&prefix);
+        if x < (prev + next) / 2.0 {
+            return units;
+        }
+        prev = next;
+        units += c.len_utf16();
+    }
+    units
+}
+
 /// Фокус на кнопке или флажке/переключателе: пробел нажимает их, а не листает страницу.
 pub fn focused_is_button(dom: &[Node]) -> bool {
     dom.iter().find(|d| d.attr("data-focus").is_some()).is_some_and(|d| {

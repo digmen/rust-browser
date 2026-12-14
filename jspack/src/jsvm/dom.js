@@ -3125,6 +3125,8 @@ function moveCaret(el, name, shift) {
   else f = c.v.length;
   setCaret(el, shift ? c.a : f, f);
 }
+// щелчок по полю ставит каретку туда, куда указал щелчок (позицию измеряет окно, единицы UTF-16)
+Object.defineProperty(G, '__rbCaret', { configurable: true, value: function (jid, pos) { const el = jidEls[jid]; if (el && editable(el)) setCaret(el, pos, pos); } });
 host.key = function (key) {
   const el = focused();
   // Shift+ перед именем клавиши — выделение; SelectAll — Cmd+A по полю
