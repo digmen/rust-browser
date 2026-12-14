@@ -150,6 +150,16 @@ pub const LIST_UPPER_ALPHA: u8 = 6;
 pub const LIST_LOWER_ROMAN: u8 = 7;
 pub const LIST_UPPER_ROMAN: u8 = 8;
 
+/// Размер и место фонового рисунка (`background-size` и `background-position` при `no-repeat`).
+/// Размеры в css-пикселях, `None` — по самой картинке. Место: по каждой оси (доля свободного места, сдвиг в px).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BgPlace {
+    pub w: Option<f32>,
+    pub h: Option<f32>,
+    pub x: (f32, f32),
+    pub y: (f32, f32),
+}
+
 #[derive(Clone)]
 pub struct Style {
     pub display: Disp,
@@ -206,6 +216,8 @@ pub struct Style {
     pub bg: [u8; 4],
     /// `background-image: url(…)`, который рисуется на всю коробку (cover, 100% или no-repeat); адрес как в css
     pub bg_url: Option<String>,
+    /// размер и место `bg_url`, если он не на всю коробку; `None` — растянут по коробке
+    pub bg_place: Option<BgPlace>,
     /// `mask-image: url(…)`: коробка закрашивается цветом фона только по форме этой картинки (значки)
     pub mask_url: Option<String>,
     /// цвет рамки по сторонам: верх, право, низ, лево
@@ -270,6 +282,7 @@ impl Style {
             break_word: false,
             text_align: 0,
             bg_url: None,
+            bg_place: None,
             mask_url: None,
             text_transform: 0,
             deco: 0,

@@ -38,6 +38,8 @@ pub struct Item {
     pub mark: Option<Mark>,
     /// Преобразование (scale/rotate) в координатах страницы; `None` — коробка стоит как есть.
     pub m: Option<Mat>,
+    /// размер и место картинки фона (`src` из фона); `None` — картинка на всю коробку
+    pub place: Option<crate::style::BgPlace>,
 }
 /// Значок элемента формы, который рисуется поверх его коробки.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -243,6 +245,7 @@ pub fn build_with(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
                 grad: s.bg_grad.clone(),
                 mark,
                 m: xf[i],
+                place: if dom[i].tag == "img" { None } else { s.bg_place },
             },
         ));
     }

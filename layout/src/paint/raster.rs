@@ -27,6 +27,18 @@ pub(super) fn inner_edge(r: Rect, rad: [f32; 4], b: [f32; 4]) -> (Rect, [f32; 4]
     (inner, rad.map(|v| (v - b[0]).max(0.0)))
 }
 
+/// Место картинки фона внутри коробки `r`: размер из `background-size` (нет — по самой картинке), сдвиг по `background-position`.
+fn place_rect(p: &crate::style::BgPlace, r: Rect, iw: u32, ih: u32) -> Rect {
+    let (iw, ih) = (iw.max(1) as f32, ih.max(1) as f32);
+    let (w, h) = match (p.w, p.h) {
+        (Some(w), Some(h)) => (w, h),
+        (Some(w), None) => (w, w * ih / iw),
+        (None, Some(h)) => (h * iw / ih, h),
+        (None, None) => (iw, ih),
+    };
+    Rect { x: r.x + p.x.0 * (r.w - w) + p.x.1, y: r.y + p.y.0 * (r.h - h) + p.y.1, w, h }
+}
+
 impl Canvas<'_> {
     /// Пиксели холста, которых касается прямоугольник (в пикселях холста) внутри обрезки `clip` (css-пиксели).
     pub(super) fn span(&self, x0: f32, y0: f32, x1: f32, y1: f32, clip: Rect) -> (i32, i32, i32, i32) {
@@ -182,6 +194,31 @@ impl Canvas<'_> {
         }
     }
 
+    /// Картинка растянута на прямоугольник `dst` (css-пиксели); видна только внутри коробки `r` (углы скругляются).
+    pub fn image_fit(&mut self, r: Rect, rad: [f32; 4], dst: Rect, im: &Img, alpha: f32, clip: Rect) {
+        let sc = self.sc;
+        let Shape { x0, y0, x1, y1, rad } = Shape::new(r, rad, sc);
+        let (dx0, dy0, dw, dh) = (dst.x * sc, dst.y * sc, dst.w * sc, dst.h * sc);
+        if x1 <= x0 || y1 <= y0 || im.w == 0 || im.h == 0 || dw <= 0.0 || dh <= 0.0 {
+            return;
+        }
+        let (ix0, ix1, iy0, iy1) = self.span(x0.max(dx0), y0.max(dy0), x1.min(dx0 + dw), y1.min(dy0 + dh), clip);
+        for y in iy0..iy1 {
+            let fy = y as f32 + 0.5;
+            let sy = (((fy - dy0) / dh * im.h as f32) as u32).min(im.h - 1);
+            for x in ix0..ix1 {
+                let fx = x as f32 + 0.5;
+                let a = alpha * corner_cov(fx, fy, x0, y0, x1, y1, &rad);
+                let sx = (((fx - dx0) / dw * im.w as f32) as u32).min(im.w - 1);
+                let i = (sy * im.w + sx) as usize;
+                let a = a * im.al[i] as f32 / 255.0;
+                if a > 0.0 {
+                    put(&mut self.buf[(y * self.w + x) as usize], im.px[i], a);
+                }
+            }
+        }
+    }
+
     /// Нарисовать одну коробку без преобразования; `dy` — прокрутка.
     fn draw_item(&mut self, it: &Item, dy: f32, imgs: &Images) {
         let r = Rect { y: it.r.y - dy, ..it.r };
@@ -202,11 +239,19 @@ impl Canvas<'_> {
         if bordered {
             self.border(r, it.rad, it.b, &it.bcs, it.a, clip);
         }
-        if it.ph && it.bg[3] == 0 && it.grad.is_none() && !bordered {
+        // серая плашка только пока картинка грузится: прозрачные места загруженной картинки не должны сереть
+        let loaded = it.src.as_ref().is_some_and(|u| imgs.contains_key(u)) || it.svg.is_some();
+        if it.ph && it.bg[3] == 0 && it.grad.is_none() && !bordered && !loaded {
             self.rrect(r, it.rad, 0xe5e5e5, it.a, clip);
         }
         if let Some(im) = it.src.as_ref().and_then(|u| imgs.get(u)) {
-            self.image(r, it.rad, im, it.a, clip);
+            match it.place {
+                Some(p) => {
+                    let dst = place_rect(&p, r, im.w, im.h);
+                    self.image_fit(r, it.rad, dst, im, it.a, clip);
+                }
+                None => self.image(r, it.rad, im, it.a, clip),
+            }
         }
         if let Some(im) = &it.svg {
             self.image(r, [0.0; 4], im, it.a, clip);
