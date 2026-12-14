@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Проверка микро-страниц L1: в a_*.html (и b_*.html, если есть) нет скриптов, внешних ссылок, @import,
+// Проверка микро-страниц L1: в a_*.html (b_*.html проверяет lint_b.mjs) нет скриптов, внешних ссылок, @import,
 // анимаций и переходов; шрифт только Roboto, sans-serif; есть контейнер #c 800x600 и белый фон.
 // Node 22, без зависимостей:  node tests/px/L1/lint.mjs
 import { readdirSync, readFileSync } from 'node:fs';
@@ -19,7 +19,7 @@ const rules = [
   ['<link>', /<link\b/i],
   ['<img>/<iframe>/<video>/<svg>', /<(img|iframe|video|audio|object|embed|svg)\b/i],
 ];
-const files = readdirSync(HERE).filter(f => /^[ab]_.*\.html$/.test(f)).sort();
+const files = readdirSync(HERE).filter(f => /^a_.*\.html$/.test(f)).sort();
 let bad = 0;
 for (const f of files) {
   const src = readFileSync(join(HERE, f), 'utf8');
