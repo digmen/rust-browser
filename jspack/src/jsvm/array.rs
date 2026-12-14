@@ -1,6 +1,23 @@
 // Методы Array.
 use super::*;
 
+// Защита рекурсии при превращении массива в строку (join, String(a), a + ""): в стеке лежат адреса собираемых сейчас массивов.
+thread_local! { static JOIN_STACK: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) }; }
+pub(super) const JOIN_MAX_DEPTH: usize = 5000;
+pub(super) const FLAT_MAX_DEPTH: usize = 5000;
+pub(super) struct JoinGuard;
+impl Drop for JoinGuard { fn drop(&mut self) { JOIN_STACK.with(|s| { s.borrow_mut().pop(); }); } }
+pub(super) enum JoinEnter { Cycle, TooDeep }
+pub(super) fn join_enter(a: &Rc<RefCell<Vec<V>>>) -> Result<JoinGuard, JoinEnter> {
+    let p = Rc::as_ptr(a) as usize;
+    JOIN_STACK.with(|s| {
+        let mut s = s.borrow_mut();
+        if s.contains(&p) { return Err(JoinEnter::Cycle); }
+        if s.len() >= JOIN_MAX_DEPTH { return Err(JoinEnter::TooDeep); }
+        s.push(p); Ok(JoinGuard)
+    })
+}
+
 impl VM {
     pub(super) fn cmpv(&mut self, f: &V, a: &V, b: &V) -> std::cmp::Ordering {
         use std::cmp::Ordering::*;
@@ -33,8 +50,11 @@ impl VM {
         }
         out
     }
-    pub(super) fn flat_into(&self, xs: &[V], depth: f64, out: &mut Vec<V>) {
-        for x in xs { match x { V::A(a) if depth >= 1.0 => { let inner = a.borrow().clone(); self.flat_into(&inner, depth - 1.0, out) } x => out.push(x.clone()) } }
+    // false — вложенность глубже FLAT_MAX_DEPTH (в том числе цикл a[0]=a при flat(Infinity)): вызывающий бросает RangeError
+    pub(super) fn flat_into(&self, xs: &[V], depth: f64, out: &mut Vec<V>, lvl: usize) -> bool {
+        if lvl > FLAT_MAX_DEPTH { return false; }
+        for x in xs { match x { V::A(a) if depth >= 1.0 => { let inner = a.borrow().clone(); if !self.flat_into(&inner, depth - 1.0, out, lvl + 1) { return false; } } x => out.push(x.clone()) } }
+        true
     }
     pub(super) fn arr_native(&mut self, n: Nat, this: &V, args: &[V]) -> Option<V> {
         use Nat::*;
@@ -74,6 +94,8 @@ impl VM {
                 arr(v)
             }
             Join | ArrToString => {
+                // массив, который уже собирается выше по стеку (a[0]=a), даёт пустую строку, как в Chrome; слишком глубокая вложенность — RangeError
+                let _g = match join_enter(arc) { Ok(g) => g, Err(JoinEnter::Cycle) => return Some(V::S("".into())), Err(JoinEnter::TooDeep) => return Some(self.throw_err(2, "Maximum call stack size exceeded")) };
                 let sep: Str = match (n, a(0)) { (Join, V::U) | (ArrToString, _) => ",".into(), (_, s) => self.to_str(&s) };
                 let items = arc.borrow().clone(); let mut out = String::new();
                 for (i, x) in items.iter().enumerate() {
@@ -117,7 +139,7 @@ impl VM {
             At => { let i = to_n(&a(0)); let i = if i.is_nan() { 0.0 } else { i.trunc() }; let i = if i < 0.0 { i + len as f64 } else { i }; if i >= 0.0 && (i as usize) < len { let v = arc.borrow()[i as usize].clone(); if matches!(v, V::H) { self.arr_hole(this, i as usize).unwrap_or(V::U) } else { v } } else { V::U } }
             Fill => { let (b, e) = (rel(args.get(1), len, 0), rel(args.get(2), len, len)); let v = a(0); for x in arc.borrow_mut()[b.min(e)..e].iter_mut() { *x = v.clone(); } this.clone() }
             Keys | Values | Entries => { let mode = match n { Keys => 0u8, Values => 1, _ => 2 }; new_o(&self.pr.iter, Kind::MapIter(Box::new(MapIt { src: this.clone(), pos: Rc::new(std::cell::Cell::new(0usize)), mode }))) }
-            Flat => { let d = match a(0) { V::U => 1.0, v => to_n(&v) }; let items = arc.borrow().clone(); let mut out = Vec::new(); self.flat_into(&items, d, &mut out); arr(out) }
+            Flat => { let d = match a(0) { V::U => 1.0, v => to_n(&v) }; let items = arc.borrow().clone(); let mut out = Vec::new(); if !self.flat_into(&items, d, &mut out, 0) { return Some(self.throw_err(2, "Maximum call stack size exceeded")); } arr(out) }
             ForEach | Map | Filter | ASome | Every | Find | FindIndex | FindLast | FindLastIndex | FlatMap => {
                 let f = a(0); if !callable(&f) { return Some(self.throw_err(1, &format!("{} is not a function", to_s(&f)))); }
                 let th = a(1); let mut out = Vec::new();
@@ -200,10 +222,13 @@ impl VM {
                 if self.exc.is_some() { return V::U; }
                 let mut k = start;
                 let t = a(0);
+                // длинный диапазон (больше 4e7 индексов) не перебираем до конца: после 2**20 шагов RangeError
+                let mut budget: u32 = if (if fwd { len - start } else { start + 1.0 }) > 4.0e7 { 1 << 20 } else { u32::MAX };
                 while if fwd { k < len } else { k >= 0.0 } {
                     let key = self.ks(&format!("{}", k as u64));
                     if self.has_prop(this, key) { let v = self.get_prop(this, key); if self.exc.is_some() { return V::U; } if seq_eq(&v, &t) { return V::F(k); } }
                     if self.exc.is_some() { return V::U; }
+                    budget -= 1; if budget == 0 { return self.throw_err(2, "Invalid array length"); }
                     if fwd { k += 1.0 } else { k -= 1.0 }
                 }
                 return V::F(-1.0);
@@ -326,6 +351,8 @@ impl VM {
                 let ic = args.len().saturating_sub(2) as f64;
                 let dc = match args.len() { 0 => 0.0, 1 => len - start, _ => { let d = self.toi(&args[1]); if self.exc.is_some() { return V::U; } d.clamp(0.0, len - start) } };
                 if len + ic - dc > MAXL { return self.throw_err(1, "Invalid array length"); }
+                // ArrayCreate(dc) для результата: больше 2**32-1 — RangeError до любых записей; слишком большие dc и сдвиг не перебираем плотно
+                if dc > 4294967295.0 || dc > 4.0e7 || (ic != dc && len - start - dc > 4.0e7) { return self.throw_err(2, "Invalid array length"); }
                 let mut removed = Vec::new();
                 for k in 0..dc as u64 { let from = start + k as f64; if self.hi(&o, from) { let v = self.gi(&o, from); if self.exc.is_some() { return V::U; } removed.push(v); } else { removed.push(V::H); } if self.exc.is_some() { return V::U; } }
                 let items: Vec<V> = args.iter().skip(2).cloned().collect();
@@ -429,6 +456,43 @@ impl VM {
                 if n == ToSorted { let f = args.first().cloned().unwrap_or(V::U); if !matches!(f, V::U) && !callable(&f) { return self.throw_err(1, "The comparison function must be either a function or undefined"); } }
                 for i in 0..len as u64 { let v = self.gi(&o, i as f64); if self.exc.is_some() { return V::U; } sn.push(v); }
                 self.arr_native(n, &arr(sn), args).unwrap_or(V::U)
+            }
+            _ => V::U,
+        }
+    }
+
+    // Slice и Includes на array-like с length больше 4e7 (до 2**53-1): по спецификации, без плотной копии. len уже прочитан один раз.
+    pub(super) fn arr_huge(&mut self, n: Nat, this: &V, args: &[V], len: f64) -> V {
+        use Nat::*;
+        match n {
+            Slice => {
+                let k0 = self.rel_f(args.first(), len, 0.0); if self.exc.is_some() { return V::U; }
+                let fin = self.rel_f(args.get(1), len, len); if self.exc.is_some() { return V::U; }
+                let count = (fin - k0).max(0.0);
+                let sp = match self.species_create(this, count) { Ok(x) => x, Err(()) => return V::U };
+                // ArrayCreate(count): больше 2**32-1 — RangeError; плотный результат больше 2**22 элементов тоже не строим
+                if (sp.is_none() && count > 4294967295.0) || count > 4194304.0 { return self.throw_err(2, "Invalid array length"); }
+                let mut res = Vec::new(); let mut k = k0;
+                while k < fin {
+                    let key = self.ks(&format!("{}", k as u64));
+                    let h = self.has_prop(this, key); if self.exc.is_some() { return V::U; }
+                    if h { let v = self.get_prop(this, key); if self.exc.is_some() { return V::U; } res.push(v); } else { res.push(V::H); }
+                    k += 1.0;
+                }
+                match sp { Some(c) => self.species_fill(&c, &res, true), None => arr(res) }
+            }
+            Includes => {
+                let t = args.first().cloned().unwrap_or(V::U);
+                let nn = match args.get(1) { None => 0.0, Some(v) => { let x = self.toi(v); if self.exc.is_some() { return V::U; } x } };
+                let mut k = if nn >= 0.0 { nn } else { (len + nn).max(0.0) };
+                let mut budget: u32 = 1 << 20;
+                while k < len {
+                    let v = self.gi(this, k); if self.exc.is_some() { return V::U; }
+                    if seq_eq(&v, &t) || matches!((&v, &t), (V::F(p), V::F(q)) if p.is_nan() && q.is_nan()) { return V::B(true); }
+                    budget -= 1; if budget == 0 { return self.throw_err(2, "Invalid array length"); }
+                    k += 1.0;
+                }
+                V::B(false)
             }
             _ => V::U,
         }

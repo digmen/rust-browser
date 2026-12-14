@@ -113,16 +113,24 @@ impl VM {
         }
         Some(out)
     }
+    // ToLength(Get(v, "length")) один раз; None — исключение уже брошено
+    pub(super) fn arr_like_len(&mut self, v: &V) -> Option<f64> {
+        let l = self.get_prop(v, self.k_length); let n = self.num(&l); if self.exc.is_some() { return None; }
+        Some(if n.is_nan() || n <= 0.0 { 0.0 } else { n.trunc().min(9007199254740991.0) })
+    }
+    // плотная копия элементов array-like; длина больше 4e7 — RangeError, а не перебор до 2**53
+    pub(super) fn arr_like_n(&mut self, v: &V, n: f64) -> Option<Vec<V>> {
+        if n > 4.0e7 { self.throw_err(2, "Invalid array length"); return None; }
+        let n = n as usize;
+        let mut out = Vec::with_capacity(n.min(1 << 20));
+        for i in 0..n { out.push(self.get_elem(v, &V::F(i as f64))); if self.exc.is_some() { return None; } }
+        Some(out)
+    }
     pub(super) fn arr_like(&mut self, v: &V) -> Option<Vec<V>> {
         match v {
             V::A(a) => { if self.guard_arrs != 0 && self.arr_special(a) { let a = a.clone(); return Some(self.arr_values(&a)); } if self.proto_idx() && a.borrow().iter().any(|x| matches!(x, V::H)) { let t = V::A(a.clone()); let n = a.borrow().len(); let mut out = Vec::with_capacity(n); for i in 0..n { let x = a.borrow()[i].clone(); out.push(if matches!(x, V::H) { self.arr_hole(&t, i).unwrap_or(V::H) } else { x }); if self.exc.is_some() { return None; } } return Some(out); } Some(a.borrow().clone()) }
             V::O(_) if ta_of(v).is_some() => Some(ta_of(v).unwrap().vals_v()),
-            V::O(_) | V::C(_) | V::Re(_) | V::Nat(_) => {
-                let l = self.get_prop(v, self.k_length); let n = self.num(&l); let n = if n.is_nan() { 0 } else { n as usize };
-                let mut out = Vec::with_capacity(n.min(1 << 20));
-                for i in 0..n { out.push(self.get_elem(v, &V::F(i as f64))); if self.exc.is_some() { return None; } }
-                Some(out)
-            }
+            V::O(_) | V::C(_) | V::Re(_) | V::Nat(_) => { let n = self.arr_like_len(v)?; self.arr_like_n(v, n) }
             V::S(s) => Some(s.encode_utf16().map(|u| mkstr(&[u])).collect()),
             _ => Some(vec![]),
         }

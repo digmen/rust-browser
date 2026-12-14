@@ -27,7 +27,7 @@ pub(super) fn to_s(v: &V) -> Str {
     match v {
         V::S(s) => s.clone(), V::F(f) => num_str(*f).into(), V::U | V::H => "undefined".into(), V::N => "null".into(),
         V::B(b) => (if *b { "true" } else { "false" }).into(),
-        V::A(a) => a.borrow().iter().map(|x| match x { V::U | V::H | V::N => "".to_string(), x => to_s(x).to_string() }).collect::<Vec<_>>().join(",").into(),
+        V::A(a) => { let Ok(_g) = super::array::join_enter(a) else { return "".into() }; a.borrow().iter().map(|x| match x { V::U | V::H | V::N => "".to_string(), x => to_s(x).to_string() }).collect::<Vec<_>>().join(",").into() }
         V::Big(b) => b.to_string().into(), V::O(_) => "[object Object]".into(), V::Re(r) => format!("/{}/{}", super::regexp_proto::escape_source(&r.pat), r.flags).into(), V::Sym(_) => "Symbol()".into(), _ => "function".into(),
     }
 }
@@ -198,8 +198,10 @@ impl VM {
             V::S(s) => s.clone(),
             V::O(_) => { let p = self.to_prim(v, true); to_s(&p) }
             V::A(a) => {
+                // цикл (a[0]=a) даёт пустую строку, слишком глубокая вложенность — RangeError
+                let _g = match super::array::join_enter(a) { Ok(g) => g, Err(super::array::JoinEnter::Cycle) => return "".into(), Err(super::array::JoinEnter::TooDeep) => { self.throw_err(2, "Maximum call stack size exceeded"); return "".into(); } };
                 let items = a.borrow().clone(); let mut out = String::new();
-                for (i, x) in items.iter().enumerate() { if i > 0 { out.push(',') } match x { V::U | V::H | V::N => {} x => out.push_str(&self.to_str(x)) } }
+                for (i, x) in items.iter().enumerate() { if i > 0 { out.push(',') } match x { V::U | V::H | V::N => {} x => { out.push_str(&self.to_str(x)); if self.exc.is_some() { break; } } } }
                 out.into()
             }
             V::Sym(k) => format!("Symbol({})", self.sym_desc(*k)).into(),
