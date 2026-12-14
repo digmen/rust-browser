@@ -139,7 +139,13 @@ impl VM {
         if let V::O(o) = &this {
             let plain = match o.borrow().kind { Kind::Map(_) | Kind::Set(_) => false, Kind::Prim(ref p) if matches!(**p, V::S(_)) => !matches!(n, Slice | IndexOf | LastIndexOf | Includes | At), _ => true };
             if plain && matches!(n, Slice | Join | IndexOf | LastIndexOf | Includes | ForEach | Map | Filter | ASome | Every | Reduce | ReduceRight | Find | FindIndex | At | Keys | Values | Entries) {
-                let Some(xs) = self.arr_like(&this) else { return V::U };
+                // Slice/Includes на array-like длиной больше 4e7: перебор по спецификации без плотной копии (array.rs)
+                let xs = if matches!(n, Slice | Includes) && ta_of(&this).is_none() {
+                    let Some(len) = self.arr_like_len(&this) else { return V::U };
+                    if len > 4.0e7 { return self.arr_huge(n, &this, args, len); }
+                    self.arr_like_n(&this, len)
+                } else { self.arr_like(&this) };
+                let Some(xs) = xs else { return V::U };
                 let mut a2 = args.to_vec();
                 let pos: &[usize] = if xs.is_empty() && matches!(n, IndexOf | LastIndexOf | Includes) { &[] } else { match n { Slice => &[0, 1], At => &[0], _ => &[1] } };
                 for &i in pos { if let Some(V::O(_)) = a2.get(i) { let x = self.num(&a2[i]); if self.exc.is_some() { return V::U; } a2[i] = V::F(x); } }
