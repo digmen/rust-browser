@@ -1,0 +1,13 @@
+# twitch https://www.twitch.tv/
+# коробок 9 текстов 0 узлов 231 js_errors 1 страница готова: quiet, итоговый адрес: https://www.twitch.tv/ (отчёт --report-json: есть; коды выхода: --test 0, jsvm 0; 142 = лимит времени)
+# MISS топ-20: имя<TAB>обращений<TAB>вид (Web/JS/Node-проба/?). «.имя» = вызов метода, которого нет (объект не известен); просто имя = пропавшее глобальное имя (бывает и проба typeof)
+__REACT_DEVTOOLS_GLOBAL_HOOK__	2	Node/проба
+.forEach	1	?
+Buffer	1	Node/проба
+CloseWatcher	1	Web
+MSApp	1	Node/проба
+SuppressedError	1	JS
+define	1	Node/проба
+setImmediate	1	Node/проба
+# необработанные исключения JS (по журналу движка --test): число<TAB>класс<TAB>сообщение
+1	ошибка страницы	TypeError: a.forEach is not a function

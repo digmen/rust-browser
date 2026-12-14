@@ -1,0 +1,14 @@
+сайт	коробок	текстов	MISS_топ5	js_errors	исключений_по_классам	готова	итоговый_адрес
+hn	36	734	-	0	-	quiet	https://news.ycombinator.com/
+github	656	516	__REACT_DEVTOOLS_GLOBAL_HOOK__ 3, FORCE_SERVER_ENV 1, process 1, setImmediate 1	3	нет Web API 1, ошибка страницы 3	quiet	https://github.com/
+youtube	43	11	.apply 34, global 3, AsyncContext 1, require 1	0	-	quiet	https://www.youtube.com/
+wikipedia	273	1489	define 1, jest 1, vitest 1	0	-	quiet	https://en.wikipedia.org/wiki/Main_Page
+libru	329	1032	-	0	-	quiet	http://lib.ru/
+bbc	348	2417	live 1, opera 1, require 1	1	ошибка движка 1, ошибка страницы 2	quiet	https://www.bbc.com/
+mdn	71	670	-	1	ошибка страницы 1	quiet	https://developer.mozilla.org/en-US/
+oldreddit	4	1	AsyncContext 1, PerformanceNavigation 1, global 1, require 1	8	нет Web API 21, ошибка движка 4, ошибка страницы 11	gone	https://old.reddit.com/login/
+habr	None	None	-	None	ошибка страницы 4	None	-
+pydocs	68	385	Search 1	0	-	quiet	https://docs.python.org/3/
+rustlang	43	461	exports 1	0	-	quiet	https://rust-lang.org/
+reddit	2	0	-	0	-	quiet	https://www.reddit.com/
+twitch	9	0	__REACT_DEVTOOLS_GLOBAL_HOOK__ 2, .forEach 1, Buffer 1, CloseWatcher 1, MSApp 1	1	ошибка страницы 1	quiet	https://www.twitch.tv/
