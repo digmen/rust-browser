@@ -41,6 +41,41 @@ impl VM {
         *old = Box::new(FnRt { arrow, seg, start, nslots, nparams, labels, leaf, args_slot, sloppy, strict, flen, rest, name: old.name, kind: kind | (old.kind & 4), early, lazy: false });
         self.host.comp = Some(cp);
     }
+    // быстрая проверка перед вызовом: закрытие и встроенная функция идут сразу, остальное — в call_bad
+    #[inline(always)]
+    pub(super) fn nf(f: &V) -> bool { !matches!(f, V::C(_) | V::Nat(_)) }
+    // вызываемое не функция: TypeError с именем из места вызова («x.foo is not a function» / «X is not a constructor»), как в Chrome.
+    // b — операнд команды: бит 0 распыление, бит 1 «имя без объекта», остальное — номер строки имени плюс 1 (0 — имени нет, остаётся прежнее сообщение)
+    #[cold]
+    pub(super) fn call_bad(&mut self, f: &V, n: usize, b: u32, new: bool) -> bool {
+        if self.dbg_on || b >> 2 == 0 { return false; }
+        if let V::O(o) = f { if matches!(o.borrow().kind, Kind::Fn(_) | Kind::Bound(_) | Kind::NatD(..) | Kind::Proxy(_)) { return false; } }
+        let nm = self.keys[(b >> 2) as usize - 1].to_string();
+        let nm = if b & 2 != 0 { format!("(intermediate value).{}", nm) } else { nm };
+        if self.miss.is_some() && matches!(f, V::U) { if let Some(i) = nm.rfind('.') { let t = nm[i..].to_string(); self.miss_add(t); } }
+        let base = self.st.len() - n; self.st.truncate(base);
+        let m = format!("{} is not a {}", nm, if new { "constructor" } else { "function" });
+        self.throw_err(1, &m); true
+    }
+    // JSVM_MISS=1: счётчик промахов
+    #[cold]
+    pub(super) fn miss_hit(&mut self, k: u32) { let s = self.keys[k as usize].to_string(); self.miss_add(s); }
+    pub(super) fn miss_add(&mut self, s: String) { if let Some(m) = self.miss.as_mut() { *m.entry(s).or_insert(0) += 1; } }
+    // в отчёт страницы (--report): поле MISS с теми же числами
+    pub(super) fn miss_attach(&mut self, rep: &V) {
+        let Some(m) = self.miss.as_ref() else { return }; if !matches!(rep, V::O(_)) { return; }
+        let items: Vec<(String, u64)> = m.iter().map(|(k, n)| (k.clone(), *n)).collect();
+        let o = new_o(&self.pr.object, Kind::Plain);
+        for (k, n) in items { let kk = self.ks(&k); self.set_prop(&o, kk, V::F(n as f64)); }
+        let km = self.ks("MISS"); self.set_prop(rep, km, o);
+    }
+    // строка «MISS {"имя": число}» (по убыванию числа); None, если счётчик выключен или пуст
+    pub(super) fn miss_line(&self) -> Option<String> {
+        let m = self.miss.as_ref()?; if m.is_empty() { return None; }
+        let mut v: Vec<(&String, &u64)> = m.iter().collect(); v.sort_by(|x, y| y.1.cmp(x.1).then(x.0.cmp(y.0)));
+        let esc = |s: &str| { let mut o = String::new(); for c in s.chars() { match c { '"' => o.push_str("\\\""), '\\' => o.push_str("\\\\"), c if (c as u32) < 32 => o.push_str(&format!("\\u{:04x}", c as u32)), c => o.push(c) } } o };
+        Some(format!("MISS {{{}}}", v.iter().map(|(k, n)| format!("\"{}\": {}", esc(k), n)).collect::<Vec<_>>().join(", ")))
+    }
     pub(super) fn invoke(&mut self, f: V, this: V, n: usize) -> V {
         let base = self.st.len() - n;
         let nt = std::mem::replace(&mut self.new_target, false);
@@ -248,8 +283,8 @@ impl VM {
                 Op::SSetE => { let v = pop!(); let o = pop!(); let k = pop!(); let t = pop!(); sync!(); let kid = self.prop_key(&k); check!(); self.super_put(&o, kid, v.clone(), &t, f.strict); check!(); push!(v) }
                 Op::MethodGetE => { let k = pop!(); let o = last!().clone(); sync!(); let v = self.get_elem(&o, &k); check!(); push!(v) }
                 Op::Call => {
-                    let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { if self.exc.is_none() { self.throw_err(1, "Spread syntax requires an iterable"); } Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
-                    sync!(); let r = self.invoke(fv, V::U, n); top = fp; check!(); push!(r)
+                    let n = if b & 1 != 0 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { if self.exc.is_none() { self.throw_err(1, "Spread syntax requires an iterable"); } Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
+                    sync!(); let r = if Self::nf(&fv) && self.call_bad(&fv, n, b, false) { V::U } else { self.invoke(fv, V::U, n) }; top = fp; check!(); push!(r)
                 }
                 Op::EvalCall => {
                     let n = a as usize; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
@@ -258,13 +293,14 @@ impl VM {
                     top = fp; check!(); push!(r)
                 }
                 Op::CallM => {
-                    let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { if self.exc.is_none() { self.throw_err(1, "Spread syntax requires an iterable"); } Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) };
+                    let n = if b & 1 != 0 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { if self.exc.is_none() { self.throw_err(1, "Spread syntax requires an iterable"); } Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) };
                     let fv = unsafe { std::ptr::replace(fp, V::U) }; let this = unsafe { std::ptr::replace(fp.sub(1), V::U) };
-                    sync!(); let r = self.invoke(fv, this, n); top = unsafe { fp.sub(1) }; check!(); push!(r)
+                    sync!(); let r = if Self::nf(&fv) && self.call_bad(&fv, n, b, false) { V::U } else { self.invoke(fv, this, n) }; top = unsafe { fp.sub(1) }; check!(); push!(r)
                 }
                 Op::New => {
-                    let n = if b == 1 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { if self.exc.is_none() { self.throw_err(1, "Spread syntax requires an iterable"); } Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
+                    let n = if b & 1 != 0 { let av = pop!(); sync!(); let xs = match self.iterate(&av) { Some(x) => x, None => { if self.exc.is_none() { self.throw_err(1, "Spread syntax requires an iterable"); } Vec::new() } }; check!(); if self.st.len() + xs.len() + 65536 > self.st.capacity() { self.throw_err(2, "Maximum call stack size exceeded"); check!(); } let k = xs.len(); self.st.extend(xs); reload!(); k } else { a as usize }; let fp = unsafe { top.sub(n + 1) }; let fv = unsafe { std::ptr::replace(fp, V::U) };
                     sync!();
+                    if Self::nf(&fv) && self.call_bad(&fv, n, b, true) { top = fp; check!(); }
                     let mut tg = fv.clone();
                     for _ in 0..64 { let nx = match &tg { V::O(o) => match &o.borrow().kind { Kind::Bound(bd) => Some(bd.0.clone()), _ => None }, _ => None }; match nx { Some(x) => tg = x, None => break } }
                     if matches!(tg, V::C(_) | V::Nat(_)) && !self.is_ctor(&tg) { let m = format!("{} is not a constructor", self.to_str(&tg)); self.throw_err(1, &m); check!(); }
@@ -344,7 +380,7 @@ impl VM {
                 Op::InitAccE => { let fv = pop!(); let k = pop!(); let o = last!().clone(); sync!(); let kid = self.prop_key(&k); check!(); self.set_fn_name(&fv, kid, ["get ", "set "][a as usize & 1]); self.init_acc(&o, kid, a, fv) }
                 Op::This => push!(match &this_r { Some(t) => t.clone(), None => this.clone() }),
                 Op::GGet => { sync!(); let v = self.gget(a, b != 0); check!(); push!(v) }
-                Op::GSet => { let v = if b & 1 != 0 { last!().clone() } else { pop!() }; sync!(); if b & 2 != 0 && !self.gs_exists(a) { let m = format!("{} is not defined", self.keys[a as usize]); self.throw_err(4, &m); } else { self.gset(a, v); if let Some(m) = self.ro_fail.take() { if b & 2 != 0 { self.throw_err(1, &m); } } } check!() }
+                Op::GSet => { let v = if b & 1 != 0 { last!().clone() } else { pop!() }; sync!(); if b & 2 != 0 && !self.gs_exists(a) { if self.miss.is_some() { self.miss_hit(a); } let m = format!("{} is not defined", self.keys[a as usize]); self.throw_err(4, &m); } else { self.gset(a, v); if let Some(m) = self.ro_fail.take() { if b & 2 != 0 { self.throw_err(1, &m); } } } check!() }
                 Op::Unsup => { let m = format!("не поддержано: {}", self.keys[a as usize]); sync!(); self.throw_err(3, &m); check!() }
                 Op::OptJ => { if matches!(last!(), V::U | V::N) { if b != 0 { drop_v(pop!()); } *last!() = V::U; jump!(a) } }
                 Op::DefJ => { if !matches!(last!(), V::U) { jump!(a) } else { drop_v(pop!()) } }
@@ -476,3 +512,6 @@ fn break_frame_cycle(fr: Rc<Frame>) -> Option<Vec<V>> {
     }
     None
 }
+
+// в конце работы (VM освобождается при нормальном выходе) — строка MISS в stderr
+impl Drop for VM { fn drop(&mut self) { if let Some(l) = self.miss_line() { eprintln!("{}", l); } } }

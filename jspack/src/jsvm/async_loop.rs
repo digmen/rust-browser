@@ -57,6 +57,7 @@ impl VM {
             None => {
                 let g = self.global.clone();
                 if self.has_prop(&g, k) { return self.get_prop(&g, k); }
+                if self.miss.is_some() { self.miss_hit(k); }
                 if soft { V::U } else { let mut m = format!("{} is not defined", self.keys[k as usize]); if self.dbg_on { m += &self.dbg_ctx(self.dbg_key); } self.throw_err(4, &m) }
             }
         }
