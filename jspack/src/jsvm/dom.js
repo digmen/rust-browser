@@ -1477,7 +1477,9 @@ function parseURL(input, base) {
     const scheme = m[1].toLowerCase() + ':'; let rest = m[2];
     if (scheme in special) {
       if (base && base.protocol === scheme && !rest.startsWith('/') && !rest.startsWith('\\')) return parseURL(rest, base);
-      rest = rest.replace(/\\/g, '/').replace(/^\/*/, '');
+      rest = rest.replace(/\\/g, '/');
+      // file:///путь — хоста нет: снимаем ровно два слеша, а не все (иначе «private» стал бы хостом)
+      if (scheme === 'file:') rest = rest.startsWith('//') ? rest.slice(2) : rest; else rest = rest.replace(/^\/*/, '');
       u = { protocol: scheme, username: '', password: '', hostname: '', port: '', pathname: '/', search: '', hash: '' };
       let hi = rest.search(/[\/?#]/); if (hi < 0) hi = rest.length;
       let auth = rest.slice(0, hi); rest = rest.slice(hi);
@@ -1581,13 +1583,16 @@ const locU = () => parseURL(PAGE.url, null);
   for (const k of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin']) Object.defineProperty(d, k, { get() { return new URLp(PAGE.url)[k]; }, set(v) { const u = new URLp(PAGE.url); u[k] = v; navigate(u.href, k === 'hash'); }, enumerable: true, configurable: true });
   Object.defineProperty(d, 'href', { get() { return PAGE.url; }, set(v) { navigate(new URLp(v, PAGE.url).href, false); }, enumerable: true, configurable: true });
   def(location, d);
-  def(location, { assign(u) { navigate(new URLp(u, PAGE.url).href, false); }, replace(u) { navigate(new URLp(u, PAGE.url).href, false); }, reload() { navLog.push('reload'); }, toString() { return PAGE.url; }, ancestorOrigins: mkList(G.DOMStringList || NodeList, []) });
+  def(location, { assign(u) { navigate(new URLp(u, PAGE.url).href, false); }, replace(u) { navigate(new URLp(u, PAGE.url).href, false, true); }, reload() { navLog.push('reload'); }, toString() { return PAGE.url; }, ancestorOrigins: mkList(G.DOMStringList || NodeList, []) });
 }
 const navLog = [];
-function navigate(url, hashOnly) {
+// переход просит окно: в navLog адрес; префикс «=» — замена записи истории (location.replace)
+function navigate(url, hashOnly, replace) {
   const old = PAGE.url;
+  // почта, телефон, javascript: и прочее окно не открывает — молча пропускаем
+  if (!/^(https?|file):/i.test(url)) { console.warn('[переход пропущен: ' + url + ']'); return; }
   if (url.split('#')[0] === old.split('#')[0] && url !== old) { PAGE.url = url; setTimeout(() => fire(G, 'hashchange', { oldURL: old, newURL: url }, G.HashChangeEvent), 0); return; }
-  navLog.push(url); console.warn('[переход не выполнен: ' + url + ']');
+  navLog.push((replace ? '=' : '') + url); console.warn('[переход не выполнен: ' + url + ']');
 }
 const History = iface('History', null);
 const hist = { stack: [{ state: null, url: '' }], i: 0 };
@@ -3045,7 +3050,8 @@ function activate(el, x, y) {
     if (a[S.type] !== 1) continue;
     const name = a[S.name], type = (attrGet(a, 'type') || '').toLowerCase();
     if (attrGet(a, 'disabled') != null) return;
-    if (name === 'a' && attrGet(a, 'href') != null) { navigate(new URLp(attrGet(a, 'href'), PAGE.url).href, false); return; }
+    // ссылка для скачивания (download) не открывает страницу; почта и телефон — тоже пропускаются в navigate
+    if (name === 'a' && attrGet(a, 'href') != null) { if (attrGet(a, 'download') == null) navigate(new URLp(attrGet(a, 'href'), PAGE.url).href, false); return; }
     if (name === 'label') {
       const id = attrGet(a, 'for');
       const c = id ? document.getElementById(id) : a.querySelector('input,select,textarea,button');
