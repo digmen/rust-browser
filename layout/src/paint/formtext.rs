@@ -33,7 +33,12 @@ pub(super) fn inputs(dom: &[Node], st: &[Style], l: &L, fonts: &Fonts, env: &Env
             ),
             None => (d.attr("placeholder").unwrap_or("").to_string(), [117, 117, 117, 255]),
         };
-        let t = if d.attr("data-focus").is_some() { t + "|" } else { t };
+        let t = if d.attr("data-focus").is_some() && !is_button_input(d) {
+            let has_value = d.attr("value").is_some_and(|v| !v.is_empty());
+            caret_text(&t, d.attr("data-caret"), has_value)
+        } else {
+            t
+        };
         if t.is_empty() || r.w < 8.0 {
             continue;
         }
@@ -60,6 +65,29 @@ pub(super) fn inputs(dom: &[Node], st: &[Style], l: &L, fonts: &Fonts, env: &Env
             },
         ));
     }
+}
+
+/// Текст поля с кареткой `|`. Позиция из `data-caret` ("якорь фокус") — в единицах UTF-16, как в JS.
+/// Пустое поле (показан placeholder) — каретка в начале.
+fn caret_text(t: &str, caret: Option<&str>, has_value: bool) -> String {
+    let pos = caret.and_then(|c| c.split(' ').nth(1)).and_then(|f| f.parse::<usize>().ok());
+    let Some(pos) = pos.filter(|_| has_value) else {
+        return if has_value { format!("{t}|") } else { format!("|{t}") };
+    };
+    let mut out = String::new();
+    let (mut units, mut placed) = (0usize, false);
+    for ch in t.chars() {
+        if !placed && units >= pos {
+            out.push('|');
+            placed = true;
+        }
+        out.push(ch);
+        units += ch.len_utf16();
+    }
+    if !placed {
+        out.push('|');
+    }
+    out
 }
 
 /// Надпись закрытого списка: выбранный пункт слева от стрелки.

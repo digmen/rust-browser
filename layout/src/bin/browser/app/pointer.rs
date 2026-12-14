@@ -245,18 +245,42 @@ impl App {
             self.redraw();
             return;
         }
+        // Cmd+A, C, X в поле страницы: выделить всё, скопировать и вырезать выделенное
+        if self.typing && self.mods.super_key() {
+            match ev.physical_key {
+                PhysicalKey::Code(KeyCode::KeyA) => self.send(Command::Key("SelectAll".into())),
+                PhysicalKey::Code(code @ (KeyCode::KeyC | KeyCode::KeyX)) => {
+                    let text = self.scene_page.as_ref().and_then(|p| input::selected_text(&p.dom));
+                    if let Some(t) = text {
+                        crate::clipboard::write(&t);
+                        if code == KeyCode::KeyX {
+                            self.send(Command::Key("Backspace".into()));
+                        }
+                    }
+                }
+                _ => {}
+            }
+            self.redraw();
+            return;
+        }
         // Cmd+другие буквы странице не нужны
         if self.mods.super_key() {
             return;
         }
         // после щелчка по полю ввода клавиши идут странице: буквы, Enter, стирание
         if self.typing {
-            if let Typing::Send { cmd, leave } = input::typing_key(ev) {
+            if let Typing::Send { cmd, leave } = input::typing_key(ev, self.mods.shift_key()) {
                 if leave {
                     self.typing = false;
                 }
                 self.send(cmd);
             }
+            self.redraw();
+            return;
+        }
+        // пробел на кнопке, флажке или переключателе в фокусе: нажимает его, страницу не листает
+        if ev.logical_key == Key::Named(NamedKey::Space) && self.scene_page.as_ref().is_some_and(|p| input::focused_is_button(&p.dom)) {
+            self.send(Command::Key("Space".into()));
             self.redraw();
             return;
         }
