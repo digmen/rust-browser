@@ -52,6 +52,10 @@ fn css_url(v: &str) -> Option<String> {
 fn family_of(name: &str) -> Option<u8> {
     use crate::layout::{FAM_ARIAL, FAM_DEFAULT, FAM_GEORGIA, FAM_MONO, FAM_SERIF, FAM_TAHOMA, FAM_TREBUCHET, FAM_VERDANA};
     let n = name.trim().trim_matches(['\'', '"']).trim().to_ascii_lowercase();
+    // веб-шрифт страницы (@font-face) важнее системного имени; пока он не загружен, семейство пропускаем
+    if let Some(id) = crate::fontreg::id_of(&n) {
+        return Some(id);
+    }
     Some(match n.as_str() {
         "sans-serif" | "system-ui" | "-apple-system" | "blinkmacsystemfont" | "ui-sans-serif" | "roboto" => FAM_DEFAULT,
         "monospace" | "ui-monospace" | "courier new" | "courier" | "menlo" | "consolas" | "monaco" | "lucida console" => FAM_MONO,

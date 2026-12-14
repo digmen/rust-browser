@@ -107,6 +107,9 @@ impl Extra {
     /// Лицо системного семейства `fam` в начертании `k` (0 обычный, 1 полужирный, 2 курсив, 3 полужирный курсив).
     /// Файла нет или семейство основное — None.
     pub fn family(&self, fam: u8, k: usize) -> Option<&FontVec> {
+        if fam >= crate::fontreg::FIRST {
+            return crate::fontreg::get(fam, k);
+        }
         let slot = self.fams.get(fam as usize * 4 + k)?;
         let path = FAM_FILES.get(fam as usize)?[k];
         slot.get_or_init(|| if path.is_empty() { None } else { sys_font(&format!("{SUPP}{path}")) }).as_ref()
@@ -130,6 +133,27 @@ pub fn face_with(fam: u8, face: u8) -> u8 {
     (fam << 3) | (face & 7)
 }
 
+/// Начертание семейства (0…3) для номера лица: см. `Extra::family`.
+fn face_slot(base: u8) -> usize {
+    match base {
+        F_BOLD | F_MONO_BOLD => 1,
+        F_ITALIC => 2,
+        F_BOLD_ITALIC => 3,
+        _ => 0,
+    }
+}
+
+/// Номер лица, который реально нарисуется: если у семейства нет файла этого начертания, берётся основной шрифт.
+/// Так кэш глифов и ширин не хранит запасные буквы под именем ещё не загруженного веб-шрифта.
+pub fn resolve_face(x: &Extra, face: u8) -> u8 {
+    let (fam, base) = (face >> 3, face & 7);
+    if fam == FAM_DEFAULT || x.family(fam, face_slot(base)).is_some() {
+        face
+    } else {
+        base
+    }
+}
+
 /// Основной шрифт для номера лица. Семейство задано и есть его файл — берём его; иначе обычный, полужирный, курсив.
 pub fn face_font<'a>(x: &'a Extra, reg: &'a FontVec, bold: &'a FontVec, face: u8) -> &'a FontVec {
     fn or_else<'b>(o: &'b Option<FontVec>, d: &'b FontVec) -> &'b FontVec {
@@ -137,13 +161,7 @@ pub fn face_font<'a>(x: &'a Extra, reg: &'a FontVec, bold: &'a FontVec, face: u8
     }
     let (fam, base) = (face >> 3, face & 7);
     if fam != FAM_DEFAULT {
-        let k = match base {
-            F_BOLD | F_MONO_BOLD => 1,
-            F_ITALIC => 2,
-            F_BOLD_ITALIC => 3,
-            _ => 0,
-        };
-        if let Some(f) = x.family(fam, k) {
+        if let Some(f) = x.family(fam, face_slot(base)) {
             return f;
         }
     }
@@ -193,6 +211,7 @@ impl Fonts {
     }
     /// Ширина строки в нужном лице (см. `face_of`), с учётом запасного шрифта.
     pub fn width_face(&self, t: &str, fs: f32, face: u8) -> f32 {
+        let face = resolve_face(&self.extra, face);
         let mut c = self.adv.borrow_mut();
         let mut w = 0.0;
         for ch in t.chars() {

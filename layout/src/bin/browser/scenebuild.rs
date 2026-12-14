@@ -90,6 +90,24 @@ impl SceneBuilder {
                     on_failed(job.seq);
                     continue;
                 };
+                // шрифты @font-face: качаем в фоне и строим страницу заново (до того текст идёт запасным шрифтом)
+                let faces = layout::fontreg::take_pending();
+                if !faces.is_empty() {
+                    let again = Job {
+                        seq: job.seq,
+                        gen: job.gen,
+                        page: job.page.clone(),
+                        vw: job.vw,
+                        vh: job.vh,
+                        sc: job.sc,
+                    };
+                    let retry = retry.clone();
+                    std::thread::spawn(move || {
+                        if crate::webfonts::fetch(faces) {
+                            let _ = retry.send(again);
+                        }
+                    });
+                }
                 // картинки без width/height: узнаём их размеры в фоне и раскладываем страницу заново
                 let urls = layout::paint::unsized_img_urls(&job.page);
                 if !urls.is_empty() {
