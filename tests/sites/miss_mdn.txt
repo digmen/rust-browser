@@ -1,0 +1,6 @@
+# mdn https://developer.mozilla.org/en-US/
+# коробок 71 текстов 670 узлов 853 js_errors 1 страница готова: quiet, итоговый адрес: https://developer.mozilla.org/en-US/ (отчёт --report-json: есть; коды выхода: --test 0, jsvm 0; 142 = лимит времени)
+# MISS топ-20: имя<TAB>обращений<TAB>вид (Web/JS/Node-проба/?). «.имя» = вызов метода, которого нет (объект не известен); просто имя = пропавшее глобальное имя (бывает и проба typeof)
+(MISS пуст)
+# необработанные исключения JS (по журналу движка --test): число<TAB>класс<TAB>сообщение
+1	ошибка страницы	TypeError: Cannot read properties of undefined (reading 'preInitLogPings')

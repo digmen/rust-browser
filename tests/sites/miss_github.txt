@@ -1,0 +1,10 @@
+# github https://github.com/
+# коробок 656 текстов 516 узлов 2144 js_errors 3 страница готова: quiet, итоговый адрес: https://github.com/ (отчёт --report-json: есть; коды выхода: --test 0, jsvm 0; 142 = лимит времени)
+# MISS топ-20: имя<TAB>обращений<TAB>вид (Web/JS/Node-проба/?). «.имя» = вызов метода, которого нет (объект не известен); просто имя = пропавшее глобальное имя (бывает и проба typeof)
+__REACT_DEVTOOLS_GLOBAL_HOOK__	3	Node/проба
+FORCE_SERVER_ENV	1	?
+process	1	Node/проба
+setImmediate	1	Node/проба
+# необработанные исключения JS (по журналу движка --test): число<TAB>класс<TAB>сообщение
+3	ошибка страницы	TypeError: Cannot read properties of undefined (reading 'add')
+1	нет Web API	TypeError: Cannot read properties of undefined (reading 'disconnect')

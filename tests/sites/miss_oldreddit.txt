@@ -1,0 +1,16 @@
+# oldreddit https://old.reddit.com/
+# коробок 4 текстов 1 узлов 193 js_errors 8 страница готова: gone, итоговый адрес: https://old.reddit.com/login/ (отчёт --report-json: есть; коды выхода: --test 0, jsvm 0; 142 = лимит времени)
+# MISS топ-20: имя<TAB>обращений<TAB>вид (Web/JS/Node-проба/?). «.имя» = вызов метода, которого нет (объект не известен); просто имя = пропавшее глобальное имя (бывает и проба typeof)
+AsyncContext	1	JS
+PerformanceNavigation	1	Web
+global	1	Node/проба
+require	1	Node/проба
+# необработанные исключения JS (по журналу движка --test): число<TAB>класс<TAB>сообщение
+20	нет Web API	TypeError: Cannot read properties of undefined (reading 'createElement')
+6	ошибка страницы	TypeError: e is not a constructor
+3	ошибка страницы	TypeError: Cannot read properties of undefined (reading '$o')
+2	ошибка движка	TypeError: Cannot find module 'data:... File name too long (os error 63)
+2	ошибка движка	TypeError: Failed to resolve module specifier 'data:...
+1	ошибка страницы	ClientGQLNetworkError: Internal Server Error
+1	ошибка страницы	ReferenceError: Cannot access 'e' before initialization
+1	нет Web API	ReferenceError: PerformanceNavigation is not defined

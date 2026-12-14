@@ -1,0 +1,62 @@
+# свод MISS по всем сайтам: имя<TAB>сайтов<TAB>обращений всего<TAB>вид (Web/JS/Node-проба/?)<TAB>где
+# порядок: сначала по числу сайтов, затем по числу обращений
+require	3	3	Node/проба	youtube,bbc,oldreddit
+__REACT_DEVTOOLS_GLOBAL_HOOK__	2	5	Node/проба	github,twitch
+global	2	4	Node/проба	youtube,oldreddit
+AsyncContext	2	2	JS	youtube,oldreddit
+define	2	2	Node/проба	wikipedia,twitch
+setImmediate	2	2	Node/проба	github,twitch
+.apply	1	34	?	youtube
+.forEach	1	1	?	twitch
+Buffer	1	1	Node/проба	twitch
+CloseWatcher	1	1	Web	twitch
+FORCE_SERVER_ENV	1	1	?	github
+MSApp	1	1	Node/проба	twitch
+PerformanceNavigation	1	1	Web	oldreddit
+Search	1	1	?	pydocs
+SuppressedError	1	1	JS	twitch
+exports	1	1	Node/проба	rustlang
+jest	1	1	?	wikipedia
+live	1	1	?	bbc
+opera	1	1	Node/проба	bbc
+process	1	1	Node/проба	github
+vitest	1	1	?	wikipedia
+# ТОП мешающего (MISS-имена и сигнатуры исключений вместе): ключ<TAB>сайтов<TAB>обращений/штук<TAB>где
+MISS require	3	3	youtube,bbc,oldreddit
+MISS __REACT_DEVTOOLS_GLOBAL_HOOK__	2	5	github,twitch
+MISS global	2	4	youtube,oldreddit
+MISS AsyncContext	2	2	youtube,oldreddit
+MISS define	2	2	wikipedia,twitch
+MISS setImmediate	2	2	github,twitch
+MISS .apply	1	34	youtube
+исключение: читают .createElement у undefined/null	1	20	oldreddit
+исключение: вызов минифицированного имени (конструктор)	1	6	oldreddit
+исключение: import модуля data: (нет поддержки)	1	4	oldreddit
+исключение: читают .$o у undefined/null	1	3	oldreddit
+исключение: читают .add у undefined/null	1	3	github
+исключение: читают .Symbol(Symbol.iterator) у undefined/null	1	2	habr
+исключение: читают .loadChunkCached у undefined/null	1	2	bbc
+MISS .forEach	1	1	twitch
+MISS Buffer	1	1	twitch
+MISS CloseWatcher	1	1	twitch
+MISS FORCE_SERVER_ENV	1	1	github
+MISS MSApp	1	1	twitch
+MISS PerformanceNavigation	1	1	oldreddit
+# исключения по всем сайтам: число<TAB>класс<TAB>сообщение<TAB>где
+20	нет Web API	TypeError: Cannot read properties of undefined (reading 'createElement')	oldreddit
+6	ошибка страницы	TypeError: e is not a constructor	oldreddit
+3	ошибка страницы	TypeError: Cannot read properties of undefined (reading '$o')	oldreddit
+3	ошибка страницы	TypeError: Cannot read properties of undefined (reading 'add')	github
+2	ошибка движка	TypeError: Cannot find module 'data:... File name too long (os error 63)	oldreddit
+2	ошибка страницы	TypeError: Cannot read properties of undefined (reading 'Symbol(Symbol.iterator)')	habr
+2	ошибка страницы	TypeError: Cannot read properties of undefined (reading 'loadChunkCached')	bbc
+2	ошибка движка	TypeError: Failed to resolve module specifier 'data:...	oldreddit
+1	ошибка страницы	ClientGQLNetworkError: Internal Server Error	oldreddit
+1	ошибка страницы	ReferenceError: Cannot access 'e' before initialization	oldreddit
+1	нет Web API	ReferenceError: PerformanceNavigation is not defined	oldreddit
+1	нет Web API	TypeError: Cannot read properties of undefined (reading 'disconnect')	github
+1	ошибка страницы	TypeError: Cannot read properties of undefined (reading 'pixels')	habr
+1	ошибка страницы	TypeError: Cannot read properties of undefined (reading 'preInitLogPings')	mdn
+1	ошибка движка	TypeError: Failed to execute 'measure' on 'Performance': The measure options cannot be used together with an end mark.	bbc
+1	ошибка страницы	TypeError: N is not a function	habr
+1	ошибка страницы	TypeError: a.forEach is not a function	twitch
