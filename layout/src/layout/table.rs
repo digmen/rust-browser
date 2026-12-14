@@ -8,8 +8,9 @@ use super::*;
 /// Ячейка сетки: узел, первая колонка, число колонок (colspan), число строк (rowspan).
 type TCell = (usize, usize, usize, usize);
 
-/// Сетка таблицы: строки (узлы tr), в каждой строке ячейки, число колонок.
-type TGrid = (Vec<usize>, Vec<Vec<TCell>>, usize);
+/// Сетка таблицы: строки (узлы tr), группы строк (узел thead/tbody/tfoot, первая строка, число строк),
+/// в каждой строке ячейки, число колонок.
+type TGrid = (Vec<usize>, Vec<(usize, usize, usize)>, Vec<Vec<TCell>>, usize);
 
 /// Ячейка с rowspan: её высота и выравнивание решаются на последней из её строк.
 struct TSpan {
@@ -30,6 +31,7 @@ impl<'a> L<'a> {
     /// Строки таблицы: строки прямо в таблице и внутри thead/tbody/tfoot.
     fn table_grid(&self, n: usize) -> TGrid {
         let mut trs = vec![];
+        let mut groups = vec![];
         for k in self.kids(n) {
             if !self.dom[k].is_el() {
                 continue;
@@ -37,10 +39,14 @@ impl<'a> L<'a> {
             if self.st[k].display == Disp::TableRow {
                 trs.push(k);
             } else if matches!(self.dom[k].tag.as_str(), "thead" | "tbody" | "tfoot") {
+                let first = trs.len();
                 for r in self.kids(k) {
                     if self.dom[r].is_el() && self.st[r].display == Disp::TableRow {
                         trs.push(r);
                     }
+                }
+                if trs.len() > first {
+                    groups.push((k, first, trs.len() - first));
                 }
             }
         }
@@ -82,7 +88,7 @@ impl<'a> L<'a> {
             }
             cells.push(row);
         }
-        (trs, cells, ncols)
+        (trs, groups, cells, ncols)
     }
 
     /// Промежуток между ячейками: border-spacing (по умолчанию 2px), при border-collapse его нет.
@@ -131,7 +137,7 @@ impl<'a> L<'a> {
     /// Ширина таблицы без её собственных полей: сумма колонок и промежутков.
     pub(super) fn table_intrinsic(&mut self, n: usize, maxc: bool) -> f32 {
         let sp = self.table_spacing(n);
-        let (_, cells, ncols) = self.table_grid(n);
+        let (_, _, cells, ncols) = self.table_grid(n);
         if ncols == 0 {
             return 0.0;
         }
@@ -166,7 +172,7 @@ impl<'a> L<'a> {
     /// Возвращает высоту содержимого таблицы (без её полей).
     pub(super) fn table(&mut self, n: usize, cx: f32, cy: f32, cw: f32, ch: Option<f32>) -> f32 {
         let sp = self.table_spacing(n);
-        let (trs, cells, ncols) = self.table_grid(n);
+        let (trs, groups, cells, ncols) = self.table_grid(n);
         let mut y = cy;
         // подпись стоит над таблицей, во всю её ширину
         let caps: Vec<usize> =
@@ -205,7 +211,17 @@ impl<'a> L<'a> {
         }
         let total = acc;
         let mut spans: Vec<TSpan> = vec![];
+        // верх каждой группы строк; сама группа (thead/tbody/tfoot) кладётся в раскладку раньше строк, чтобы её фон был под ними
+        let mut gtop = vec![0.0f32; groups.len()];
         for (ri, &tr) in trs.iter().enumerate() {
+            for (gi, &(g, first, _)) in groups.iter().enumerate() {
+                if first == ri {
+                    gtop[gi] = y;
+                    if !self.measure {
+                        self.placed.push(g);
+                    }
+                }
+            }
             let mut boxes = vec![];
             // высота строки не меньше height у tr (пустые строки-распорки, style="height:5px")
             let mut rowh = self.spec_h(tr, cw, ch).unwrap_or(0.0);
@@ -267,6 +283,13 @@ impl<'a> L<'a> {
                 self.placed.push(tr);
             }
             y += rowh + sp;
+            // группа закончилась этой строкой: её прямоугольник — от первой её строки до низа последней
+            for (gi, &(g, first, cnt)) in groups.iter().enumerate() {
+                if first + cnt == ri + 1 && !self.measure {
+                    let h = (y - sp - gtop[gi]).max(0.0);
+                    self.rects[g] = Some(Rect { x: cx, y: gtop[gi], w: total, h });
+                }
+            }
         }
         (y - cy).max(0.0)
     }
