@@ -105,6 +105,36 @@ mod tests {
     }
 
     #[test]
+    fn font_face_rules_are_kept_with_family_weight_and_sources() {
+        use layout::css::{Env, Sheet};
+        let env = Env { vw: 800.0, vh: 600.0, dpr: 1.0 };
+        let mut sheet = Sheet::default();
+        sheet.add_css(
+            "@font-face { font-family: \"Brand Sans\", sans-serif; font-weight: 100 900; font-style: italic; \
+             src: local(Brand), url(a.woff2) format(\"woff2\"), url('b.ttf') format('truetype'); }\n\
+             @font-face { font-family: Plain; src: url(p.otf); }\n\
+             @font-face { font-family: Nothing; src: local(X); }\n\
+             p { color: red }",
+            &env,
+            1,
+        );
+        assert_eq!(sheet.font_faces.len(), 2);
+        let f = &sheet.font_faces[0];
+        assert_eq!(f.family, "brand sans");
+        assert_eq!(f.weight, (100, 900));
+        assert!(f.italic);
+        assert_eq!(f.src.len(), 2);
+        assert_eq!(f.src[0].url, "a.woff2");
+        assert_eq!(f.src[0].format, "woff2");
+        assert_eq!(f.src[1].url, "b.ttf");
+        let g = &sheet.font_faces[1];
+        assert_eq!((g.family.as_str(), g.weight, g.italic), ("plain", (400, 400), false));
+        assert_eq!(g.src[0].format, "");
+        // обычные правила по-прежнему разбираются
+        assert_eq!(sheet.rules.len(), 1);
+    }
+
+    #[test]
     fn woff2_is_not_supported_yet() {
         assert_eq!(to_sfnt(b"wOF2\0\0\0\0"), None);
     }
