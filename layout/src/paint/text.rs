@@ -3,12 +3,12 @@
 use super::cover::blend;
 use super::raster::{Canvas, Glyphs};
 use super::scene::{rgb, Txt};
-use crate::layout::{face_of, Rect, F_FALLBACK};
+use crate::layout::{face_of, face_with, Rect, F_FALLBACK};
 use ab_glyph::{point, Font, FontVec, GlyphId, PxScale, ScaleFont};
 
-/// Лицо для кэша глифов по стилю текста (см. `layout::face_of`).
+/// Лицо для кэша глифов по стилю текста (семейство и начертание, см. `layout::face_with`).
 pub fn face_key(t: &Txt) -> u8 {
-    face_of(t.bold, t.italic, t.mono)
+    face_with(t.fam, face_of(t.bold, t.italic, t.mono))
 }
 
 impl Canvas<'_> {
