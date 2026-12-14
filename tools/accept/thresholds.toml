@@ -1,0 +1,91 @@
+# Пороги сравнителя compare.mjs (этап 4, задача 4C).
+#
+# ВСЕ ЧИСЛА ЗДЕСЬ [предложение]: владелец их не задавал, они не откалиброваны.
+# Калибровать надо по шуму Chrome против Chrome (ярус `noise`) и по цели владельца,
+# НЕ по текущему результату нашего движка. Понижать порог можно только с записью причины в CHANGELOG.
+# Источник цифр ярусов 0/1/frozen/live: tools "browser-plan.md", раздел 1 (там они тоже [предложение]).
+#
+# Ключ, которого в ярусе нет, не является воротами: метрика просто попадает в отчёт («инфо»).
+# Ярус = [base] + [<имя яруса>]. Выбор яруса: compare.mjs --tier tier0
+#
+# Единицы: *_pct = проценты, *_px = css-пиксели, de = единицы ΔE76 (CIE Lab, D65).
+
+[base]
+# --- параметры измерений (не ворота) ---
+fuzzy_channel = 16        # M1: канал RGB отличается больше чем на это = точка «отличается» (как fuzzy в WPT)
+blur_sigma = 1.2          # M3: сигма гауссова размытия, px
+tile_px = 16              # M3: сторона плитки
+tile_de_max = 3.0         # M3: плитка «ок», если средний ΔE76 по ней меньше этого
+text_pos_tol_px = 1.0     # M2: строка на месте, если |dx| и |dy| не больше этого
+rect_mode = "iou"         # "iou": прямоугольник «ок», если IoU >= iou_rect_min; "px": все четыре края в пределах rect_tol_px
+iou_rect_min = 0.9
+rect_tol_px = 1.0
+# --- ворота, действующие всегда ---
+same_setup_required = true   # окно и dpr у нас и у Chrome совпадают, иначе сравнение бессмысленно
+ink_tol_pct = 25             # «не пусто»: чернила и не-фоновые плитки у нас в пределах ±25 % от Chrome (правило критика №3)
+doc_h_diff_max_pct = 3.0
+js_errors_max_extra = 0      # у нас ошибок JS не больше, чем у Chrome
+
+# Ярус 0: example.com, HN, lite.cnn.com. Пиксели пока только отчёт (план: «отчёт, не ворота, пока ярусы 0-1 не зелёные»).
+[tier0]
+doc_h_diff_max_pct = 1.0
+count_exact_required = true
+jaccard_min = 0.98
+must_phrases_min_pct = 100
+iou_ok_min_pct = 95
+iou_rect_min = 0.9
+
+# Ярус 1: Wikipedia, GitHub, MDN, rust-lang.org, docs.rs. Пиксели пока только отчёт.
+[tier1]
+doc_h_diff_max_pct = 3.0
+count_ratio_min_pct = 95
+jaccard_min = 0.95
+must_phrases_min_pct = 100
+iou_ok_min_pct = 90
+iou_rect_min = 0.9
+
+# «Замороженная» главная YouTube (отрисовка без JS и сети): план, раздел 1.
+[frozen]
+doc_h_diff_max_pct = 3.0
+m3_tiles_ok_min_pct = 90      # первая цель; итог 95
+m2_lines_ok_min_pct = 95
+m2_lines_count_diff_max_pct = 5
+iou_ok_min_pct = 85
+iou_rect_min = 0.85
+jaccard_min = 0.95
+
+# Живая главная YouTube: план, раздел 1 (карточки ленты и превью проверяются отдельно, не здесь).
+[live]
+doc_h_diff_max_pct = 10
+iou_ok_min_pct = 85
+iou_rect_min = 0.85
+jaccard_min = 0.9
+
+# Микро-страницы L1 и фикстуры-имитаторы сайтов (этап 5). Нашего результата на них ещё нет:
+# планка выбрана «как у человека, различающего сдвиг на пиксель», а не по текущему движку.
+[fixture]
+doc_h_diff_max_pct = 1.0
+count_exact_required = true
+jaccard_min = 0.98
+iou_ok_min_pct = 95
+iou_rect_min = 0.9
+m1_max_pct = 0.5              # доля точек с отличием канала > 16 (для сравнения: сегодня feat.html даёт 10.46 %). Выбрано так, чтобы
+                              # на светлой странице сдвиг целого блока на 20 px (selftest, 0.96 %) тоже был виден по пикселям, а не только по геометрии
+m3_tiles_ok_min_pct = 98
+m2_lines_ok_min_pct = 95
+m2_lines_count_diff_max_pct = 0
+de95_max = 3.0
+
+# Шум стенда: Chrome против Chrome (два прогона, разные флаги). Ворота 4: M1 < 0.05 %, M2 = 100 %, прямоугольники <= 1 px.
+# Не проходит этот ярус = стенд негоден, остальные пороги бессмысленны.
+[noise]
+doc_h_diff_max_pct = 0
+count_exact_required = true
+jaccard_min = 1.0
+iou_ok_min_pct = 100
+rect_mode = "px"
+rect_tol_px = 1.0
+m1_max_pct = 0.05
+m2_lines_ok_min_pct = 100
+m2_lines_count_diff_max_pct = 0
+m3_tiles_ok_min_pct = 100
