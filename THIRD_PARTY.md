@@ -15,3 +15,6 @@
 | Тестовый файл `layout/src/bin/browser/testdata/roboto-subset.woff2` (Roboto Regular, только глифы «Abc», сжато в WOFF2 инструментом fonttools 4.69.1) | Roboto (Google), файл Roboto-Regular.ttf из установленного клиента Roblox Studio (в name-таблице: «Licensed under the Apache License, Version 2.0»); fonttools, https://github.com/fonttools/fonttools | Apache-2.0 (Roboto); MIT (fonttools) | `layout/src/bin/browser/webfonts.rs` (тесты woff2) |
 
 Не перенесено намеренно: дефект Boa в `async_module_execution_fulfilled` (отказ вызывается с исходным модулем вместо текущего).
+| Разбор таблиц шрифта, в том числе sbix с растровыми эмодзи Apple (зависимость `ttf-parser` 0.25) | https://github.com/harfbuzz/ttf-parser, крейт ttf-parser | MIT OR Apache-2.0 | `layout/Cargo.toml`, `layout/src/paint/emoji.rs` |
+| Чтение системного файла шрифта через mmap без загрузки 180 МБ в память (зависимость `memmap2` 0.9) | https://github.com/RazrFalcon/memmap2-rs, крейт memmap2 | MIT OR Apache-2.0 | `layout/Cargo.toml`, `layout/src/paint/emoji.rs` |
+| Формы арабских букв (изолированная, конечная, начальная, срединная) и лигатура лям-алеф: свободная таблица кодов Unicode, код набран заново | Unicode, Arabic Presentation Forms-B (U+FE70–U+FEFF), https://www.unicode.org/charts/PDF/UFE70.pdf | данные Unicode | `layout/src/layout/inline.rs` (`ARABIC`, `shape_run`) |

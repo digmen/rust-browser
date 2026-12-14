@@ -6,6 +6,7 @@
 mod controls;
 mod cover;
 mod decor;
+pub mod emoji;
 mod formtext;
 mod gradient;
 mod image;

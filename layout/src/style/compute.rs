@@ -206,6 +206,12 @@ fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env:
     s.deco = parent.deco;
     s.list = parent.list;
     let pc = Ctx { fs: parent.font_size, rem: ROOT_FS.with(|r| *r.borrow()), vw: env.vw, vh: env.vh };
+    // моноширинный шрифт без явного размера: 13px, как в Chrome (только если размер пришёл «по умолчанию»)
+    let mono_generic = kw(map, "font-family")
+        .is_some_and(|v| v.split(',').next().unwrap_or("").trim().trim_matches(['\'', '"']) == "monospace");
+    if mono_generic && !map.contains_key("font-size") && parent.font_size == 16.0 {
+        s.font_size = 13.0;
+    }
     if let Some(v) = kw(map, "font-size") {
         let f = match v.as_str() {
             "xx-small" => Some(9.0),

@@ -14,6 +14,9 @@ net = { path = "../net" }
 miniz_oxide = "0.8"
 # WOFF2: только декодер Brotli (без zlib-варианта и без лишних крейтов)
 wuff = { version = "0.2", default-features = false, features = ["brotli"] }
+# цветные эмодзи Apple: таблица sbix (растровые PNG), файл читается через mmap
+ttf-parser = "0.25"
+memmap2 = "0.9"
 
 [[bin]]
 name = "yt-layout"
