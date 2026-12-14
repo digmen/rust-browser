@@ -67,6 +67,8 @@ pub struct App {
     /// номер последнего задания на построение; сцены старше `accept_from` отбрасываются
     seq: u64,
     accept_from: u64,
+    /// номер задания, чья сцена сейчас показана: более старые (например, повтор после картинок) не заменяют её
+    shown_seq: u64,
     /// страница изменилась: сцену надо построить заново
     dirty: bool,
     type_faces: Typefaces,
@@ -109,6 +111,7 @@ impl App {
             builder: None,
             seq: 0,
             accept_from: 0,
+            shown_seq: 0,
             dirty: false,
             type_faces,
             scene_width: 0.0,

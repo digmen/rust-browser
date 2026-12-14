@@ -46,7 +46,19 @@ impl SceneBuilder {
                     job = next;
                 }
                 let t = Instant::now();
-                let scene = build_cached(&job.page, &metrics, job.vw, job.vh, job.sc, &mut cache);
+                // ошибка раскладки одной страницы не должна убивать поток: иначе окно навсегда перестанет показывать сцены
+                let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    build_cached(&job.page, &metrics, job.vw, job.vh, job.sc, &mut cache)
+                }));
+                let scene = match built {
+                    Ok(s) => s,
+                    Err(_) => {
+                        eprintln!("ошибка раскладки страницы: эту версию не нарисовать, окно продолжит работу");
+                        // кэш стилей мог остаться в середине разбора: начинаем с чистого
+                        cache = StyleCache::new();
+                        continue;
+                    }
+                };
                 // картинки без width/height: узнаём их размеры в фоне и раскладываем страницу заново
                 let urls = layout::paint::unsized_img_urls(&job.page);
                 if !urls.is_empty() {

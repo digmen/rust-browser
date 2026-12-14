@@ -32,9 +32,11 @@ impl App {
 
     /// Готовая сцена из фонового потока: показываем её и просим картинки.
     pub(super) fn on_scene_built(&mut self, b: Built) {
-        if b.seq < self.accept_from {
+        // старше открытой страницы или старше уже показанной сцены: новее её не заменит
+        if b.seq < self.accept_from || b.seq < self.shown_seq {
             return;
         }
+        self.shown_seq = b.seq;
         if debug_frames() {
             eprintln!("сцена построена за {:.0} мс (окно не ждало)", b.ms);
         }
