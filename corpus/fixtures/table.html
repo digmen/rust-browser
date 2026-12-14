@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Data table</title>
+<style>
+@font-face{font-family:"Roboto Local";font-weight:400;src:url(../../layout/tests/fonts/Roboto-Regular.ttf)}
+@font-face{font-family:"Roboto Local";font-weight:500;src:url(../../layout/tests/fonts/Roboto-Medium.ttf)}
+@font-face{font-family:"Roboto Local";font-weight:700;src:url(../../layout/tests/fonts/Roboto-Bold.ttf)}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Roboto Local",sans-serif;color:#222;background:#fff}
+body{padding:24px}
+h1{font-size:24px;margin:0 0 12px}
+table{border-collapse:collapse;width:100%;max-width:1000px}
+caption{text-align:left;font-weight:500;padding:6px 0;color:#444}
+th,td{border:1px solid #cfd4da;padding:8px 12px;text-align:left}
+thead th{background:#e9eef5;font-weight:700}
+tbody tr:nth-child(even){background:#f7f9fb}
+td.num,th.num{text-align:right}
+tfoot td{font-weight:700;background:#fff7e0}
+.small{margin-top:28px;width:auto}
+.small td,.small th{padding:4px 10px}
+</style></head><body>
+<h1>Quarterly numbers</h1>
+<table><caption>Units sold by region</caption>
+<thead><tr><th rowspan="2">Region</th><th colspan="3" style="text-align:center">Quarter</th><th rowspan="2" class="num">Total</th></tr><tr><th class="num">Q1</th><th class="num">Q2</th><th class="num">Q3</th></tr></thead>
+<tbody>
+<tr><td>North</td><td class="num">120</td><td class="num">134</td><td class="num">150</td><td class="num">404</td></tr>
+<tr><td>South</td><td class="num">98</td><td class="num">101</td><td class="num">87</td><td class="num">286</td></tr>
+<tr><td>East</td><td class="num">210</td><td class="num">198</td><td class="num">225</td><td class="num">633</td></tr>
+<tr><td>West</td><td class="num">75</td><td class="num">80</td><td class="num">92</td><td class="num">247</td></tr>
+<tr><td>Islands</td><td class="num">12</td><td class="num">15</td><td class="num">9</td><td class="num">36</td></tr>
+</tbody>
+<tfoot><tr><td>All</td><td class="num">515</td><td class="num">528</td><td class="num">563</td><td class="num">1606</td></tr></tfoot></table>
+<table class="small"><tr><th>Key</th><th>Value</th></tr><tr><td>Longest word in the cell goes here</td><td>1</td></tr><tr><td>Short</td><td>22</td></tr><tr><td colspan="2">A cell that spans both columns of this small table</td></tr></table>
+</body></html>

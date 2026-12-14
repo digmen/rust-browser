@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Responsive grid</title>
+<style>
+@font-face{font-family:"Roboto Local";font-weight:400;src:url(../../layout/tests/fonts/Roboto-Regular.ttf)}
+@font-face{font-family:"Roboto Local";font-weight:500;src:url(../../layout/tests/fonts/Roboto-Medium.ttf)}
+@font-face{font-family:"Roboto Local";font-weight:700;src:url(../../layout/tests/fonts/Roboto-Bold.ttf)}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Roboto Local",sans-serif;color:#222;background:#fff}
+body{padding:20px;background:#eef2f6}
+h1{font-size:24px;margin:0 0 14px}
+.wrap{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+.tile{background:#fff;border-radius:8px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.tile b{display:block;font-size:30px;font-weight:700;color:#1d4ed8}
+.tile span{color:#555;font-size:14px}
+.tile.wide{grid-column:span 2}
+.layout{display:grid;grid-template-columns:240px 1fr;gap:16px;margin-top:24px}
+.side{background:#dde6f0;padding:14px;border-radius:8px}
+.content{background:#fff;padding:14px;border-radius:8px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}}
+@media (min-width:1000px){.tile.wide{background:#fff8e1}}
+.flexrow{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
+.flexrow div{flex:1 1 180px;background:#cfe8d9;padding:10px;border-radius:6px}
+</style></head><body>
+<h1>Dashboard tiles</h1>
+<div class="wrap">
+<div class="tile"><b>128</b><span>Open orders</span></div>
+<div class="tile"><b>46</b><span>New customers</span></div>
+<div class="tile wide"><b>3.2%</b><span>Conversion rate this week, spans two columns on wide windows</span></div>
+<div class="tile"><b>17</b><span>Refunds</span></div>
+<div class="tile"><b>9.8k</b><span>Page views</span></div>
+<div class="tile"><b>212</b><span>Subscribers</span></div>
+<div class="tile"><b>4</b><span>Open tickets</span></div>
+</div>
+<div class="layout"><div class="side"><b>Sidebar</b><p>Fixed 240 px column at this width.</p></div><div class="content"><b>Content</b><p>The content column takes the rest of the row. Below 900 px the two columns stack, which this window does not trigger, so only the wide rule is measured.</p></div></div>
+<div class="flexrow"><div>Flex item one with a little text.</div><div>Flex item two with a bit more text inside of it, to wrap.</div><div>Item three.</div><div>Flex item four, short.</div><div>Flex item five with some words.</div></div>
+</body></html>

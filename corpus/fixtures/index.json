@@ -1,0 +1,486 @@
+[
+  {
+    "name": "sticky-cards",
+    "tier": "fixture",
+    "gate": "fixture",
+    "kind": "fixture",
+    "url": "corpus/fixtures/sticky-cards.html",
+    "lang": "en",
+    "viewport": {
+      "w": 1280,
+      "h": 800
+    },
+    "dpr": 1,
+    "ready": {
+      "load": true,
+      "net_quiet_ms": 1000,
+      "dom_quiet_ms": 500,
+      "max_wait_ms": 15000
+    },
+    "check": {
+      "selectors": [
+        "header",
+        ".grid",
+        ".card",
+        ".card .pic",
+        ".card button",
+        "h1,h2,h3,h4,h5,h6",
+        "p",
+        "a"
+      ],
+      "must_phrases": [
+        "Cardbox",
+        "Featured items",
+        "Red lantern",
+        "Grey scarf"
+      ],
+      "focus": [
+        "layout",
+        "sticky",
+        "grid",
+        "colors"
+      ],
+      "important": [
+        "Шапка sticky наверху окна, сетка 4 колонки из 12 карточек, высота документа больше окна."
+      ]
+    },
+    "store": "git",
+    "network": {
+      "mode": "none"
+    }
+  },
+  {
+    "name": "article-typography",
+    "tier": "fixture",
+    "gate": "fixture",
+    "kind": "fixture",
+    "url": "corpus/fixtures/article-typography.html",
+    "lang": "en",
+    "viewport": {
+      "w": 1280,
+      "h": 800
+    },
+    "dpr": 1,
+    "ready": {
+      "load": true,
+      "net_quiet_ms": 1000,
+      "dom_quiet_ms": 500,
+      "max_wait_ms": 15000
+    },
+    "check": {
+      "selectors": [
+        "article",
+        "h1",
+        "h2",
+        "h3",
+        "blockquote",
+        "pre",
+        "code",
+        "ul,ol",
+        "hr",
+        "sup,sub",
+        "p",
+        "a"
+      ],
+      "must_phrases": [
+        "How a small town learned to count rain",
+        "The measuring club",
+        "Rules of the club"
+      ],
+      "focus": [
+        "text",
+        "fonts",
+        "layout"
+      ],
+      "important": [
+        "Типографика статьи: заголовки, цитата, код, списки, sup/sub, перенос строк в длинном абзаце."
+      ]
+    },
+    "store": "git",
+    "network": {
+      "mode": "none"
+    }
+  },
+  {
+    "name": "forms",
+    "tier": "fixture",
+    "gate": "fixture",
+    "kind": "fixture",
+    "url": "corpus/fixtures/forms.html",
+    "lang": "en",
+    "viewport": {
+      "w": 1280,
+      "h": 800
+    },
+    "dpr": 1,
+    "ready": {
+      "load": true,
+      "net_quiet_ms": 1000,
+      "dom_quiet_ms": 500,
+      "max_wait_ms": 15000
+    },
+    "check": {
+      "selectors": [
+        "form",
+        "label",
+        "input",
+        "select",
+        "textarea",
+        "fieldset",
+        "legend",
+        "button",
+        ".row > div"
+      ],
+      "must_phrases": [
+        "Create an account",
+        "First name",
+        "Remember me"
+      ],
+      "focus": [
+        "forms",
+        "layout",
+        "fonts"
+      ],
+      "important": [
+        "Вид и размеры элементов форм (input, select, textarea, radio, checkbox, disabled-кнопка). Нативные контролы в Chrome и у нас могут выглядеть по-разному: сначала смотрим размеры."
+      ]
+    },
+    "store": "git",
+    "network": {
+      "mode": "none"
+    }
+  },
+  {
+    "name": "table",
+    "tier": "fixture",
+    "gate": "fixture",
+    "kind": "fixture",
+    "url": "corpus/fixtures/table.html",
+    "lang": "en",
+    "viewport": {
+      "w": 1280,
+      "h": 800
+    },
+    "dpr": 1,
+    "ready": {
+      "load": true,
+      "net_quiet_ms": 1000,
+      "dom_quiet_ms": 500,
+      "max_wait_ms": 15000
+    },
+    "check": {
+      "selectors": [
+        "table",
+        "caption",
+        "thead th",
+        "tbody tr",
+        "td",
+        "tfoot td",
+        "h1,h2,h3,h4,h5,h6"
+      ],
+      "must_phrases": [
+        "Quarterly numbers",
+        "Units sold by region",
+        "Islands"
+      ],
+      "focus": [
+        "table",
+        "layout"
+      ],
+      "important": [
+        "Таблица с rowspan/colspan, border-collapse, чётные строки, подвал tfoot, вторая таблица с шириной по содержимому."
+      ]
+    },
+    "store": "git",
+    "network": {
+      "mode": "none"
+    }
+  },
+  {
+    "name": "svg-icons",
+    "tier": "fixture",
+    "gate": "fixture",
+    "kind": "fixture",
+    "url": "corpus/fixtures/svg-icons.html",
+    "lang": "en",
+    "viewport": {
+      "w": 1280,
+      "h": 800
+    },
+    "dpr": 1,
+    "ready": {
+      "load": true,
+      "net_quiet_ms": 1000,
+      "dom_quiet_ms": 500,
+      "max_wait_ms": 15000
+    },
+    "check": {
+      "selectors": [
+        "svg",
+        "svg path",
+        "svg circle",
+        "svg rect",
+        ".btn",
+        ".big"
+      ],
+      "must_phrases": [
+        "Icons",
+        "Like",
+        "Done",
+        "Menu"
+      ],
+      "focus": [
+        "svg",
+        "colors",
+        "layout"
+      ],
+      "important": [
+        "Inline svg: path, circle, rect, polygon, currentColor, stroke, linearGradient, text в svg."
+      ]
+    },
+    "store": "git",
+    "network": {
+      "mode": "none"
+    }
+  },
+  {
+    "name": "font-face",
+    "tier": "fixture",
+    "gate": "fixture",
+    "kind": "fixture",
+    "url": "corpus/fixtures/font-face.html",
+    "lang": "en",
+    "viewport": {
+      "w": 1280,
+      "h": 800
+    },
+    "dpr": 1,
+    "ready": {
+      "load": true,
+      "net_quiet_ms": 1000,
+      "dom_quiet_ms": 500,
+      "max_wait_ms": 15000
+    },
+    "check": {
+      "selectors": [
+        "h1",
+        "p",
+        ".w4",
+        ".w5",
+        ".w7",
+        ".s40"
+      ],
+      "must_phrases": [
+        "Roboto from local files",
+        "Regular 24px",
+        "Bold 24px"
+      ],
+      "focus": [
+        "fonts",
+        "text"
+      ],
+      "important": [
+        "@font-face на локальные файлы Roboto трёх начертаний, letter-spacing, word-spacing, text-transform, запасной шрифт."
+      ]
+    },
+    "store": "git",
+    "network": {
+      "mode": "none"
+    },
+    "notes": "Адреса шрифтов относительные: ../../layout/tests/fonts/*.ttf."
+  },
+  {
+    "name": "feed-list",
+    "tier": "fixture",
+    "gate": "fixture",
+    "kind": "fixture",
+    "url": "corpus/fixtures/feed-list.html",
+    "lang": "en",
+    "viewport": {
+      "w": 1280,
+      "h": 800
+    },
+    "dpr": 1,
+    "ready": {
+      "load": true,
+      "net_quiet_ms": 1000,
+      "dom_quiet_ms": 500,
+      "max_wait_ms": 15000
+    },
+    "check": {
+      "selectors": [
+        "ol",
+        "li.item",
+        "li.item.added",
+        ".rank",
+        ".title a",
+        ".sub",
+        "#inserted-note",
+        "h1,h2,h3,h4,h5,h6"
+      ],
+      "must_phrases": [
+        "Feed",
+        "A compact guide to measuring rainfall at home",
+        "Inserted item about sorting algorithms",
+        "Nodes inserted by script: 6"
+      ],
+      "focus": [
+        "scripts",
+        "layout",
+        "flex",
+        "text"
+      ],
+      "important": [
+        "Список-лента как у новостных сайтов. Единственный имитатор со скриптом: после загрузки скрипт вставляет 6 элементов li и абзац, число узлов и их позиции должны совпасть с Chrome."
+      ]
+    },
+    "store": "git",
+    "network": {
+      "mode": "none"
+    }
+  },
+  {
+    "name": "footer",
+    "tier": "fixture",
+    "gate": "fixture",
+    "kind": "fixture",
+    "url": "corpus/fixtures/footer.html",
+    "lang": "en",
+    "viewport": {
+      "w": 1280,
+      "h": 800
+    },
+    "dpr": 1,
+    "ready": {
+      "load": true,
+      "net_quiet_ms": 1000,
+      "dom_quiet_ms": 500,
+      "max_wait_ms": 15000
+    },
+    "check": {
+      "selectors": [
+        "header",
+        "main",
+        "footer",
+        ".cols",
+        ".col",
+        ".col a",
+        ".legal",
+        "h1,h2,h3,h4,h5,h6"
+      ],
+      "must_phrases": [
+        "Short page",
+        "Not much content here",
+        "Documentation",
+        "Privacy"
+      ],
+      "focus": [
+        "layout",
+        "flex"
+      ],
+      "important": [
+        "Подвал прижат к нижнему краю окна (flex-колонка на высоте 100%), четыре колонки ссылок."
+      ]
+    },
+    "store": "git",
+    "network": {
+      "mode": "none"
+    }
+  },
+  {
+    "name": "responsive-grid",
+    "tier": "fixture",
+    "gate": "fixture",
+    "kind": "fixture",
+    "url": "corpus/fixtures/responsive-grid.html",
+    "lang": "en",
+    "viewport": {
+      "w": 1280,
+      "h": 800
+    },
+    "dpr": 1,
+    "ready": {
+      "load": true,
+      "net_quiet_ms": 1000,
+      "dom_quiet_ms": 500,
+      "max_wait_ms": 15000
+    },
+    "check": {
+      "selectors": [
+        ".wrap",
+        ".tile",
+        ".tile.wide",
+        ".layout",
+        ".side",
+        ".content",
+        ".flexrow",
+        ".flexrow div"
+      ],
+      "must_phrases": [
+        "Dashboard tiles",
+        "Open orders",
+        "Sidebar"
+      ],
+      "focus": [
+        "grid",
+        "flex",
+        "layout"
+      ],
+      "important": [
+        "grid с auto-fill и minmax, span 2, media-запросы (при окне 1280 срабатывает min-width:1000px), flex-wrap."
+      ]
+    },
+    "store": "git",
+    "network": {
+      "mode": "none"
+    }
+  },
+  {
+    "name": "cyrillic",
+    "tier": "fixture",
+    "gate": "fixture",
+    "kind": "fixture",
+    "url": "corpus/fixtures/cyrillic.html",
+    "lang": "ru",
+    "viewport": {
+      "w": 1280,
+      "h": 800
+    },
+    "dpr": 1,
+    "ready": {
+      "load": true,
+      "net_quiet_ms": 1000,
+      "dom_quiet_ms": 500,
+      "max_wait_ms": 15000
+    },
+    "check": {
+      "selectors": [
+        "article",
+        "h1",
+        "p",
+        "blockquote",
+        "ul",
+        "table",
+        "td"
+      ],
+      "must_phrases": [
+        "Как маленький город научился считать дожди",
+        "Правила кружка",
+        "Апрель"
+      ],
+      "focus": [
+        "i18n",
+        "text",
+        "fonts",
+        "table"
+      ],
+      "important": [
+        "Кириллица шрифтом Roboto, выравнивание по ширине, «ё», кавычки-ёлочки, тире и многоточие, таблица."
+      ]
+    },
+    "store": "git",
+    "network": {
+      "mode": "none"
+    }
+  }
+]

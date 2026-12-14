@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Article typography</title>
+<style>
+@font-face{font-family:"Roboto Local";font-weight:400;src:url(../../layout/tests/fonts/Roboto-Regular.ttf)}
+@font-face{font-family:"Roboto Local";font-weight:500;src:url(../../layout/tests/fonts/Roboto-Medium.ttf)}
+@font-face{font-family:"Roboto Local";font-weight:700;src:url(../../layout/tests/fonts/Roboto-Bold.ttf)}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Roboto Local",sans-serif;color:#222;background:#fff}
+article{max-width:720px;margin:32px auto;padding:0 20px;line-height:1.65}
+h1{font-size:36px;line-height:1.2;margin:0 0 8px}
+.meta{color:#666;font-size:14px;margin-bottom:24px}
+h2{font-size:24px;margin:32px 0 8px}
+h3{font-size:19px;margin:24px 0 6px}
+p{margin:0 0 16px}
+blockquote{margin:20px 0;padding:8px 20px;border-left:4px solid #888;background:#f5f5f5;color:#444;font-style:italic}
+code{font-family:monospace;background:#eee;padding:1px 4px;border-radius:3px;font-size:.9em}
+pre{background:#272822;color:#f8f8f2;padding:14px;border-radius:6px;overflow:auto;font-size:14px;line-height:1.4}
+ul,ol{margin:0 0 16px;padding-left:28px}
+li{margin-bottom:4px}
+a{color:#0b5fff}
+hr{border:0;border-top:1px solid #ddd;margin:28px 0}
+sup,sub{font-size:.75em}
+</style></head><body>
+<article>
+<h1>How a small town learned to count rain</h1>
+<div class="meta">By A. Writer &middot; 6 min read &middot; <em>essay</em></div>
+<p>The first gauge was an old tin can nailed to a fence post. It held <strong>two inches</strong> of water, which was more than anyone expected, and it was enough to start an argument about whether the <em>spring</em> had been wetter than the autumn.</p>
+<h2>The measuring club</h2>
+<p>Within a year there were nine gauges, a shared notebook, and a rule that every reading must be written before breakfast. Entries were short, sometimes only a number and a word such as <a href="#x">drizzle</a>.</p>
+<blockquote>Numbers do not make the rain softer, but they make the waiting easier.</blockquote>
+<h3>What the notebook showed</h3>
+<ul><li>Morning showers were twice as common as evening ones.</li><li>The north side of the hill stayed dry for weeks.</li><li>The wettest day was recorded as 3.4 in H<sub>2</sub>O units by a joke.</li></ul>
+<h3>Rules of the club</h3>
+<ol><li>Read the gauge at the same hour.</li><li>Empty it after reading.</li><li>Never trust a gauge under a tree.</li></ol>
+<hr>
+<h2>A line of code</h2>
+<p>Later a student wrote a short helper, called <code>sum_rain()</code>, to add up the notebook:</p>
+<pre>def sum_rain(rows):
+    total = 0.0
+    for day, mm in rows:
+        total += mm
+    return total</pre>
+<p>The total for the year came out at 612 mm<sup>1</sup>, close to the long-term average. A footnote, as usual, is smaller than the sentence it belongs to. This closing paragraph is deliberately long enough to wrap over several lines, so that line breaking, word spacing and the final baseline position can be compared with another engine without any doubt about where each word should land.</p>
+</article></body></html>

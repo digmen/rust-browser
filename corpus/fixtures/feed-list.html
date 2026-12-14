@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Feed list with script</title>
+<style>
+@font-face{font-family:"Roboto Local";font-weight:400;src:url(../../layout/tests/fonts/Roboto-Regular.ttf)}
+@font-face{font-family:"Roboto Local";font-weight:500;src:url(../../layout/tests/fonts/Roboto-Medium.ttf)}
+@font-face{font-family:"Roboto Local";font-weight:700;src:url(../../layout/tests/fonts/Roboto-Bold.ttf)}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Roboto Local",sans-serif;color:#222;background:#fff}
+body{background:#f2f2ed}
+.top{background:#ff6600;padding:6px 12px;font-weight:700}
+ol{list-style:none;margin:0;padding:8px 12px;max-width:960px;background:#fff}
+li.item{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid #eee}
+.rank{width:28px;text-align:right;color:#888}
+.vote{width:14px;height:14px;margin-top:5px;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:12px solid #999}
+.title a{color:#000;text-decoration:none;font-size:16px}
+.sub{font-size:12px;color:#828282}
+.sub a{color:#828282}
+.added .title a{color:#0b5fff}
+.footer{padding:12px;color:#828282;font-size:12px}
+</style></head><body>
+<div class="top">Feed</div>
+<ol id="feed">
+<li class="item"><span class="rank">1.</span><span class="vote"></span><div><div class="title"><a href="#1">A compact guide to measuring rainfall at home</a></div><div class="sub">120 points by <a href="#u">gauge</a> 3 hours ago | <a href="#c">48 comments</a></div></div></li>
+<li class="item"><span class="rank">2.</span><span class="vote"></span><div><div class="title"><a href="#2">Why the last mile of a network is always the slowest</a></div><div class="sub">98 points by <a href="#u">packet</a> 5 hours ago | <a href="#c">31 comments</a></div></div></li>
+<li class="item"><span class="rank">3.</span><span class="vote"></span><div><div class="title"><a href="#3">Show: a tiny layout engine written over a weekend</a></div><div class="sub">77 points by <a href="#u">boxmodel</a> 6 hours ago | <a href="#c">12 comments</a></div></div></li>
+<li class="item"><span class="rank">4.</span><span class="vote"></span><div><div class="title"><a href="#4">The long history of the humble spreadsheet cell and what it still teaches us about declarative programming</a></div><div class="sub">64 points by <a href="#u">cellular</a> 8 hours ago | <a href="#c">9 comments</a></div></div></li>
+</ol>
+<div class="footer" id="foot">Static part ends here.</div>
+<script>
+(function () {
+  var feed = document.getElementById('feed');
+  var titles = ['Inserted item about sorting algorithms', 'Inserted item about bread fermentation', 'Inserted item about tide tables', 'Inserted item about old maps', 'Inserted item about quiet keyboards', 'Inserted item about learning a third language'];
+  for (var i = 0; i < titles.length; i++) {
+    var li = document.createElement('li');
+    li.className = 'item added';
+    li.innerHTML = '<span class="rank">' + (i + 5) + '.</span><span class="vote"></span><div><div class="title"><a href="#n' + i + '">' + titles[i] + '</a></div><div class="sub">' + (10 + i * 7) + ' points by <a href="#u">script</a> ' + (i + 1) + ' hours ago</div></div>';
+    feed.appendChild(li);
+  }
+  var note = document.createElement('p');
+  note.id = 'inserted-note';
+  note.textContent = 'Nodes inserted by script: ' + titles.length;
+  document.getElementById('foot').appendChild(note);
+})();
+</script>
+</body></html>

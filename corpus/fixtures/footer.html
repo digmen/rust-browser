@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Page with footer</title>
+<style>
+@font-face{font-family:"Roboto Local";font-weight:400;src:url(../../layout/tests/fonts/Roboto-Regular.ttf)}
+@font-face{font-family:"Roboto Local";font-weight:500;src:url(../../layout/tests/fonts/Roboto-Medium.ttf)}
+@font-face{font-family:"Roboto Local";font-weight:700;src:url(../../layout/tests/fonts/Roboto-Bold.ttf)}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Roboto Local",sans-serif;color:#222;background:#fff}
+html,body{height:100%}
+body{display:flex;flex-direction:column}
+header{background:#f0f0f0;padding:16px 24px;border-bottom:1px solid #ddd;font-weight:700}
+main{flex:1;padding:24px;max-width:900px}
+main h1{margin:0 0 12px;font-size:26px}
+footer{background:#222;color:#ccc;padding:28px 24px 16px}
+.cols{display:flex;gap:48px;max-width:1000px}
+.col{flex:1}
+.col h4{margin:0 0 10px;color:#fff;font-size:15px;font-weight:700}
+.col a{display:block;color:#aab;text-decoration:none;font-size:14px;margin-bottom:6px}
+.legal{margin-top:20px;padding-top:12px;border-top:1px solid #444;font-size:12px;color:#889}
+</style></head><body>
+<header>Short page</header>
+<main><h1>Not much content here</h1><p>The main area is short on purpose. The footer must sit at the bottom edge of the window, because the body is a flex column and the main area grows to fill the free height.</p></main>
+<footer>
+<div class="cols">
+<div class="col"><h4>Product</h4><a href="#">Overview</a><a href="#">Pricing</a><a href="#">Changelog</a><a href="#">Roadmap</a></div>
+<div class="col"><h4>Company</h4><a href="#">About us</a><a href="#">Careers</a><a href="#">Press kit</a></div>
+<div class="col"><h4>Help</h4><a href="#">Documentation</a><a href="#">Contact</a><a href="#">Status</a><a href="#">Community</a></div>
+<div class="col"><h4>Legal</h4><a href="#">Terms</a><a href="#">Privacy</a><a href="#">Cookies</a></div>
+</div>
+<div class="legal">&copy; 2026 Example Footer Co. All text on this page is invented for testing.</div>
+</footer></body></html>
