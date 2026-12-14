@@ -28,6 +28,9 @@ h3 { font-size: 1.17em; margin-top: 1em; margin-bottom: 1em; font-weight: bold }
 h4 { margin-top: 1.33em; margin-bottom: 1.33em; font-weight: bold }
 b, strong, th { font-weight: bold }
 pre, code, kbd, samp, tt { font-family: monospace }
+small { font-size: smaller }
+big { font-size: larger }
+sub, sup { font-size: smaller }
 pre { white-space: pre; margin: 1em 0 }
 button, input, select, textarea { display: inline-block; margin: 0; font-size: 13.333px; line-height: normal }
 button { padding: 1px 6px; border: 2px outset; box-sizing: border-box; text-align: center }
