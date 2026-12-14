@@ -1,0 +1,122 @@
+{
+ "meta": {
+  "chrome_version": "Chrome/158.0.8127.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "platform": "darwin",
+  "ready": "ok"
+ },
+ "url_final": "tests/px/L1/a_box_sizing.html",
+ "title": "a_box_sizing",
+ "nodes": 30,
+ "nodes_elements": 11,
+ "nodes_text": 18,
+ "doc_h": 600,
+ "doc_w": 800,
+ "selectors": {
+  "#c": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    }
+   ]
+  },
+  ".t": {
+   "count": 5,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 11,
+     "w": 250,
+     "h": 100
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 121,
+     "w": 200,
+     "h": 50
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 181,
+     "w": 200,
+     "h": 50
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 241,
+     "w": 256,
+     "h": 54
+    }
+   ]
+  }
+ },
+ "text_first_viewport": "content-box border-box border-box, padding content-box, padding",
+ "text_rects": [
+  {
+   "text": "content-box",
+   "rects": [
+    {
+     "x": 45,
+     "y": 37,
+     "w": 83.61,
+     "h": 18
+    }
+   ]
+  },
+  {
+   "text": "border-box",
+   "rects": [
+    {
+     "x": 45,
+     "y": 147,
+     "w": 77.38,
+     "h": 18
+    }
+   ]
+  },
+  {
+   "text": "border-box, padding",
+   "rects": [
+    {
+     "x": 58,
+     "y": 184,
+     "w": 143.22,
+     "h": 18
+    }
+   ]
+  },
+  {
+   "text": "content-box, padding",
+   "rects": [
+    {
+     "x": 58,
+     "y": 244,
+     "w": 149.45,
+     "h": 18
+    }
+   ]
+  }
+ ],
+ "js_errors": []
+}

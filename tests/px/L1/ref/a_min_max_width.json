@@ -1,0 +1,158 @@
+{
+ "meta": {
+  "chrome_version": "Chrome/158.0.8127.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "platform": "darwin",
+  "ready": "ok"
+ },
+ "url_final": "tests/px/L1/a_min_max_width.html",
+ "title": "a_min_max_width",
+ "nodes": 31,
+ "nodes_elements": 13,
+ "nodes_text": 17,
+ "doc_h": 600,
+ "doc_w": 800,
+ "selectors": {
+  "#c": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    }
+   ]
+  },
+  ".t": {
+   "count": 7,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 11,
+     "w": 300,
+     "h": 30
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 51,
+     "w": 200,
+     "h": 30
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 91,
+     "w": 200,
+     "h": 30
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 131,
+     "w": 400,
+     "h": 30
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 171,
+     "w": 300,
+     "h": 80
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 261,
+     "w": 300,
+     "h": 60
+    }
+   ]
+  }
+ },
+ "text_first_viewport": "a b c d e f",
+ "text_rects": [
+  {
+   "text": "a",
+   "rects": [
+    {
+     "x": 20,
+     "y": 12,
+     "w": 8.91,
+     "h": 18
+    }
+   ]
+  },
+  {
+   "text": "b",
+   "rects": [
+    {
+     "x": 20,
+     "y": 52,
+     "w": 8.91,
+     "h": 18
+    }
+   ]
+  },
+  {
+   "text": "c",
+   "rects": [
+    {
+     "x": 20,
+     "y": 92,
+     "w": 8,
+     "h": 18
+    }
+   ]
+  },
+  {
+   "text": "d",
+   "rects": [
+    {
+     "x": 20,
+     "y": 132,
+     "w": 8.91,
+     "h": 18
+    }
+   ]
+  },
+  {
+   "text": "e",
+   "rects": [
+    {
+     "x": 20,
+     "y": 172,
+     "w": 8.91,
+     "h": 18
+    }
+   ]
+  },
+  {
+   "text": "f",
+   "rects": [
+    {
+     "x": 20,
+     "y": 262,
+     "w": 4.45,
+     "h": 18
+    }
+   ]
+  }
+ ],
+ "js_errors": []
+}

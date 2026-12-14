@@ -1,0 +1,161 @@
+{
+ "meta": {
+  "chrome_version": "Chrome/158.0.8127.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "platform": "darwin",
+  "ready": "ok"
+ },
+ "url_final": "tests/px/L1/a_box_margin_collapse.html",
+ "title": "a_box_margin_collapse",
+ "nodes": 37,
+ "nodes_elements": 15,
+ "nodes_text": 21,
+ "doc_h": 600,
+ "doc_w": 800,
+ "selectors": {
+  "#c": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    }
+   ]
+  },
+  ".t": {
+   "count": 9,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 1,
+     "w": 200,
+     "h": 30
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 81,
+     "w": 200,
+     "h": 30
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 151,
+     "w": 300,
+     "h": 30
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 151,
+     "w": 300,
+     "h": 30
+    },
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 211,
+     "w": 800,
+     "h": 0
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 211,
+     "w": 300,
+     "h": 71
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 252,
+     "w": 300,
+     "h": 30
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 272,
+     "w": 200,
+     "h": 30
+    }
+   ]
+  }
+ },
+ "text_first_viewport": "a b in in c",
+ "text_rects": [
+  {
+   "text": "a",
+   "rects": [
+    {
+     "x": 20,
+     "y": 2,
+     "w": 8.91,
+     "h": 18
+    }
+   ]
+  },
+  {
+   "text": "b",
+   "rects": [
+    {
+     "x": 20,
+     "y": 82,
+     "w": 8.91,
+     "h": 18
+    }
+   ]
+  },
+  {
+   "text": "in",
+   "rects": [
+    {
+     "x": 20,
+     "y": 152,
+     "w": 12.45,
+     "h": 18
+    }
+   ]
+  },
+  {
+   "text": "in",
+   "rects": [
+    {
+     "x": 20,
+     "y": 253,
+     "w": 12.45,
+     "h": 18
+    }
+   ]
+  },
+  {
+   "text": "c",
+   "rects": [
+    {
+     "x": 20,
+     "y": 273,
+     "w": 8,
+     "h": 18
+    }
+   ]
+  }
+ ],
+ "js_errors": []
+}
