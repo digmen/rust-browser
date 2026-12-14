@@ -1,0 +1,330 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/158.0.8127.36",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 1280,
+   "h": 800
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1082,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///REPO/corpus/fixtures/svg-icons.html",
+ "title": "Inline SVG icons",
+ "nodes": 65,
+ "nodes_elements": 39,
+ "nodes_text": 25,
+ "doc_h": 800,
+ "doc_w": 1280,
+ "load_ms": 23,
+ "selectors": {
+  "svg": {
+   "count": 9,
+   "rects": [
+    {
+     "tag": "svg",
+     "x": 39,
+     "y": 88,
+     "w": 18,
+     "h": 18
+    },
+    {
+     "tag": "svg",
+     "x": 132.69,
+     "y": 88,
+     "w": 18,
+     "h": 18
+    },
+    {
+     "tag": "svg",
+     "x": 233.73,
+     "y": 88,
+     "w": 18,
+     "h": 18
+    },
+    {
+     "tag": "svg",
+     "x": 24,
+     "y": 142,
+     "w": 64,
+     "h": 64
+    },
+    {
+     "tag": "svg",
+     "x": 112,
+     "y": 142,
+     "w": 64,
+     "h": 64
+    },
+    {
+     "tag": "svg",
+     "x": 200,
+     "y": 142,
+     "w": 64,
+     "h": 64
+    },
+    {
+     "tag": "svg",
+     "x": 288,
+     "y": 142,
+     "w": 64,
+     "h": 64
+    },
+    {
+     "tag": "svg",
+     "x": 376,
+     "y": 142,
+     "w": 64,
+     "h": 64
+    },
+    {
+     "tag": "svg",
+     "x": 24,
+     "y": 230,
+     "w": 200,
+     "h": 60
+    }
+   ]
+  },
+  "svg path": {
+   "count": 5,
+   "rects": [
+    {
+     "tag": "path",
+     "x": 40.36,
+     "y": 91.75,
+     "w": 15.29,
+     "h": 12
+    },
+    {
+     "tag": "path",
+     "x": 135.24,
+     "y": 92.2,
+     "w": 13.2,
+     "h": 10.05
+    },
+    {
+     "tag": "path",
+     "x": 235.98,
+     "y": 91.75,
+     "w": 13.5,
+     "h": 10.5
+    },
+    {
+     "tag": "path",
+     "x": 298.67,
+     "y": 158,
+     "w": 42.67,
+     "h": 32
+    },
+    {
+     "tag": "path",
+     "x": 418.67,
+     "y": 184.67,
+     "w": 13.33,
+     "h": 13.33
+    }
+   ]
+  },
+  "svg circle": {
+   "count": 3,
+   "rects": [
+    {
+     "tag": "circle",
+     "x": 28,
+     "y": 146,
+     "w": 56,
+     "h": 56
+    },
+    {
+     "tag": "circle",
+     "x": 220,
+     "y": 162,
+     "w": 24,
+     "h": 24
+    },
+    {
+     "tag": "circle",
+     "x": 386.67,
+     "y": 152.67,
+     "w": 37.33,
+     "h": 37.33
+    }
+   ]
+  },
+  "svg rect": {
+   "count": 3,
+   "rects": [
+    {
+     "tag": "rect",
+     "x": 42,
+     "y": 170,
+     "w": 28,
+     "h": 8
+    },
+    {
+     "tag": "rect",
+     "x": 206,
+     "y": 148,
+     "w": 52,
+     "h": 52
+    },
+    {
+     "tag": "rect",
+     "x": 24,
+     "y": 230,
+     "w": 200,
+     "h": 60
+    }
+   ]
+  },
+  ".btn": {
+   "count": 3,
+   "rects": [
+    {
+     "tag": "span",
+     "x": 24,
+     "y": 76,
+     "w": 85.69,
+     "h": 42
+    },
+    {
+     "tag": "span",
+     "x": 117.69,
+     "y": 76,
+     "w": 93.05,
+     "h": 42
+    },
+    {
+     "tag": "span",
+     "x": 218.73,
+     "y": 76,
+     "w": 96.39,
+     "h": 42
+    }
+   ]
+  },
+  ".big": {
+   "count": 5,
+   "rects": [
+    {
+     "tag": "svg",
+     "x": 24,
+     "y": 142,
+     "w": 64,
+     "h": 64
+    },
+    {
+     "tag": "svg",
+     "x": 112,
+     "y": 142,
+     "w": 64,
+     "h": 64
+    },
+    {
+     "tag": "svg",
+     "x": 200,
+     "y": 142,
+     "w": 64,
+     "h": 64
+    },
+    {
+     "tag": "svg",
+     "x": 288,
+     "y": 142,
+     "w": 64,
+     "h": 64
+    },
+    {
+     "tag": "svg",
+     "x": 376,
+     "y": 142,
+     "w": 64,
+     "h": 64
+    }
+   ]
+  }
+ },
+ "text_first_viewport": "Icons Like Done Menu SVG text",
+ "text_rects": [
+  {
+   "text": "Icons",
+   "rects": [
+    {
+     "x": 24,
+     "y": 26,
+     "w": 58.88,
+     "h": 32
+    }
+   ]
+  },
+  {
+   "text": "Like",
+   "rects": [
+    {
+     "x": 65,
+     "y": 86,
+     "w": 29.69,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Done",
+   "rects": [
+    {
+     "x": 158.69,
+     "y": 86,
+     "w": 37.05,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Menu",
+   "rects": [
+    {
+     "x": 259.73,
+     "y": 86,
+     "w": 40.39,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "SVG text",
+   "rects": [
+    {
+     "x": 81.79,
+     "y": 245,
+     "w": 84.42,
+     "h": 29
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "js_errors": [],
+ "net": {
+  "requests": 4,
+  "failed": 0,
+  "bytes": 1543628
+ },
+ "png": {
+  "file": "svg-icons.png",
+  "width_px": 1280,
+  "height_px": 800,
+  "sha256": "132c291e34bf7c009803c1266856451b8be0ea314045848d41f502e46ef93884"
+ }
+}

@@ -1,0 +1,1051 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/158.0.8127.36",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 1280,
+   "h": 800
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1080,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///REPO/corpus/fixtures/feed-list.html",
+ "title": "Feed list with script",
+ "nodes": 167,
+ "nodes_elements": 95,
+ "nodes_text": 71,
+ "doc_h": 800,
+ "doc_w": 1280,
+ "load_ms": 47,
+ "selectors": {
+  "ol": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "ol",
+     "x": 0,
+     "y": 36,
+     "w": 960,
+     "h": 566
+    }
+   ]
+  },
+  "li.item": {
+   "count": 10,
+   "rects": [
+    {
+     "tag": "li",
+     "x": 12,
+     "y": 44,
+     "w": 936,
+     "h": 55
+    },
+    {
+     "tag": "li",
+     "x": 12,
+     "y": 99,
+     "w": 936,
+     "h": 55
+    },
+    {
+     "tag": "li",
+     "x": 12,
+     "y": 154,
+     "w": 936,
+     "h": 55
+    },
+    {
+     "tag": "li",
+     "x": 12,
+     "y": 209,
+     "w": 936,
+     "h": 55
+    },
+    {
+     "tag": "li",
+     "x": 12,
+     "y": 264,
+     "w": 936,
+     "h": 55
+    },
+    {
+     "tag": "li",
+     "x": 12,
+     "y": 319,
+     "w": 936,
+     "h": 55
+    },
+    {
+     "tag": "li",
+     "x": 12,
+     "y": 374,
+     "w": 936,
+     "h": 55
+    },
+    {
+     "tag": "li",
+     "x": 12,
+     "y": 429,
+     "w": 936,
+     "h": 55
+    },
+    {
+     "tag": "li",
+     "x": 12,
+     "y": 484,
+     "w": 936,
+     "h": 55
+    },
+    {
+     "tag": "li",
+     "x": 12,
+     "y": 539,
+     "w": 936,
+     "h": 55
+    }
+   ]
+  },
+  "li.item.added": {
+   "count": 6,
+   "rects": [
+    {
+     "tag": "li",
+     "x": 12,
+     "y": 264,
+     "w": 936,
+     "h": 55
+    },
+    {
+     "tag": "li",
+     "x": 12,
+     "y": 319,
+     "w": 936,
+     "h": 55
+    },
+    {
+     "tag": "li",
+     "x": 12,
+     "y": 374,
+     "w": 936,
+     "h": 55
+    },
+    {
+     "tag": "li",
+     "x": 12,
+     "y": 429,
+     "w": 936,
+     "h": 55
+    },
+    {
+     "tag": "li",
+     "x": 12,
+     "y": 484,
+     "w": 936,
+     "h": 55
+    },
+    {
+     "tag": "li",
+     "x": 12,
+     "y": 539,
+     "w": 936,
+     "h": 55
+    }
+   ]
+  },
+  ".rank": {
+   "count": 10,
+   "rects": [
+    {
+     "tag": "span",
+     "x": 12,
+     "y": 50,
+     "w": 28,
+     "h": 42
+    },
+    {
+     "tag": "span",
+     "x": 12,
+     "y": 105,
+     "w": 28,
+     "h": 42
+    },
+    {
+     "tag": "span",
+     "x": 12,
+     "y": 160,
+     "w": 28,
+     "h": 42
+    },
+    {
+     "tag": "span",
+     "x": 12,
+     "y": 215,
+     "w": 28,
+     "h": 42
+    },
+    {
+     "tag": "span",
+     "x": 12,
+     "y": 270,
+     "w": 28,
+     "h": 42
+    },
+    {
+     "tag": "span",
+     "x": 12,
+     "y": 325,
+     "w": 28,
+     "h": 42
+    },
+    {
+     "tag": "span",
+     "x": 12,
+     "y": 380,
+     "w": 28,
+     "h": 42
+    },
+    {
+     "tag": "span",
+     "x": 12,
+     "y": 435,
+     "w": 28,
+     "h": 42
+    },
+    {
+     "tag": "span",
+     "x": 12,
+     "y": 490,
+     "w": 28,
+     "h": 42
+    },
+    {
+     "tag": "span",
+     "x": 12,
+     "y": 545,
+     "w": 28,
+     "h": 42
+    }
+   ]
+  },
+  ".title a": {
+   "count": 10,
+   "rects": [
+    {
+     "tag": "a",
+     "x": 74,
+     "y": 51,
+     "w": 332.63,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 74,
+     "y": 106,
+     "w": 368.64,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 74,
+     "y": 161,
+     "w": 351.88,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 74,
+     "y": 216,
+     "w": 755.31,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 74,
+     "y": 271,
+     "w": 273.14,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 74,
+     "y": 326,
+     "w": 279.11,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 74,
+     "y": 381,
+     "w": 216.88,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 74,
+     "y": 436,
+     "w": 208.73,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 74,
+     "y": 491,
+     "w": 255.89,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 74,
+     "y": 546,
+     "w": 318.09,
+     "h": 21
+    }
+   ]
+  },
+  ".sub": {
+   "count": 10,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 74,
+     "y": 74,
+     "w": 332.63,
+     "h": 18
+    },
+    {
+     "tag": "div",
+     "x": 74,
+     "y": 129,
+     "w": 368.64,
+     "h": 18
+    },
+    {
+     "tag": "div",
+     "x": 74,
+     "y": 184,
+     "w": 351.88,
+     "h": 18
+    },
+    {
+     "tag": "div",
+     "x": 74,
+     "y": 239,
+     "w": 755.31,
+     "h": 18
+    },
+    {
+     "tag": "div",
+     "x": 74,
+     "y": 294,
+     "w": 273.14,
+     "h": 18
+    },
+    {
+     "tag": "div",
+     "x": 74,
+     "y": 349,
+     "w": 279.11,
+     "h": 18
+    },
+    {
+     "tag": "div",
+     "x": 74,
+     "y": 404,
+     "w": 216.88,
+     "h": 18
+    },
+    {
+     "tag": "div",
+     "x": 74,
+     "y": 459,
+     "w": 208.73,
+     "h": 18
+    },
+    {
+     "tag": "div",
+     "x": 74,
+     "y": 514,
+     "w": 255.89,
+     "h": 18
+    },
+    {
+     "tag": "div",
+     "x": 74,
+     "y": 569,
+     "w": 318.09,
+     "h": 18
+    }
+   ]
+  },
+  "#inserted-note": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "p",
+     "x": 12,
+     "y": 644,
+     "w": 1256,
+     "h": 18
+    }
+   ]
+  },
+  "h1,h2,h3,h4,h5,h6": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "Feed 1. A compact guide to measuring rainfall at home 120 points by gauge 3 hours ago | 48 comments 2. Why the last mile of a network is always the slowest 98 points by packet 5 hours ago | 31 comments 3. Show: a tiny layout engine written over a weekend 77 points by boxmodel 6 hours ago | 12 comments 4. The long history of the humble spreadsheet cell and what it still teaches us about declarative programming 64 points by cellular 8 hours ago | 9 comments 5. Inserted item about sorting algorithms 10 points by script 1 hours ago 6. Inserted item about bread fermentation 17 points by script 2 hours ago 7. Inserted item about tide tables 24 points by script 3 hours ago 8. Inserted item about old maps 31 points by script 4 hours ago 9. Inserted item about quiet keyboards 38 points by script 5 hours ago 10. Inserted item about learning a third language 45 points by script 6 hours ago Static part ends here. Nodes inserted by script: 6",
+ "text_rects": [
+  {
+   "text": "Feed",
+   "rects": [
+    {
+     "x": 12,
+     "y": 7,
+     "w": 35.08,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "1.",
+   "rects": [
+    {
+     "x": 26.8,
+     "y": 51,
+     "w": 13.2,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "A compact guide to measuring rainfall at home",
+   "rects": [
+    {
+     "x": 74,
+     "y": 51,
+     "w": 332.63,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "120 points by",
+   "rects": [
+    {
+     "x": 74,
+     "y": 75,
+     "w": 74.77,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "gauge",
+   "rects": [
+    {
+     "x": 148.77,
+     "y": 75,
+     "w": 32.97,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "3 hours ago |",
+   "rects": [
+    {
+     "x": 181.73,
+     "y": 75,
+     "w": 74.94,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "48 comments",
+   "rects": [
+    {
+     "x": 256.67,
+     "y": 75,
+     "w": 73.7,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "2.",
+   "rects": [
+    {
+     "x": 26.8,
+     "y": 106,
+     "w": 13.2,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Why the last mile of a network is always the slowest",
+   "rects": [
+    {
+     "x": 74,
+     "y": 106,
+     "w": 368.64,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "98 points by",
+   "rects": [
+    {
+     "x": 74,
+     "y": 130,
+     "w": 68.02,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "packet",
+   "rects": [
+    {
+     "x": 142.02,
+     "y": 130,
+     "w": 35.91,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "5 hours ago |",
+   "rects": [
+    {
+     "x": 177.92,
+     "y": 130,
+     "w": 74.94,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "31 comments",
+   "rects": [
+    {
+     "x": 252.86,
+     "y": 130,
+     "w": 73.7,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "3.",
+   "rects": [
+    {
+     "x": 26.8,
+     "y": 161,
+     "w": 13.2,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Show: a tiny layout engine written over a weekend",
+   "rects": [
+    {
+     "x": 74,
+     "y": 161,
+     "w": 351.88,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "77 points by",
+   "rects": [
+    {
+     "x": 74,
+     "y": 185,
+     "w": 68.02,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "boxmodel",
+   "rects": [
+    {
+     "x": 142.02,
+     "y": 185,
+     "w": 52.81,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "6 hours ago |",
+   "rects": [
+    {
+     "x": 194.83,
+     "y": 185,
+     "w": 74.94,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "12 comments",
+   "rects": [
+    {
+     "x": 269.77,
+     "y": 185,
+     "w": 73.7,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "4.",
+   "rects": [
+    {
+     "x": 26.8,
+     "y": 216,
+     "w": 13.2,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "The long history of the humble spreadsheet cell and what it still teaches us about declarative programming",
+   "rects": [
+    {
+     "x": 74,
+     "y": 216,
+     "w": 755.31,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "64 points by",
+   "rects": [
+    {
+     "x": 74,
+     "y": 240,
+     "w": 68.02,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "cellular",
+   "rects": [
+    {
+     "x": 142.02,
+     "y": 240,
+     "w": 38.58,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "8 hours ago |",
+   "rects": [
+    {
+     "x": 180.59,
+     "y": 240,
+     "w": 74.94,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "9 comments",
+   "rects": [
+    {
+     "x": 255.53,
+     "y": 240,
+     "w": 66.97,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "5.",
+   "rects": [
+    {
+     "x": 26.8,
+     "y": 271,
+     "w": 13.2,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Inserted item about sorting algorithms",
+   "rects": [
+    {
+     "x": 74,
+     "y": 271,
+     "w": 273.14,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "10 points by",
+   "rects": [
+    {
+     "x": 74,
+     "y": 295,
+     "w": 68.02,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "script",
+   "rects": [
+    {
+     "x": 142.02,
+     "y": 295,
+     "w": 30.09,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "1 hours ago",
+   "rects": [
+    {
+     "x": 172.11,
+     "y": 295,
+     "w": 66.08,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "6.",
+   "rects": [
+    {
+     "x": 26.8,
+     "y": 326,
+     "w": 13.2,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Inserted item about bread fermentation",
+   "rects": [
+    {
+     "x": 74,
+     "y": 326,
+     "w": 279.11,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "17 points by",
+   "rects": [
+    {
+     "x": 74,
+     "y": 350,
+     "w": 68.02,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "script",
+   "rects": [
+    {
+     "x": 142.02,
+     "y": 350,
+     "w": 30.09,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "2 hours ago",
+   "rects": [
+    {
+     "x": 172.11,
+     "y": 350,
+     "w": 66.08,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "7.",
+   "rects": [
+    {
+     "x": 26.8,
+     "y": 381,
+     "w": 13.2,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Inserted item about tide tables",
+   "rects": [
+    {
+     "x": 74,
+     "y": 381,
+     "w": 216.88,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "24 points by",
+   "rects": [
+    {
+     "x": 74,
+     "y": 405,
+     "w": 68.02,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "script",
+   "rects": [
+    {
+     "x": 142.02,
+     "y": 405,
+     "w": 30.09,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "3 hours ago",
+   "rects": [
+    {
+     "x": 172.11,
+     "y": 405,
+     "w": 66.08,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "8.",
+   "rects": [
+    {
+     "x": 26.8,
+     "y": 436,
+     "w": 13.2,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Inserted item about old maps",
+   "rects": [
+    {
+     "x": 74,
+     "y": 436,
+     "w": 208.73,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "31 points by",
+   "rects": [
+    {
+     "x": 74,
+     "y": 460,
+     "w": 68.02,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "script",
+   "rects": [
+    {
+     "x": 142.02,
+     "y": 460,
+     "w": 30.09,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "4 hours ago",
+   "rects": [
+    {
+     "x": 172.11,
+     "y": 460,
+     "w": 66.08,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "9.",
+   "rects": [
+    {
+     "x": 26.8,
+     "y": 491,
+     "w": 13.2,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Inserted item about quiet keyboards",
+   "rects": [
+    {
+     "x": 74,
+     "y": 491,
+     "w": 255.89,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "38 points by",
+   "rects": [
+    {
+     "x": 74,
+     "y": 515,
+     "w": 68.02,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "script",
+   "rects": [
+    {
+     "x": 142.02,
+     "y": 515,
+     "w": 30.09,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "5 hours ago",
+   "rects": [
+    {
+     "x": 172.11,
+     "y": 515,
+     "w": 66.08,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "10.",
+   "rects": [
+    {
+     "x": 17.81,
+     "y": 546,
+     "w": 22.19,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Inserted item about learning a third language",
+   "rects": [
+    {
+     "x": 74,
+     "y": 546,
+     "w": 318.09,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "45 points by",
+   "rects": [
+    {
+     "x": 74,
+     "y": 570,
+     "w": 68.02,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "script",
+   "rects": [
+    {
+     "x": 142.02,
+     "y": 570,
+     "w": 30.09,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "6 hours ago",
+   "rects": [
+    {
+     "x": 172.11,
+     "y": 570,
+     "w": 66.08,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "Static part ends here.",
+   "rects": [
+    {
+     "x": 12,
+     "y": 615,
+     "w": 113.61,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "Nodes inserted by script: 6",
+   "rects": [
+    {
+     "x": 12,
+     "y": 645,
+     "w": 142.22,
+     "h": 16
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "js_errors": [],
+ "net": {
+  "requests": 3,
+  "failed": 0,
+  "bytes": 1032797
+ },
+ "png": {
+  "file": "feed-list.png",
+  "width_px": 1280,
+  "height_px": 800,
+  "sha256": "beb0c4c33cdc93ddb1eeafabea2bfe29681200e5447961ea24c2bba433db0265"
+ }
+}

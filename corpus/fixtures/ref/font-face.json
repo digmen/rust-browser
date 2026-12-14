@@ -1,0 +1,445 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/158.0.8127.36",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 1280,
+   "h": 800
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1081,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///REPO/corpus/fixtures/font-face.html",
+ "title": "Local @font-face Roboto",
+ "nodes": 59,
+ "nodes_elements": 23,
+ "nodes_text": 35,
+ "doc_h": 800,
+ "doc_w": 1280,
+ "load_ms": 33,
+ "selectors": {
+  "h1": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "h1",
+     "x": 24,
+     "y": 24,
+     "w": 1232,
+     "h": 42
+    }
+   ]
+  },
+  "p": {
+   "count": 12,
+   "rects": [
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 78,
+     "w": 1232,
+     "h": 36
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 124,
+     "w": 1232,
+     "h": 36
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 170,
+     "w": 1232,
+     "h": 36
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 216,
+     "w": 1232,
+     "h": 18
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 244,
+     "w": 1232,
+     "h": 24
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 278,
+     "w": 1232,
+     "h": 24
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 312,
+     "w": 1232,
+     "h": 24
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 346,
+     "w": 1232,
+     "h": 48
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 404,
+     "w": 1232,
+     "h": 24
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 438,
+     "w": 1232,
+     "h": 24
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 472,
+     "w": 1232,
+     "h": 24
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 506,
+     "w": 1232,
+     "h": 24
+    }
+   ]
+  },
+  ".w4": {
+   "count": 6,
+   "rects": [
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 78,
+     "w": 1232,
+     "h": 36
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 216,
+     "w": 1232,
+     "h": 18
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 244,
+     "w": 1232,
+     "h": 24
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 346,
+     "w": 1232,
+     "h": 48
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 404,
+     "w": 1232,
+     "h": 24
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 438,
+     "w": 1232,
+     "h": 24
+    }
+   ]
+  },
+  ".w5": {
+   "count": 2,
+   "rects": [
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 124,
+     "w": 1232,
+     "h": 36
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 278,
+     "w": 1232,
+     "h": 24
+    }
+   ]
+  },
+  ".w7": {
+   "count": 2,
+   "rects": [
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 170,
+     "w": 1232,
+     "h": 36
+    },
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 312,
+     "w": 1232,
+     "h": 24
+    }
+   ]
+  },
+  ".s40": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "p",
+     "x": 24,
+     "y": 346,
+     "w": 1232,
+     "h": 48
+    }
+   ]
+  }
+ },
+ "text_first_viewport": "Roboto from local files Regular 24px: The quick brown fox jumps over the lazy dog. Medium 24px: The quick brown fox jumps over the lazy dog. Bold 24px: The quick brown fox jumps over the lazy dog. Small 12px text: pack my box with five dozen liquor jugs 0123456789. Letter spacing two pixels on a sixteen pixel line. Word spacing ten pixels between every single word here. Uppercase transform with bold weight Big 40px headline text Digits 1111 and 8888 and 0000, 1,234,567.89 Italic requested and bold tag and both (italic is synthesized, no italic file). Fallback to a generic serif when the family does not exist. Monospace fallback: iiii WWWW 0O1l",
+ "text_rects": [
+  {
+   "text": "Roboto from local files",
+   "rects": [
+    {
+     "x": 24,
+     "y": 26,
+     "w": 285.22,
+     "h": 37
+    }
+   ]
+  },
+  {
+   "text": "Regular 24px: The quick brown fox jumps over the lazy dog.",
+   "rects": [
+    {
+     "x": 24,
+     "y": 80,
+     "w": 630.64,
+     "h": 32
+    }
+   ]
+  },
+  {
+   "text": "Medium 24px: The quick brown fox jumps over the lazy dog.",
+   "rects": [
+    {
+     "x": 24,
+     "y": 126,
+     "w": 642.78,
+     "h": 32
+    }
+   ]
+  },
+  {
+   "text": "Bold 24px: The quick brown fox jumps over the lazy dog.",
+   "rects": [
+    {
+     "x": 24,
+     "y": 172,
+     "w": 607.75,
+     "h": 32
+    }
+   ]
+  },
+  {
+   "text": "Small 12px text: pack my box with five dozen liquor jugs 0123456789.",
+   "rects": [
+    {
+     "x": 24,
+     "y": 217,
+     "w": 369.92,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "Letter spacing two pixels on a sixteen pixel line.",
+   "rects": [
+    {
+     "x": 24,
+     "y": 245,
+     "w": 437.05,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Word spacing ten pixels between every single word here.",
+   "rects": [
+    {
+     "x": 24,
+     "y": 279,
+     "w": 484.77,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Uppercase transform with bold weight",
+   "rects": [
+    {
+     "x": 24,
+     "y": 313,
+     "w": 341.69,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Big 40px headline text",
+   "rects": [
+    {
+     "x": 24,
+     "y": 343,
+     "w": 391.31,
+     "h": 53
+    }
+   ]
+  },
+  {
+   "text": "Digits 1111 and 8888 and 0000, 1,234,567.89",
+   "rects": [
+    {
+     "x": 24,
+     "y": 405,
+     "w": 319.89,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Italic requested",
+   "rects": [
+    {
+     "x": 24,
+     "y": 439,
+     "w": 109.64,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "and",
+   "rects": [
+    {
+     "x": 133.64,
+     "y": 439,
+     "w": 34.48,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "bold tag",
+   "rects": [
+    {
+     "x": 168.13,
+     "y": 439,
+     "w": 58.42,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "and",
+   "rects": [
+    {
+     "x": 226.55,
+     "y": 439,
+     "w": 34.48,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "both",
+   "rects": [
+    {
+     "x": 261.03,
+     "y": 439,
+     "w": 32.42,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "(italic is synthesized, no italic file).",
+   "rects": [
+    {
+     "x": 293.45,
+     "y": 439,
+     "w": 246.09,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Fallback to a generic serif when the family does not exist.",
+   "rects": [
+    {
+     "x": 24,
+     "y": 475,
+     "w": 370.11,
+     "h": 18
+    }
+   ]
+  },
+  {
+   "text": "Monospace fallback: iiii WWWW 0O1l",
+   "rects": [
+    {
+     "x": 24,
+     "y": 508,
+     "w": 327.52,
+     "h": 19
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "js_errors": [],
+ "net": {
+  "requests": 4,
+  "failed": 0,
+  "bytes": 1542917
+ },
+ "png": {
+  "file": "font-face.png",
+  "width_px": 1280,
+  "height_px": 800,
+  "sha256": "29d548f5cb66b26d6afbc070cc70d5d6a58721407394602d6159fc139d291a2c"
+ }
+}

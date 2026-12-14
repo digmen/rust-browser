@@ -1,0 +1,643 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/158.0.8127.36",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 1280,
+   "h": 800
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1086,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///REPO/corpus/fixtures/article-typography.html",
+ "title": "Article typography",
+ "nodes": 88,
+ "nodes_elements": 35,
+ "nodes_text": 52,
+ "doc_h": 1187,
+ "doc_w": 1280,
+ "load_ms": 31,
+ "selectors": {
+  "article": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "article",
+     "x": 280,
+     "y": 32,
+     "w": 720,
+     "h": 1122.84
+    }
+   ]
+  },
+  "h1": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "h1",
+     "x": 300,
+     "y": 32,
+     "w": 680,
+     "h": 43.19
+    }
+   ]
+  },
+  "h2": {
+   "count": 2,
+   "rects": [
+    {
+     "tag": "h2",
+     "x": 300,
+     "y": 241.45,
+     "w": 680,
+     "h": 39.59
+    },
+    {
+     "tag": "h2",
+     "x": 300,
+     "y": 791.23,
+     "w": 680,
+     "h": 39.59
+    }
+   ]
+  },
+  "h3": {
+   "count": 2,
+   "rects": [
+    {
+     "tag": "h3",
+     "x": 300,
+     "y": 454.61,
+     "w": 680,
+     "h": 31.34
+    },
+    {
+     "tag": "h3",
+     "x": 300,
+     "y": 605.72,
+     "w": 680,
+     "h": 31.34
+    }
+   ]
+  },
+  "blockquote": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "blockquote",
+     "x": 300,
+     "y": 388.22,
+     "w": 680,
+     "h": 42.39
+    }
+   ]
+  },
+  "pre": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "pre",
+     "x": 300,
+     "y": 881.59,
+     "w": 680,
+     "h": 125.97
+    }
+   ]
+  },
+  "code": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "code",
+     "x": 605.27,
+     "y": 843.83,
+     "w": 94.7,
+     "h": 18
+    }
+   ]
+  },
+  "ul,ol": {
+   "count": 2,
+   "rects": [
+    {
+     "tag": "ul",
+     "x": 300,
+     "y": 491.95,
+     "w": 680,
+     "h": 89.77
+    },
+    {
+     "tag": "ol",
+     "x": 300,
+     "y": 643.06,
+     "w": 680,
+     "h": 87.17
+    }
+   ]
+  },
+  "hr": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "hr",
+     "x": 300,
+     "y": 758.23,
+     "w": 680,
+     "h": 1
+    }
+   ]
+  },
+  "sup,sub": {
+   "count": 2,
+   "rects": [
+    {
+     "tag": "sub",
+     "x": 620.28,
+     "y": 562.92,
+     "w": 6.75,
+     "h": 16
+    },
+    {
+     "tag": "sup",
+     "x": 598.95,
+     "y": 1022.56,
+     "w": 6.75,
+     "h": 16
+    }
+   ]
+  },
+  "p": {
+   "count": 4,
+   "rects": [
+    {
+     "tag": "p",
+     "x": 300,
+     "y": 130.28,
+     "w": 680,
+     "h": 79.17
+    },
+    {
+     "tag": "p",
+     "x": 300,
+     "y": 289.05,
+     "w": 680,
+     "h": 79.17
+    },
+    {
+     "tag": "p",
+     "x": 300,
+     "y": 838.83,
+     "w": 680,
+     "h": 26.77
+    },
+    {
+     "tag": "p",
+     "x": 300,
+     "y": 1021.56,
+     "w": 680,
+     "h": 133.28
+    }
+   ]
+  },
+  "a": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "a",
+     "x": 300,
+     "y": 343.83,
+     "w": 46.55,
+     "h": 21
+    }
+   ]
+  }
+ },
+ "text_first_viewport": "How a small town learned to count rain By A. Writer · 6 min read · essay The first gauge was an old tin can nailed to a fence post. It held two inches of water, which was more than anyone expected, and it was enough to start an argument about whether the spring had been wetter than the autumn. The measuring club Within a year there were nine gauges, a shared notebook, and a rule that every reading must be written before breakfast. Entries were short, sometimes only a number and a word such as drizzle . Numbers do not make the rain softer, but they make the waiting easier. What the notebook showed Morning showers were twice as common as evening ones. The north side of the hill stayed dry for weeks. The wettest day was recorded as 3.4 in H 2 O units by a joke. Rules of the club Read the gauge at the same hour. Empty it after reading. Never trust a gauge under a tree. A line of code",
+ "text_rects": [
+  {
+   "text": "How a small town learned to count rain",
+   "rects": [
+    {
+     "x": 300,
+     "y": 29,
+     "w": 627.53,
+     "h": 48
+    }
+   ]
+  },
+  {
+   "text": "By A. Writer · 6 min read ·",
+   "rects": [
+    {
+     "x": 300,
+     "y": 85.19,
+     "w": 159.25,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "essay",
+   "rects": [
+    {
+     "x": 459.25,
+     "y": 85.19,
+     "w": 36.09,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "The first gauge was an old tin can nailed to a fence post. It held",
+   "rects": [
+    {
+     "x": 300,
+     "y": 132.28,
+     "w": 451.31,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "two inches",
+   "rects": [
+    {
+     "x": 751.31,
+     "y": 132.28,
+     "w": 77.58,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "of water, which was more than anyone expected, and it was enough to start an argument about whether the",
+   "rects": [
+    {
+     "x": 828.89,
+     "y": 132.28,
+     "w": 143.44,
+     "h": 21
+    },
+    {
+     "x": 300,
+     "y": 158.67,
+     "w": 619.36,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "spring",
+   "rects": [
+    {
+     "x": 919.36,
+     "y": 158.67,
+     "w": 44.33,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "had been wetter than the autumn.",
+   "rects": [
+    {
+     "x": 300,
+     "y": 185.06,
+     "w": 238.67,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "The measuring club",
+   "rects": [
+    {
+     "x": 300,
+     "y": 244.45,
+     "w": 213.67,
+     "h": 32
+    }
+   ]
+  },
+  {
+   "text": "Within a year there were nine gauges, a shared notebook, and a rule that every reading must be written before breakfast. Entries were short, sometimes only a number and a word such as",
+   "rects": [
+    {
+     "x": 300,
+     "y": 291.05,
+     "w": 669.19,
+     "h": 21
+    },
+    {
+     "x": 300,
+     "y": 317.44,
+     "w": 640.55,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "drizzle",
+   "rects": [
+    {
+     "x": 300,
+     "y": 343.83,
+     "w": 46.55,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": ".",
+   "rects": [
+    {
+     "x": 346.55,
+     "y": 343.83,
+     "w": 4.22,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Numbers do not make the rain softer, but they make the waiting easier.",
+   "rects": [
+    {
+     "x": 324,
+     "y": 398.22,
+     "w": 499.72,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "What the notebook showed",
+   "rects": [
+    {
+     "x": 300,
+     "y": 457.61,
+     "w": 231.86,
+     "h": 25
+    }
+   ]
+  },
+  {
+   "text": "Morning showers were twice as common as evening ones.",
+   "rects": [
+    {
+     "x": 328,
+     "y": 493.95,
+     "w": 414.86,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "The north side of the hill stayed dry for weeks.",
+   "rects": [
+    {
+     "x": 328,
+     "y": 524.34,
+     "w": 326.47,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "The wettest day was recorded as 3.4 in H",
+   "rects": [
+    {
+     "x": 328,
+     "y": 554.73,
+     "w": 292.28,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "2",
+   "rects": [
+    {
+     "x": 620.28,
+     "y": 562.92,
+     "w": 6.75,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "O units by a joke.",
+   "rects": [
+    {
+     "x": 627.03,
+     "y": 554.73,
+     "w": 120.84,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Rules of the club",
+   "rects": [
+    {
+     "x": 300,
+     "y": 608.72,
+     "w": 143.19,
+     "h": 25
+    }
+   ]
+  },
+  {
+   "text": "Read the gauge at the same hour.",
+   "rects": [
+    {
+     "x": 328,
+     "y": 645.06,
+     "w": 237.61,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Empty it after reading.",
+   "rects": [
+    {
+     "x": 328,
+     "y": 675.45,
+     "w": 156.78,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Never trust a gauge under a tree.",
+   "rects": [
+    {
+     "x": 328,
+     "y": 705.84,
+     "w": 231.86,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "A line of code",
+   "rects": [
+    {
+     "x": 300,
+     "y": 794.23,
+     "w": 147.98,
+     "h": 32
+    }
+   ]
+  },
+  {
+   "text": "Later a student wrote a short helper, called",
+   "rects": [
+    {
+     "x": 300,
+     "y": 840.83,
+     "w": 305.27,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "sum_rain()",
+   "rects": [
+    {
+     "x": 609.27,
+     "y": 844.83,
+     "w": 86.7,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": ", to add up the notebook:",
+   "rects": [
+    {
+     "x": 699.97,
+     "y": 840.83,
+     "w": 175.08,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "def sum_rain(rows): total = 0.0 for day, mm in rows: total += mm return total",
+   "rects": [
+    {
+     "x": 314,
+     "y": 896.59,
+     "w": 160.16,
+     "h": 16
+    },
+    {
+     "x": 314,
+     "y": 916.19,
+     "w": 126.44,
+     "h": 16
+    },
+    {
+     "x": 314,
+     "y": 935.78,
+     "w": 202.3,
+     "h": 16
+    },
+    {
+     "x": 314,
+     "y": 955.38,
+     "w": 160.16,
+     "h": 16
+    },
+    {
+     "x": 314,
+     "y": 974.97,
+     "w": 134.86,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": "The total for the year came out at 612 mm",
+   "rects": [
+    {
+     "x": 300,
+     "y": 1024.89,
+     "w": 298.95,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "1",
+   "rects": [
+    {
+     "x": 598.95,
+     "y": 1022.56,
+     "w": 6.75,
+     "h": 16
+    }
+   ]
+  },
+  {
+   "text": ", close to the long-term average. A footnote, as usual, is smaller than the sentence it belongs to. This closing paragraph is deliberately long enough to wrap over several lines, so that line breaking, word spacing and the final baseline position can be compared with another engine without any doubt about where each word should land.",
+   "rects": [
+    {
+     "x": 605.7,
+     "y": 1024.89,
+     "w": 329.52,
+     "h": 21
+    },
+    {
+     "x": 300,
+     "y": 1051.28,
+     "w": 643.08,
+     "h": 21
+    },
+    {
+     "x": 300,
+     "y": 1077.67,
+     "w": 644.42,
+     "h": 21
+    },
+    {
+     "x": 300,
+     "y": 1104.06,
+     "w": 629.67,
+     "h": 21
+    },
+    {
+     "x": 300,
+     "y": 1130.45,
+     "w": 86.53,
+     "h": 21
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "js_errors": [],
+ "net": {
+  "requests": 3,
+  "failed": 0,
+  "bytes": 1032452
+ },
+ "png": {
+  "file": "article-typography.png",
+  "width_px": 1280,
+  "height_px": 800,
+  "sha256": "db55b68fe28d3fd28ffab0f8127f567b60fb1847f345929e38ad4574e2ceb28c"
+ }
+}

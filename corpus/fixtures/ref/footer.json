@@ -1,0 +1,533 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/158.0.8127.36",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 1280,
+   "h": 800
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1038,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///REPO/corpus/fixtures/footer.html",
+ "title": "Page with footer",
+ "nodes": 73,
+ "nodes_elements": 35,
+ "nodes_text": 37,
+ "doc_h": 800,
+ "doc_w": 1280,
+ "load_ms": 26,
+ "selectors": {
+  "header": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "header",
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 57
+    }
+   ]
+  },
+  "main": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "main",
+     "x": 0,
+     "y": 57,
+     "w": 900,
+     "h": 507.5
+    }
+   ]
+  },
+  "footer": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "footer",
+     "x": 0,
+     "y": 564.5,
+     "w": 1280,
+     "h": 235.5
+    }
+   ]
+  },
+  ".cols": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 24,
+     "y": 592.5,
+     "w": 1000,
+     "h": 140.5
+    }
+   ]
+  },
+  ".col": {
+   "count": 4,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 24,
+     "y": 592.5,
+     "w": 214,
+     "h": 140.5
+    },
+    {
+     "tag": "div",
+     "x": 286,
+     "y": 592.5,
+     "w": 214,
+     "h": 140.5
+    },
+    {
+     "tag": "div",
+     "x": 548,
+     "y": 592.5,
+     "w": 214,
+     "h": 140.5
+    },
+    {
+     "tag": "div",
+     "x": 810,
+     "y": 592.5,
+     "w": 214,
+     "h": 140.5
+    }
+   ]
+  },
+  ".col a": {
+   "count": 14,
+   "rects": [
+    {
+     "tag": "a",
+     "x": 24,
+     "y": 625,
+     "w": 214,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 24,
+     "y": 652,
+     "w": 214,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 24,
+     "y": 679,
+     "w": 214,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 24,
+     "y": 706,
+     "w": 214,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 286,
+     "y": 625,
+     "w": 214,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 286,
+     "y": 652,
+     "w": 214,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 286,
+     "y": 679,
+     "w": 214,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 548,
+     "y": 625,
+     "w": 214,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 548,
+     "y": 652,
+     "w": 214,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 548,
+     "y": 679,
+     "w": 214,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 548,
+     "y": 706,
+     "w": 214,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 810,
+     "y": 625,
+     "w": 214,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 810,
+     "y": 652,
+     "w": 214,
+     "h": 21
+    },
+    {
+     "tag": "a",
+     "x": 810,
+     "y": 679,
+     "w": 214,
+     "h": 21
+    }
+   ]
+  },
+  ".legal": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 24,
+     "y": 753,
+     "w": 1232,
+     "h": 31
+    }
+   ]
+  },
+  "h1,h2,h3,h4,h5,h6": {
+   "count": 5,
+   "rects": [
+    {
+     "tag": "h1",
+     "x": 24,
+     "y": 81,
+     "w": 852,
+     "h": 39
+    },
+    {
+     "tag": "h4",
+     "x": 24,
+     "y": 592.5,
+     "w": 214,
+     "h": 22.5
+    },
+    {
+     "tag": "h4",
+     "x": 286,
+     "y": 592.5,
+     "w": 214,
+     "h": 22.5
+    },
+    {
+     "tag": "h4",
+     "x": 548,
+     "y": 592.5,
+     "w": 214,
+     "h": 22.5
+    },
+    {
+     "tag": "h4",
+     "x": 810,
+     "y": 592.5,
+     "w": 214,
+     "h": 22.5
+    }
+   ]
+  }
+ },
+ "text_first_viewport": "Short page Not much content here The main area is short on purpose. The footer must sit at the bottom edge of the window, because the body is a flex column and the main area grows to fill the free height. Product Overview Pricing Changelog Roadmap Company About us Careers Press kit Help Documentation Contact Status Community Legal Terms Privacy Cookies © 2026 Example Footer Co. All text on this page is invented for testing.",
+ "text_rects": [
+  {
+   "text": "Short page",
+   "rects": [
+    {
+     "x": 24,
+     "y": 17,
+     "w": 78.83,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Not much content here",
+   "rects": [
+    {
+     "x": 24,
+     "y": 83,
+     "w": 267.59,
+     "h": 34
+    }
+   ]
+  },
+  {
+   "text": "The main area is short on purpose. The footer must sit at the bottom edge of the window, because the body is a flex column and the main area grows to fill the free height.",
+   "rects": [
+    {
+     "x": 24,
+     "y": 137,
+     "w": 818.19,
+     "h": 21
+    },
+    {
+     "x": 24,
+     "y": 161,
+     "w": 381.77,
+     "h": 21
+    }
+   ]
+  },
+  {
+   "text": "Product",
+   "rects": [
+    {
+     "x": 24,
+     "y": 593.5,
+     "w": 53.11,
+     "h": 20
+    }
+   ]
+  },
+  {
+   "text": "Overview",
+   "rects": [
+    {
+     "x": 24,
+     "y": 626,
+     "w": 56.81,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Pricing",
+   "rects": [
+    {
+     "x": 24,
+     "y": 653,
+     "w": 43.28,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Changelog",
+   "rects": [
+    {
+     "x": 24,
+     "y": 680,
+     "w": 66.67,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Roadmap",
+   "rects": [
+    {
+     "x": 24,
+     "y": 707,
+     "w": 59.86,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Company",
+   "rects": [
+    {
+     "x": 286,
+     "y": 593.5,
+     "w": 63.7,
+     "h": 20
+    }
+   ]
+  },
+  {
+   "text": "About us",
+   "rects": [
+    {
+     "x": 286,
+     "y": 626,
+     "w": 55.67,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Careers",
+   "rects": [
+    {
+     "x": 286,
+     "y": 653,
+     "w": 48.27,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Press kit",
+   "rects": [
+    {
+     "x": 286,
+     "y": 680,
+     "w": 53.97,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Help",
+   "rects": [
+    {
+     "x": 548,
+     "y": 593.5,
+     "w": 31.14,
+     "h": 20
+    }
+   ]
+  },
+  {
+   "text": "Documentation",
+   "rects": [
+    {
+     "x": 548,
+     "y": 626,
+     "w": 95.5,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Contact",
+   "rects": [
+    {
+     "x": 548,
+     "y": 653,
+     "w": 48.92,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Status",
+   "rects": [
+    {
+     "x": 548,
+     "y": 680,
+     "w": 40.02,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Community",
+   "rects": [
+    {
+     "x": 548,
+     "y": 707,
+     "w": 71.69,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Legal",
+   "rects": [
+    {
+     "x": 810,
+     "y": 593.5,
+     "w": 36.81,
+     "h": 20
+    }
+   ]
+  },
+  {
+   "text": "Terms",
+   "rects": [
+    {
+     "x": 810,
+     "y": 626,
+     "w": 40,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Privacy",
+   "rects": [
+    {
+     "x": 810,
+     "y": 653,
+     "w": 45.22,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Cookies",
+   "rects": [
+    {
+     "x": 810,
+     "y": 680,
+     "w": 50.22,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "© 2026 Example Footer Co. All text on this page is invented for testing.",
+   "rects": [
+    {
+     "x": 24,
+     "y": 767,
+     "w": 375.75,
+     "h": 16
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "js_errors": [],
+ "net": {
+  "requests": 3,
+  "failed": 0,
+  "bytes": 1031409
+ },
+ "png": {
+  "file": "footer.png",
+  "width_px": 1280,
+  "height_px": 800,
+  "sha256": "d022c443f4f74dcedadcc516f0588c967f1134de48289975e844a348914332f2"
+ }
+}
