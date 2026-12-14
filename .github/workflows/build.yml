@@ -297,6 +297,99 @@ jobs:
             jspack/tests/t262/fails_mod.txt
           if-no-files-found: ignore
 
+  # Лёгкие проверки измерителей этапа 5 (Ubuntu, без сборки Rust; не входят в ворота gate).
+  # Шаг, которого нет в ветке, пропускается: в логе строка «ПРОПУСК: нет файла …», в Summary outcome = skipped.
+  accept-selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Самопроверка сравнителя (tools/accept/selftest.mjs)
+        id: selftest
+        if: ${{ hashFiles('tools/accept/selftest.mjs') != '' }}
+        run: node tools/accept/selftest.mjs
+      - name: Самопроверка сравнителя — пропуск
+        if: ${{ hashFiles('tools/accept/selftest.mjs') == '' }}
+        run: 'echo "ПРОПУСК: нет файла tools/accept/selftest.mjs"'
+      - name: Валидация корпуса (tools/accept/validate.mjs)
+        id: validate
+        if: ${{ hashFiles('tools/accept/validate.mjs') != '' }}
+        run: node tools/accept/validate.mjs
+      - name: Валидация корпуса — пропуск
+        if: ${{ hashFiles('tools/accept/validate.mjs') == '' }}
+        run: 'echo "ПРОПУСК: нет файла tools/accept/validate.mjs (есть в ветке swarm6/corpus)"'
+      - name: Проверка разметки L1 (tests/px/L1/lint.mjs)
+        id: lint
+        if: ${{ hashFiles('tests/px/L1/lint.mjs') != '' }}
+        run: node tests/px/L1/lint.mjs
+      - name: Проверка разметки L1 — пропуск
+        if: ${{ hashFiles('tests/px/L1/lint.mjs') == '' }}
+        run: 'echo "ПРОПУСК: нет файла tests/px/L1/lint.mjs (есть в ветке swarm6/l1-a)"'
+      - name: Итог в Summary
+        if: ${{ always() }}
+        run: |
+          echo "### accept-selftest: selftest=${{ steps.selftest.outcome }}, validate=${{ steps.validate.outcome }}, lint=${{ steps.lint.outcome }} (skipped = файла нет, пропущено)" >> "$GITHUB_STEP_SUMMARY"
+
+  # Проверка сервера сетевого стенда (tools/nettest/srv.py). Без файла — пропуск с явной строкой.
+  nettest-sanity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Самопроверка сервера (srv.py --selftest или запуск на 2 секунды)
+        id: srv
+        if: ${{ hashFiles('tools/nettest/srv.py') != '' }}
+        run: |
+          if grep -q -- '--selftest' tools/nettest/srv.py; then
+            python3 tools/nettest/srv.py --selftest
+          else
+            python3 tools/nettest/srv.py --port 8765 > /tmp/srv.log 2>&1 &
+            pid=$!
+            sleep 2
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/s/ping || true)
+            kill $pid 2>/dev/null || true
+            echo "код ответа сервера: $code"
+            [ -n "$code" ] && [ "$code" != "000" ]
+          fi
+      - name: Самопроверка сервера — пропуск
+        if: ${{ hashFiles('tools/nettest/srv.py') == '' }}
+        run: 'echo "ПРОПУСК: нет файла tools/nettest/srv.py (есть в ветке swarm6/nettest)"'
+      - name: Итог в Summary
+        if: ${{ always() }}
+        run: |
+          echo "### nettest-sanity: srv=${{ steps.srv.outcome }} (skipped = файла нет, пропущено)" >> "$GITHUB_STEP_SUMMARY"
+
+  # Тесты крейта net (в том числе replay). Без net/tests/replay.rs в ветке — пропуск и без установки Rust.
+  net-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        if: ${{ hashFiles('net/tests/replay.rs') != '' }}
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ hashFiles('net/tests/replay.rs') != '' }}
+        with:
+          workspaces: net
+      - name: Тесты крейта net (cargo test)
+        id: cargo
+        if: ${{ hashFiles('net/tests/replay.rs') != '' }}
+        working-directory: net
+        run: cargo test --release
+      - name: Тесты крейта net — пропуск
+        if: ${{ hashFiles('net/tests/replay.rs') == '' }}
+        run: 'echo "ПРОПУСК: нет файла net/tests/replay.rs (есть в ветке swarm6/net-replay)"'
+      - name: Итог в Summary
+        if: ${{ always() }}
+        run: |
+          echo "### net-replay: cargo test=${{ steps.cargo.outcome }} (skipped = файла нет, пропущено)" >> "$GITHUB_STEP_SUMMARY"
+
   macos:
     runs-on: macos-latest
     steps:
