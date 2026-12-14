@@ -745,11 +745,11 @@ G.Image.prototype = HTMLImageElement.prototype;
 const formish = { get form() { return this.closest('form'); }, get labels() { return mkList(NodeList, []); }, get validity() { return { valid: true, valueMissing: false, typeMismatch: false, patternMismatch: false, tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false, customError: false }; },
   get validationMessage() { return ''; }, get willValidate() { return true; }, checkValidity() { return true; }, reportValidity() { return true; }, setCustomValidity() {} };
 const HTMLInputElement = htmlClass('HTMLInputElement', ['input'], mix(formish, {
-  get value() { return this[S.val] !== undefined ? this[S.val] : (attrGet(this, 'value') || ''); }, set value(v) { this[S.val] = v == null ? '' : String(v); },
+  get value() { return this[S.val] !== undefined ? this[S.val] : (attrGet(this, 'value') || ''); }, set value(v) { this[S.val] = v == null ? '' : String(v); this._ca = this._cf = undefined; },
   get checked() { return this._ck !== undefined ? this._ck : attrIdx(this, 'checked') >= 0; }, set checked(v) { this._ck = !!v; },
   get type() { const t = (attrGet(this, 'type') || '').toLowerCase(); return /^(hidden|text|search|tel|url|email|password|date|month|week|time|datetime-local|number|range|color|checkbox|radio|file|submit|image|reset|button)$/.test(t) ? t : 'text'; }, set type(v) { attrSet(this, 'type', v); },
   get defaultValue() { return attrGet(this, 'value') || ''; }, set defaultValue(v) { attrSet(this, 'value', v); },
-  get valueAsNumber() { return parseFloat(this.value); }, select() {}, setSelectionRange() {}, get selectionStart() { return this.value.length; }, get selectionEnd() { return this.value.length; }, get files() { return null; },
+  get valueAsNumber() { return parseFloat(this.value); }, select() { setCaret(this, 0, this.value.length); }, setSelectionRange(s, e) { setCaret(this, s, e); }, get selectionStart() { return caretOf(this).s; }, get selectionEnd() { return caretOf(this).e; }, get selectionDirection() { const c = caretOf(this); return c.f < c.a ? 'backward' : c.f > c.a ? 'forward' : 'none'; }, get files() { return null; },
 }));
 reflect(HTMLInputElement.prototype, ['name', 'placeholder', 'autocomplete', 'accept', 'alt', 'max', 'min', 'step', 'pattern', 'dirName', 'formAction', ['defaultValueAttr', 'value']]);
 reflect(HTMLInputElement.prototype, ['disabled', 'required', 'readOnly', 'multiple', ['defaultChecked', 'checked'], 'indeterminateAttr'], 'bool');
@@ -3007,7 +3007,7 @@ function serializeJ(n) {
   for (const a of n[S.attrs]) if (!(live && (a.n === 'value' || a.n === 'checked'))) s += ' ' + a.n + '="' + escAttr(a.v) + '"';
   if (live && n.value) s += ' value="' + escAttr(String(n.value)) + '"';
   if (n[S.name] === 'input' && n.checked) s += ' checked=""';
-  if (n === focused()) s += ' data-focus=""';
+  if (n === focused()) { s += ' data-focus=""'; if (editable(n)) { const c = caretOf(n); s += ' data-caret="' + c.a + ' ' + c.f + '"'; } }
   if (hoverSet.has(n)) s += ' data-hover=""';
   s += '>';
   if (n[S.ns] === HTML_NS && voidEls.has(n[S.name])) return s;
@@ -3073,9 +3073,26 @@ function keyEv(el, type, key, extra) {
   const kc = key.length === 1 ? key.toUpperCase().charCodeAt(0) : keyCodes[key] || 0;
   return fire(el, type, Object.assign({ bubbles: true, cancelable: true, composed: true, view: G, key, code, keyCode: type === 'keypress' ? key.charCodeAt(0) : kc, which: type === 'keypress' ? key.charCodeAt(0) : kc, charCode: type === 'keypress' ? key.charCodeAt(0) : 0 }, extra || {}), G.KeyboardEvent);
 }
+// каретка и выделение поля: якорь (_ca) и место каретки (_cf); без них — конец значения
+function caretOf(el) {
+  const v = String(el.value || ''), n = v.length;
+  const clamp = (x) => (typeof x === 'number' ? Math.min(Math.max(x, 0), n) : n);
+  const f = clamp(el._cf), a = el._ca === undefined ? f : clamp(el._ca);
+  return { v, a, f, s: Math.min(a, f), e: Math.max(a, f) };
+}
+function setCaret(el, a, f) { el._ca = a; el._cf = f; }
 function edit(el, inputType, data) {
   if (!fire(el, 'beforeinput', { bubbles: true, cancelable: true, composed: true, inputType, data }, G.InputEvent)) return;
-  if (editable(el)) { const v = String(el.value || ''); el.value = inputType === 'deleteContentBackward' ? v.slice(0, -1) : v + data; }
+  if (editable(el)) {
+    // правка идёт в месте каретки или вместо выделения
+    const c = caretOf(el);
+    let s = c.s, e = c.e;
+    if (s === e && inputType === 'deleteContentBackward') s = Math.max(0, s - 1);
+    if (s === e && inputType === 'deleteContentForward') e = Math.min(c.v.length, e + 1);
+    const ins = inputType === 'insertText' || inputType === 'insertLineBreak' ? data : '';
+    el.value = c.v.slice(0, s) + ins + c.v.slice(e);
+    setCaret(el, s + ins.length, s + ins.length);
+  }
   else if (el.isContentEditable) { if (inputType === 'deleteContentBackward') el.textContent = el.textContent.slice(0, -1); else el.append(data); }
   else return;
   fire(el, 'input', { bubbles: true, composed: true, inputType, data }, G.InputEvent);
@@ -3091,22 +3108,47 @@ host.type = function (text) {
   return 'ok';
 };
 // Tab: фокус на следующий элемент в порядке документа (поля, кнопки, ссылки)
-function moveFocus() {
+function moveFocus(back) {
   const list = Array.from(document.querySelectorAll('input,select,textarea,button,a')).filter(x => attrGet(x, 'disabled') == null && (attrGet(x, 'type') || '').toLowerCase() !== 'hidden' && (x[S.name] !== 'a' || attrGet(x, 'href') != null));
   if (!list.length) return;
-  const next = list[(list.indexOf(focused()) + 1) % list.length];
+  const i = list.indexOf(focused());
+  const next = list[back ? (i <= 0 ? list.length - 1 : i - 1) : (i + 1) % list.length];
   if (typeof next.focus === 'function') next.focus();
+}
+// стрелки, Home/End (с Shift — выделение): каретка в поле ввода
+function moveCaret(el, name, shift) {
+  const c = caretOf(el);
+  let f = c.f;
+  if (name === 'ArrowLeft') f = !shift && c.s !== c.e ? c.s : Math.max(0, f - 1);
+  else if (name === 'ArrowRight') f = !shift && c.s !== c.e ? c.e : Math.min(c.v.length, f + 1);
+  else if (name === 'Home') f = 0;
+  else f = c.v.length;
+  setCaret(el, shift ? c.a : f, f);
 }
 host.key = function (key) {
   const el = focused();
-  const ok = keyEv(el, 'keydown', key);
-  if (ok && key === 'Backspace') edit(el, 'deleteContentBackward', null);
-  if (ok && key === 'Tab') moveFocus();
-  if (ok && (key === 'ArrowDown' || key === 'ArrowUp') && el[S.name] === 'select') {
-    const i = el.selectedIndex + (key === 'ArrowDown' ? 1 : -1);
+  // Shift+ перед именем клавиши — выделение; SelectAll — Cmd+A по полю
+  const shift = key.startsWith('Shift+'), name = shift ? key.slice(6) : key;
+  if (name === 'SelectAll') { if (editable(el)) setCaret(el, 0, caretOf(el).v.length); return 'ok'; }
+  if (name === 'Space') {
+    // пробел: щелчок по флажку, переключателю или кнопке, которая в фокусе
+    keyEv(el, 'keydown', ' ');
+    const tag = el[S.name], type = (attrGet(el, 'type') || '').toLowerCase();
+    const btn = tag === 'button' || (tag === 'input' && /^(checkbox|radio|submit|button|reset|image)$/.test(type));
+    if (btn && attrGet(el, 'disabled') == null && fire(el, 'click', { bubbles: true, cancelable: true, composed: true, view: G, detail: 1 }, MouseEvent)) activate(el, 0, 0);
+    keyEv(el, 'keyup', ' ');
+    return 'ok';
+  }
+  const ok = keyEv(el, 'keydown', name);
+  if (ok && name === 'Backspace') edit(el, 'deleteContentBackward', null);
+  if (ok && name === 'Delete') edit(el, 'deleteContentForward', null);
+  if (ok && editable(el) && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(name)) moveCaret(el, name, shift);
+  if (ok && name === 'Tab') moveFocus(shift);
+  if (ok && (name === 'ArrowDown' || name === 'ArrowUp') && el[S.name] === 'select') {
+    const i = el.selectedIndex + (name === 'ArrowDown' ? 1 : -1);
     if (i >= 0 && i < el.querySelectorAll('option').length) { el.selectedIndex = i; fire(el, 'input', { bubbles: true, composed: true }); fire(el, 'change', { bubbles: true }); }
   }
-  if (ok && key === 'Enter') {
+  if (ok && name === 'Enter') {
     keyEv(el, 'keypress', '\r');
     const tag = el[S.name], type = (attrGet(el, 'type') || '').toLowerCase();
     if (tag === 'textarea') edit(el, 'insertLineBreak', '\n');
@@ -3119,7 +3161,7 @@ host.key = function (key) {
       if (form) { fire(el, 'change', { bubbles: true }); submitForm(form, null); }
     }
   }
-  keyEv(el, 'keyup', key);
+  keyEv(el, 'keyup', name);
   return ok ? 'ok' : 'отменён';
 };
 // наведение мыши: окно сообщает элемент под курсором; элемент и его предки получают data-hover (для :hover в css)
