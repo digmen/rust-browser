@@ -775,7 +775,20 @@ htmlClass('HTMLFormElement', ['form'], { submit() {}, requestSubmit() {}, reset(
 reflect(G.HTMLFormElement.prototype, ['name', 'method', 'target', 'enctype', 'acceptCharset', 'autocomplete']); reflect(G.HTMLFormElement.prototype, ['action'], 'url'); reflect(G.HTMLFormElement.prototype, [['noValidate', 'novalidate']], 'bool');
 htmlClass('HTMLFieldSetElement', ['fieldset']); htmlClass('HTMLLegendElement', ['legend']); htmlClass('HTMLTableElement', ['table']); htmlClass('HTMLTableSectionElement', ['thead', 'tbody', 'tfoot']);
 htmlClass('HTMLTableRowElement', ['tr']); htmlClass('HTMLTableCellElement', ['td', 'th']); htmlClass('HTMLTableColElement', ['col', 'colgroup']); htmlClass('HTMLTableCaptionElement', ['caption']);
-htmlClass('HTMLIFrameElement', ['iframe'], { get contentWindow() { return null; }, get contentDocument() { return null; } });
+// iframe: как у пустого about:blank — своё окно и свой документ (раньше null, и скрипты рекламы падали на .document / .createElement)
+function frameOf(el) {
+  let f = el._frame;
+  if (!f) {
+    const doc = domImpl.createHTMLDocument();
+    const win = { document: doc, location: { href: 'about:blank' }, parent: null, top: null, self: null, closed: false,
+      addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; }, postMessage() {}, focus() {}, blur() {}, close() {} };
+    win.window = win; win.self = win; win.top = win; win.parent = win;
+    f = { doc, win };
+    hide(el, '_frame', f);
+  }
+  return f;
+}
+htmlClass('HTMLIFrameElement', ['iframe'], { get contentWindow() { return frameOf(this).win; }, get contentDocument() { return frameOf(this).doc; } });
 reflect(G.HTMLIFrameElement.prototype, ['name', 'allow', 'width', 'height', 'srcdoc', 'loading', ['referrerPolicy', 'referrerpolicy']]); reflect(G.HTMLIFrameElement.prototype, ['src'], 'url'); reflect(G.HTMLIFrameElement.prototype, [['allowFullscreen', 'allowfullscreen']], 'bool');
 def(G.HTMLIFrameElement.prototype, { get sandbox() { return mkTokens(this, 'sandbox'); }, set sandbox(v) { attrSet(this, 'sandbox', v); } }); // [PutForwards=value]
 htmlClass('HTMLCanvasElement', ['canvas'], { getContext(t) { if (t !== '2d') return null; if (!this.__ctx2d) this.__ctx2d = new G.CanvasRenderingContext2D(this); return this.__ctx2d; }, toDataURL() { return 'data:,'; }, toBlob(cb) { setTimeout(() => cb(null), 0); }, get width() { return parseInt(attrGet(this, 'width'), 10) || 300; }, set width(v) { attrSet(this, 'width', String(v)); }, get height() { return parseInt(attrGet(this, 'height'), 10) || 150; }, set height(v) { attrSet(this, 'height', String(v)); }, captureStream() { return null; }, transferControlToOffscreen() { throw domErr('', 'InvalidStateError'); } });
