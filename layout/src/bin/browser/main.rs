@@ -35,6 +35,7 @@ mod testmode;
 mod testreport;
 mod toolbar;
 mod url;
+mod webfonts;
 
 use std::path::PathBuf;
 use winit::event_loop::EventLoop;

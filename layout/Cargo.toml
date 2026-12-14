@@ -11,6 +11,7 @@ winit = "0.30"
 softbuffer = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 net = { path = "../net" }
+miniz_oxide = "0.8"
 
 [[bin]]
 name = "yt-layout"
