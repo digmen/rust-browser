@@ -25,6 +25,18 @@ impl Typefaces {
     /// Загружает шрифты. Ошибка — готовая фраза для человека (нет файла шрифта).
     pub fn load() -> Result<Typefaces, String> {
         let (reg, bold) = font_paths();
+        Self::from_paths(reg, bold)
+    }
+
+    /// Шрифты из репозитория (`layout/tests/fonts`, Roboto 2, Apache-2.0): одинаковые на любой машине, для `--fonts bundled`.
+    /// Обычный и «полужирный» (Medium, как у окна) берутся оттуда же. Папку можно задать переменной `LAYOUT_FONT_DIR`.
+    pub fn load_bundled() -> Result<Typefaces, String> {
+        let dir = bundled_dir();
+        let p = |n: &str| dir.join(n).display().to_string();
+        Self::from_paths(p("Roboto-Regular.ttf"), p("Roboto-Medium.ttf"))
+    }
+
+    fn from_paths(reg: String, bold: String) -> Result<Typefaces, String> {
         let read = |p: &str| -> Result<FontVec, String> {
             let bytes = std::fs::read(p).map_err(|e| {
                 format!(
@@ -43,6 +55,14 @@ impl Typefaces {
             regular_path: reg,
             bold_path: bold,
         })
+    }
+}
+
+/// Папка шрифтов из репозитория: `LAYOUT_FONT_DIR` или `layout/tests/fonts` рядом с исходниками.
+pub fn bundled_dir() -> PathBuf {
+    match std::env::var_os("LAYOUT_FONT_DIR") {
+        Some(d) => PathBuf::from(d),
+        None => Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fonts"),
     }
 }
 
