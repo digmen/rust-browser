@@ -1,7 +1,7 @@
 //! Отчёты тест-режима: раскладка кадра, время рисования, значки, картинки и отладочные выгрузки.
 use crate::fonts::Typefaces;
 use crate::VIEWPORT;
-use layout::paint::{build, load_img, Canvas, Images, Item, Scene};
+use layout::paint::{build_view_page, load_img, Canvas, Images, Item, Scene, View};
 use layout::Page;
 use std::collections::HashMap;
 use std::time::Instant;
@@ -29,12 +29,13 @@ fn paint_into(buf: &mut [u32], s: &Scene, scroll: f32, faces: &mut Typefaces, im
 }
 
 /// Раскладка кадра и отчёты по отладочным переменным. Возвращает сцену.
-pub fn show(page: &Page, faces: &mut Typefaces, scroll: f32) -> Scene {
+pub fn show(page: &Page, faces: &mut Typefaces, view: &View) -> Scene {
+    let scroll = view.scroll;
     let (vw, vh) = (VIEWPORT.0 as f32, VIEWPORT.1 as f32);
     // как в окне: размеры картинок без width/height узнаём заранее, чтобы раскладка дала им место
     layout::paint::probe_sizes(&layout::paint::unsized_img_urls(page));
     let t = Instant::now();
-    let s = build(page, &faces.metrics, vw, vh, 1.0);
+    let s = build_view_page(page, &faces.metrics, vw, vh, 1.0, view);
     println!(
         "  раскладка {:.0} мс, высота {:.0}, коробок {}, на экране: {}",
         t.elapsed().as_secs_f64() * 1000.0,

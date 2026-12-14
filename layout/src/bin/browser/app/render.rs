@@ -21,6 +21,11 @@ impl App {
         self.scene_scale = sc;
         self.dirty = false;
         self.seq += 1;
+        // прокрутка блоков относится к странице, которую показываем: у новой страницы начинаем с нуля
+        if !self.scene_page.as_ref().is_some_and(|p| Arc::ptr_eq(p, page)) {
+            self.scrolls.clear();
+        }
+        let view = layout::paint::View { scroll: self.scroll, boxes: self.scrolls.clone() };
         let proxy = self.proxy.clone();
         let paths = (self.type_faces.regular_path.clone(), self.type_faces.bold_path.clone());
         let proxy_failed = proxy.clone();
@@ -35,7 +40,7 @@ impl App {
                 },
             )
         });
-        builder.request(Job { seq: self.seq, gen: self.gen, page: page.clone(), vw, vh, sc });
+        builder.request(Job { seq: self.seq, gen: self.gen, page: page.clone(), vw, vh, sc, view });
     }
 
     /// Сцену не удалось построить: страница остаётся прежней, пользователь видит сообщение.
@@ -69,6 +74,8 @@ impl App {
             if let Some(frag) = self.anchor.take() {
                 if let Some(y) = anchor_y(&b.page.dom, &b.scene, &frag) {
                     self.scroll = y;
+                    // прилипший элемент зависит от прокрутки: сцену надо построить заново
+                    self.dirty = self.dirty || b.scene.sticky;
                 }
             }
         }
@@ -160,6 +167,10 @@ impl App {
     pub(super) fn clamp_scroll(&mut self, vh: f32) {
         let max = self.scene.as_ref().map_or(f32::MAX, |s| (s.h - vh).max(0.0));
         self.scroll = self.scroll.clamp(0.0, max);
+        // прилипший элемент (position: sticky у страницы) сдвигается вместе с прокруткой: строим сцену заново
+        if self.scene.as_ref().is_some_and(|s| s.sticky) {
+            self.dirty = true;
+        }
     }
 }
 

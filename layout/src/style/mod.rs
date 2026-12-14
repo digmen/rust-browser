@@ -214,6 +214,8 @@ pub struct Style {
     /// `list-style-type` (см. `ListType`), наследуется
     pub list: u8,
     pub overflow_hidden: bool,
+    /// `overflow-y: auto | scroll | overlay`: блок прокручивается внутри себя (колесо над ним)
+    pub scroll_y: bool,
     pub ellipsis: bool,
     pub visible: bool,
     pub color: [u8; 4],
@@ -299,6 +301,7 @@ impl Style {
             deco: 0,
             list: LIST_DISC,
             overflow_hidden: false,
+            scroll_y: false,
             ellipsis: false,
             visible: true,
             color: [0, 0, 0, 255],

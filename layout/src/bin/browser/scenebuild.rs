@@ -4,7 +4,7 @@
 //! останавливал прокрутку и реакцию на мышь. Теперь окно отправляет задание и продолжает
 //! показывать прежнюю сцену, пока не придёт новая.
 use layout::layout::Fonts;
-use layout::paint::{build_cached, Scene};
+use layout::paint::{build_cached_view, Scene, View};
 use layout::Page;
 use layout::StyleCache;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -19,6 +19,8 @@ pub struct Job {
     pub vw: f32,
     pub vh: f32,
     pub sc: f32,
+    /// прокрутка страницы и блоков, с которой строится сцена
+    pub view: View,
 }
 
 pub struct Built {
@@ -52,7 +54,7 @@ fn build_or_retry(job: &Job, metrics: &Fonts, cache: &mut StyleCache) -> Option<
             *cache = StyleCache::new();
         }
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            build_cached(&job.page, metrics, job.vw, job.vh, job.sc, cache)
+            build_cached_view(&job.page, metrics, job.vw, job.vh, job.sc, cache, &job.view)
         }));
         if let Ok(s) = built {
             return Some(s);
@@ -100,6 +102,7 @@ impl SceneBuilder {
                         vw: job.vw,
                         vh: job.vh,
                         sc: job.sc,
+                        view: job.view.clone(),
                     };
                     let retry = retry.clone();
                     std::thread::spawn(move || {
@@ -125,7 +128,7 @@ mod tests {
 
     fn job(seq: u64) -> Job {
         let page = Arc::new(Page { dom: vec![], list: vec![], url: String::new() });
-        Job { seq, gen: 0, page, vw: 1.0, vh: 1.0, sc: 1.0 }
+        Job { seq, gen: 0, page, vw: 1.0, vh: 1.0, sc: 1.0, view: View::default() }
     }
 
     #[test]
