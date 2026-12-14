@@ -1,4 +1,5 @@
 built-ins/AggregateError/cause-property.js
+built-ins/AggregateError/errors-iterabletolist-failures.js
 built-ins/AggregateError/errors-iterabletolist.js
 built-ins/AggregateError/is-a-constructor.js
 built-ins/AggregateError/length.js
