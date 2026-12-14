@@ -1,5 +1,5 @@
 //! Шрифты сайтов из @font-face: превращаем файл в sfnt, который понимает ab_glyph.
-//! ttf и otf отдаются как есть; woff (WOFF 1.0) распаковывается; woff2 пока не поддержан (нужен Brotli).
+//! ttf и otf отдаются как есть; woff (WOFF 1.0) распаковывается; woff2 декодирует крейт wuff (Brotli + glyf/loca).
 //! Подключение к раскладке и рисованию — отдельный шаг; до него модуль не вызывается.
 #![allow(dead_code)]
 
@@ -10,7 +10,7 @@ pub fn to_sfnt(bytes: &[u8]) -> Option<Vec<u8>> {
     if bytes.starts_with(b"wOFF") {
         woff1_to_sfnt(bytes)
     } else if bytes.starts_with(b"wOF2") {
-        None
+        woff2_to_sfnt(bytes)
     } else if bytes.starts_with(&[0, 1, 0, 0]) || bytes.starts_with(b"OTTO") || bytes.starts_with(b"true") {
         Some(bytes.to_vec())
     } else {
@@ -57,6 +57,11 @@ fn checksum(d: &[u8]) -> u32 {
         w[..c.len()].copy_from_slice(c);
         s.wrapping_add(u32::from_be_bytes(w))
     })
+}
+
+/// WOFF2: wuff (MIT, чистый Rust) распаковывает Brotli и восстанавливает таблицы glyf/loca.
+fn woff2_to_sfnt(b: &[u8]) -> Option<Vec<u8>> {
+    wuff::decompress_woff2(b).ok()
 }
 
 /// WOFF 1.0: заголовок 44 байта, записи таблиц по 20 байт; таблица сжата zlib, если comp < orig.
@@ -154,8 +159,29 @@ mod tests {
     }
 
     #[test]
-    fn woff2_is_not_supported_yet() {
+    fn woff2_broken_file_is_none() {
         assert_eq!(to_sfnt(b"wOF2\0\0\0\0"), None);
+        // настоящий файл, обрезанный наполовину
+        let full = include_bytes!("testdata/roboto-subset.woff2");
+        assert_eq!(to_sfnt(&full[..full.len() / 2]), None);
+    }
+
+    #[test]
+    fn woff2_subset_loads_as_face() {
+        // Roboto (Apache-2.0), подмножество из трёх символов «Abc», сжато fonttools: таблица glyf преобразована
+        use ab_glyph::Font;
+        let woff2 = include_bytes!("testdata/roboto-subset.woff2");
+        let sfnt = to_sfnt(woff2).expect("woff2 должен распаковаться");
+        assert_eq!(&sfnt[0..4], &[0, 1, 0, 0]);
+        let face = load_face(woff2).expect("ab_glyph должен открыть результат");
+        let a = face.glyph_id('A');
+        assert_ne!(a.0, 0, "в подмножестве есть A");
+        assert_eq!(face.glyph_id('Z').0, 0, "Z в подмножестве нет");
+        assert!(face.h_advance_unscaled(a) > 0.0);
+        // контур берётся из восстановленного glyf/loca
+        let og = face.outline_glyph(a.with_scale(20.0)).expect("у A есть контур");
+        let b = og.px_bounds();
+        assert!(b.width() > 0.0 && b.height() > 0.0);
     }
 
     #[test]

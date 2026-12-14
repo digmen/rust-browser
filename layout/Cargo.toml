@@ -12,6 +12,8 @@ softbuffer = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 net = { path = "../net" }
 miniz_oxide = "0.8"
+# WOFF2: только декодер Brotli (без zlib-варианта и без лишних крейтов)
+wuff = { version = "0.2", default-features = false, features = ["brotli"] }
 
 [[bin]]
 name = "yt-layout"
