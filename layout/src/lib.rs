@@ -42,6 +42,8 @@ select { border: 1px solid #767676; background-color: #fff; padding: 0 }
 input[type=checkbox], input[type=radio] { margin: 3px 3px 3px 4px; padding: 0; border: 0; box-sizing: border-box }
 input[type=radio] { margin: 3px 3px 0 5px }
 textarea { padding: 2px; border: 1px solid; font-family: monospace }
+/* рамка фокуса: поле с фокусом (с кареткой) берёт синюю рамку, как в Chrome */
+input[data-focus], textarea[data-focus], select[data-focus] { border-color: #005fcc }
 img, svg, video, canvas, iframe { display: inline-block }
 svg:not(:root) { overflow: hidden }
 iframe { border: 2px inset }

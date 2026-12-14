@@ -109,12 +109,60 @@ pub enum Typing {
     Ignore,
 }
 
-pub fn typing_key(ev: &KeyEvent) -> Typing {
+/// Текст выделения в поле с фокусом (по последнему кадру): для Cmd+C и Cmd+X.
+pub fn selected_text(dom: &[Node]) -> Option<String> {
+    let n = dom.iter().find(|d| d.attr("data-focus").is_some() && d.attr("data-caret").is_some())?;
+    let value: Vec<u16> = n.attr("value")?.encode_utf16().collect();
+    let mut it = n.attr("data-caret")?.split(' ').map(|x| x.parse::<usize>().ok());
+    let (a, f) = (it.next()??, it.next()??);
+    let (s, e) = (a.min(f).min(value.len()), a.max(f).min(value.len()));
+    (s < e).then(|| String::from_utf16_lossy(&value[s..e]))
+}
+
+/// Позиция каретки после щелчка с координатой `x` (от левого края текста): единицы UTF-16, как в JS.
+/// `width` — ширина префикса строки.
+pub fn caret_index(value: &str, x: f32, width: impl Fn(&str) -> f32) -> usize {
+    let (mut prefix, mut prev, mut units) = (String::new(), 0.0f32, 0usize);
+    for c in value.chars() {
+        prefix.push(c);
+        let next = width(&prefix);
+        if x < (prev + next) / 2.0 {
+            return units;
+        }
+        prev = next;
+        units += c.len_utf16();
+    }
+    units
+}
+
+/// Фокус на кнопке или флажке/переключателе: пробел нажимает их, а не листает страницу.
+pub fn focused_is_button(dom: &[Node]) -> bool {
+    dom.iter().find(|d| d.attr("data-focus").is_some()).is_some_and(|d| {
+        d.tag == "button"
+            || (d.tag == "input"
+                && matches!(d.attr("type"), Some("checkbox" | "radio" | "submit" | "button" | "reset" | "image")))
+    })
+}
+
+/// Клавиша в поле. `shift` — Shift удерживается: стрелки, Home/End и Tab тогда выделяют или идут назад.
+pub fn typing_key(ev: &KeyEvent, shift: bool) -> Typing {
+    let named = |k: &NamedKey| {
+        let name = format!("{k:?}");
+        match k {
+            NamedKey::Tab | NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::Home | NamedKey::End if shift => {
+                format!("Shift+{name}")
+            }
+            _ => name,
+        }
+    };
     match &ev.logical_key {
         Key::Named(NamedKey::Escape) => Typing::Send { cmd: Command::Key("Escape".into()), leave: true },
         Key::Named(
             k @ (NamedKey::Enter
             | NamedKey::Backspace
+            | NamedKey::Delete
+            | NamedKey::Home
+            | NamedKey::End
             | NamedKey::Tab
             | NamedKey::ArrowLeft
             | NamedKey::ArrowRight
@@ -122,7 +170,7 @@ pub fn typing_key(ev: &KeyEvent) -> Typing {
             | NamedKey::ArrowDown),
         ) => {
             // Enter не выводит из поля: в Chrome фокус остаётся в поле и после Enter (в textarea это перенос строки)
-            Typing::Send { cmd: Command::Key(format!("{k:?}")), leave: false }
+            Typing::Send { cmd: Command::Key(named(k)), leave: false }
         }
         _ => match ev.text.as_ref().filter(|t| !t.chars().any(|c| c.is_control())) {
             Some(t) => Typing::Send { cmd: Command::Type(t.to_string()), leave: false },

@@ -104,7 +104,31 @@ impl App {
         self.nav_chain.clear();
         if let Some(jid) = jid {
             self.send(Command::Click { jid, x, y });
+            if typing {
+                if let Some(pos) = self.caret_at(hit, x, y) {
+                    self.send(Command::Eval(format!("__rbCaret({jid},{pos})")));
+                }
+            }
         }
+    }
+
+    /// Каретка в поле `node` при щелчке в точке (x, y) окна: позиция в тексте поля (единицы UTF-16).
+    fn caret_at(&self, node: Option<usize>, x: f32, y: f32) -> Option<usize> {
+        let page = self.scene_page.as_ref()?;
+        let d = &page.dom[node?];
+        if d.tag != "input" && d.tag != "textarea" {
+            return None;
+        }
+        let value = d.attr("value").unwrap_or("");
+        let scene = self.scene.as_ref()?;
+        let py = y + self.scroll;
+        let (_, _, t) = scene
+            .texts
+            .iter()
+            .rev()
+            .find(|(_, _, t)| t.r.x <= x && x < t.r.x + t.r.w && t.r.y <= py && py < t.r.y + t.r.h)?;
+        let fs = t.fs;
+        Some(input::caret_index(value, x - t.r.x, |s| self.type_faces.metrics.width(s, fs, false)))
     }
 
     /// Щелчок в полосе: кнопки или поле адреса.
@@ -247,18 +271,42 @@ impl App {
             self.redraw();
             return;
         }
+        // Cmd+A, C, X в поле страницы: выделить всё, скопировать и вырезать выделенное
+        if self.typing && self.mods.super_key() {
+            match ev.physical_key {
+                PhysicalKey::Code(KeyCode::KeyA) => self.send(Command::Key("SelectAll".into())),
+                PhysicalKey::Code(code @ (KeyCode::KeyC | KeyCode::KeyX)) => {
+                    let text = self.scene_page.as_ref().and_then(|p| input::selected_text(&p.dom));
+                    if let Some(t) = text {
+                        crate::clipboard::write(&t);
+                        if code == KeyCode::KeyX {
+                            self.send(Command::Key("Backspace".into()));
+                        }
+                    }
+                }
+                _ => {}
+            }
+            self.redraw();
+            return;
+        }
         // Cmd+другие буквы странице не нужны
         if self.mods.super_key() {
             return;
         }
         // после щелчка по полю ввода клавиши идут странице: буквы, Enter, стирание
         if self.typing {
-            if let Typing::Send { cmd, leave } = input::typing_key(ev) {
+            if let Typing::Send { cmd, leave } = input::typing_key(ev, self.mods.shift_key()) {
                 if leave {
                     self.typing = false;
                 }
                 self.send(cmd);
             }
+            self.redraw();
+            return;
+        }
+        // пробел на кнопке, флажке или переключателе в фокусе: нажимает его, страницу не листает
+        if ev.logical_key == Key::Named(NamedKey::Space) && self.scene_page.as_ref().is_some_and(|p| input::focused_is_button(&p.dom)) {
+            self.send(Command::Key("Space".into()));
             self.redraw();
             return;
         }
