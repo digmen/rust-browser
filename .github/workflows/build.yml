@@ -427,6 +427,13 @@ jobs:
         working-directory: net
         run: "cargo test --release charset::"
 
+      # Запись и воспроизведение сети (net/src/replay.rs): модульные тесты и тесты на локальном сервере (net/tests/replay.rs)
+      - name: Тесты записи и воспроизведения (net)
+        working-directory: net
+        run: |
+          cargo test --release --lib replay::
+          cargo test --release --test replay
+
       - name: Тесты слоя страницы (микро-страницы)
         run: bash layout/tests/run_all.sh
 

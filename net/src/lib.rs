@@ -7,6 +7,7 @@ use std::time::Duration;
 use ureq::ResponseExt;
 
 pub mod charset;
+pub mod replay;
 
 pub const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
 
@@ -261,7 +262,10 @@ fn retry_after(r: &Resp) -> Option<Duration> {
 fn send(method: &str, url: &str, headers: &[(String, String)], body: Option<&[u8]>, ua: Option<&str>) -> Result<Resp, String> {
     if url.starts_with("file://") { return read_local(url); }
     if !url.starts_with("http://") && !url.starts_with("https://") { return Err("адрес должен начинаться с http://, https:// или file://".into()); }
-    let cacheable = method == "GET" && immutable(url) && ua.is_none();
+    // NET_MODE=replay: ответ только из архива, сети и дискового кэша нет; record: кэш не используем, чтобы записать всё
+    let cfg = replay::current();
+    if cfg.mode == replay::Mode::Replay { return Ok(replay::lookup(&cfg.dir, method, url, body, ua)); }
+    let cacheable = cfg.mode == replay::Mode::Live && method == "GET" && immutable(url) && ua.is_none();
     if cacheable { if let Some(r) = from_cache(url) { return Ok(r); } }
     let idempotent = matches!(method, "GET" | "HEAD");
     let mut attempt = 0;
@@ -280,6 +284,7 @@ fn send(method: &str, url: &str, headers: &[(String, String)], body: Option<&[u8
                     }
                 }
                 if cacheable && r.status == 200 { to_cache(url, &r); }
+                if cfg.mode == replay::Mode::Record { replay::record(&cfg.dir, method, url, body, ua, &r); }
                 return Ok(r);
             }
             Err(e) => {
