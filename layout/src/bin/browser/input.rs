@@ -66,7 +66,10 @@ pub fn is_field(dom: &[Node], n: usize) -> bool {
                 dom[i].attr("type").unwrap_or("text"),
                 "checkbox" | "radio" | "submit" | "button" | "image" | "file" | "range"
             );
-        text_input || dom[i].attr("contenteditable").is_some_and(|v| v != "false")
+        // список выбора: стрелки меняют пункт, их тоже отдаём странице
+        text_input
+            || dom[i].tag == "select"
+            || dom[i].attr("contenteditable").is_some_and(|v| v != "false")
     };
     // сам узел или один из ближайших предков
     let mut i = n;
@@ -118,9 +121,8 @@ pub fn typing_key(ev: &KeyEvent) -> Typing {
             | NamedKey::ArrowUp
             | NamedKey::ArrowDown),
         ) => {
-            let name = format!("{k:?}");
-            let leave = name == "Enter";
-            Typing::Send { cmd: Command::Key(name), leave }
+            // Enter не выводит из поля: в Chrome фокус остаётся в поле и после Enter (в textarea это перенос строки)
+            Typing::Send { cmd: Command::Key(format!("{k:?}")), leave: false }
         }
         _ => match ev.text.as_ref().filter(|t| !t.chars().any(|c| c.is_control())) {
             Some(t) => Typing::Send { cmd: Command::Type(t.to_string()), leave: false },

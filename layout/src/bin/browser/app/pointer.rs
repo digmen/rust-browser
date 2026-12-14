@@ -237,6 +237,14 @@ impl App {
             self.redraw();
             return;
         }
+        // Cmd+V в поле страницы: текст из буфера уходит полю (переводы строк решает страница)
+        if self.typing && self.mods.super_key() && matches!(ev.physical_key, PhysicalKey::Code(KeyCode::KeyV)) {
+            if let Some(t) = crate::clipboard::read() {
+                self.send(Command::Type(t.replace("\r\n", "\n").replace('\r', "\n")));
+            }
+            self.redraw();
+            return;
+        }
         // Cmd+другие буквы странице не нужны
         if self.mods.super_key() {
             return;
