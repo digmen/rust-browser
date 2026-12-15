@@ -1,0 +1,46 @@
+# Пробник видео (tools/video_probe). Только ручной запуск, без слияния в main.
+# Тестовые ролики делаются здесь же и в git не попадают. Окна нет: кадры сверяются по PSNR.
+name: video-probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: tools/video_probe
+    steps:
+      - uses: actions/checkout@v4
+      - name: Установить ffmpeg (только для тестовых роликов и эталонов) и dav1d
+        run: |
+          brew install ffmpeg dav1d pkg-config
+          brew list --versions ffmpeg dav1d
+          echo "PKG_CONFIG_PATH=$(brew --prefix dav1d)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Тестовые ролики во временной папке
+        shell: bash
+        run: |
+          ./make_clips.sh "$RUNNER_TEMP/clips"
+          ffmpeg -hide_banner -decoders | grep -E "libaom-av1|libdav1d" || true
+      - name: Сборка пробника (системный dav1d, без сборки из исходников)
+        env:
+          SYSTEM_DEPS_DAV1D_BUILD_INTERNAL: never
+        run: cargo build --release
+      - name: Декод AV1 (100 кадров с PSNR, все кадры для скорости) и замер памяти
+        shell: bash
+        run: |
+          set -o pipefail
+          /usr/bin/time -l ./target/release/video-probe av1 "$RUNNER_TEMP/clips/av1.ivf" "$RUNNER_TEMP/clips/ref100.yuv" "$RUNNER_TEMP/clips/src100.yuv" 1920 1080 "$RUNNER_TEMP" 2> time_av1.txt | tee av1_out.txt
+          grep -E "maximum resident set size|peak memory footprint|real " time_av1.txt
+      - name: Звук AAC из MP4 (symphonia)
+        shell: bash
+        run: |
+          set -o pipefail
+          /usr/bin/time -l ./target/release/video-probe audio "$RUNNER_TEMP/clips/h264.mp4" 2> time_audio.txt | tee audio_out.txt
+          grep -E "maximum resident set size" time_audio.txt
+      - name: Звук Opus из WebM (ожидаемо: декодера нет)
+        continue-on-error: true
+        run: ./target/release/video-probe audio "$RUNNER_TEMP/clips/vp9.webm"

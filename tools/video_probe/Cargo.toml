@@ -1,0 +1,15 @@
+# Пробник видео. Отдельный проект, НЕ часть workspace основного браузера (пустой [workspace] ниже).
+# Лицензии зависимостей — в THIRD_PARTY.md (раздел «Пробник видео») и REPORT.md.
+[package]
+name = "video-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# AV1: обёртка над dav1d (крейт dav1d-rs, MIT; C-библиотека dav1d, BSD-2-Clause)
+dav1d = "0.12"
+# Звук: symphonia (MPL-2.0), только демукс MP4 и декодер AAC
+symphonia = { version = "0.5.5", default-features = false, features = ["isomp4", "aac"] }
+
+[workspace]
