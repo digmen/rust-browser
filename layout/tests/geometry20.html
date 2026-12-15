@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>geometry20: 20 эталонных элементов для сверки геометрии JS с Chrome</title>
+</head>
+<body style="margin:8px">
+<pre id="geo" style="margin:0;font:11px monospace;white-space:pre"></pre>
+<div id="e1" style="width:200px;height:50px;margin:10px;border:3px solid #000;padding:5px;background:#eef">
+  <div id="e2" style="width:50px;height:20px;margin-left:12px;position:relative;left:7px;top:4px;background:#fde">e2</div>
+  <span id="e3" style="padding:2px 4px;background:#dfd">e3 inline</span>
+</div>
+<div id="e4" style="position:absolute;top:150px;left:300px;width:120px;height:40px;border:2px dashed #900;box-sizing:content-box">e4</div>
+<div id="e5" style="position:relative;top:-5px;left:9px;padding:10px 20px;box-sizing:border-box;width:300px;height:60px;border:1px solid #060;margin-top:20px">
+  <div id="e13" style="position:absolute;top:0;left:0;width:30px;height:12px;background:#ffd">e13</div>
+</div>
+<div id="e6" style="display:inline-block;width:80px;height:30px;margin:5px;vertical-align:top;border-left:4px solid #036">e6</div>
+<div id="e7" style="overflow:hidden;height:40px;width:160px;margin-top:8px;padding:3px;border:2px solid #333"><div style="height:200px;width:50px">tall</div></div>
+<ul id="e8" style="margin:6px 0 6px 0;padding-left:20px;width:180px"><li id="e8a" style="height:14px">one</li><li id="e8b" style="height:14px;margin:4px 0">two</li></ul>
+<table id="e9" style="border-collapse:separate;border-spacing:4px;margin:10px 0"><tr><td id="e10" style="width:60px;height:20px;padding:2px;border:1px solid #999">cell</td><td id="e10b" style="width:40px;height:20px">c2</td></tr></table>
+<p id="e11" style="margin:1em 0 1em 4px;width:240px;height:30px">para</p>
+<div id="e12" style="position:fixed;top:10px;right:10px;width:60px;height:20px;background:#eee">fixed</div>
+<div id="e14" style="display:flex;gap:10px;width:260px;height:24px;margin:4px 0"><div id="e14a" style="flex:1;height:24px">a</div><div id="e14b" style="flex:2;height:24px">b</div></div>
+<div id="e15" style="display:grid;grid-template-columns:50px 70px;gap:4px;width:200px;margin:6px 0"><div id="e15a" style="height:18px">g1</div><div id="e15b" style="height:18px">g2</div></div>
+<div id="e16" style="display:none;width:100px;height:100px">hidden</div>
+<div id="e17" style="margin:3px 0 0 9px;width:50%;height:16px">pct</div>
+<div id="e18" style="width:40px;height:22px;margin:0 0 12px 0;padding:4px 6px;border-top:2px solid #600">pad</div>
+<div id="e19" style="width:120px;height:18px;margin:20px 0 10px 0">mc1</div>
+<div id="e20" style="overflow:auto;height:30px;width:150px;margin:10px 0 0 0"><div style="height:80px">scroll content</div></div>
+<script>
+(function () {
+  var ids = ['e1','e2','e3','e4','e5','e6','e7','e8','e8a','e9','e10','e11','e12','e13','e14','e14a','e15','e16','e17','e18','e19','e20'];
+  var out = [];
+  ids.forEach(function (id) {
+    var el = document.getElementById(id);
+    var r = el.getBoundingClientRect();
+    var op = el.offsetParent ? el.offsetParent.id || el.offsetParent.tagName : 'null';
+    out.push(id + ' bcr ' + [r.x, r.y, r.width, r.height].map(Math.round).join(',') +
+      ' off ' + [el.offsetTop, el.offsetLeft, el.offsetWidth, el.offsetHeight].join(',') + ' op ' + op +
+      ' cli ' + [el.clientTop, el.clientLeft, el.clientWidth, el.clientHeight].join(',') +
+      ' scr ' + [el.scrollWidth, el.scrollHeight].join(','));
+  });
+  document.getElementById('geo').textContent = out.join('\n');
+})();
+</script>
+</body>
+</html>
