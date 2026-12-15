@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>layout_rect: 1000 вызовов подряд</title>
+<style>
+body { margin: 0 }
+div { position: absolute; background: #c00 }
+</style>
+</head>
+<body>
+<div id="a" style="left:10px; top:20px; width:100px; height:50px"></div>
+<div id="b" style="left:200px; top:40px; width:80px; height:30px"></div>
+<pre id="out"></pre>
+<script>
+const a = document.getElementById('a');
+const t0 = performance.now();
+let last = null;
+for (let i = 0; i < 1000; i++) last = a.getBoundingClientRect();
+const t1 = performance.now();
+const first = document.getElementById('b').getBoundingClientRect();
+document.getElementById('out').textContent =
+  'calls 1000 ms ' + (t1 - t0).toFixed(1) + ' a ' + last.x + ' ' + last.y + ' ' + last.width + ' ' + last.height +
+  ' b ' + first.x + ' ' + first.y + ' ' + first.width + ' ' + first.height;
+</script>
+</body>
+</html>

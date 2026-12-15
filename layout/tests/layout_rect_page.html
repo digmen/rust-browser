@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>layout_rect: пять блоков</title>
+<style>
+body { margin: 0 }
+div { position: absolute; background: #c00 }
+</style>
+</head>
+<body>
+<div id="a" style="left:10px; top:20px; width:100px; height:50px"></div>
+<div id="b" style="left:200px; top:40px; width:80px; height:30px"></div>
+<div id="c" style="left:0px; top:300px; width:300px; height:12px"></div>
+<div id="d" style="left:500px; top:100px; width:64px; height:64px"></div>
+<div id="e" style="left:123px; top:222px; width:333px; height:17px"></div>
+<pre id="out"></pre>
+<script>
+const out = [];
+for (const id of ['a', 'b', 'c', 'd', 'e']) {
+  const r = document.getElementById(id).getBoundingClientRect();
+  out.push(id + ' ' + r.x + ' ' + r.y + ' ' + r.width + ' ' + r.height);
+}
+document.getElementById('out').textContent = out.join('\n');
+</script>
+</body>
+</html>
