@@ -41,6 +41,6 @@ jobs:
           set -o pipefail
           /usr/bin/time -l ./target/release/video-probe audio "$RUNNER_TEMP/clips/h264.mp4" 2> time_audio.txt | tee audio_out.txt
           grep -E "maximum resident set size" time_audio.txt
-      - name: Звук Opus из WebM (ожидаемо: декодера нет)
+      - name: "Звук Opus из WebM (ожидаемо: декодера нет)"
         continue-on-error: true
         run: ./target/release/video-probe audio "$RUNNER_TEMP/clips/vp9.webm"
