@@ -119,7 +119,19 @@ fn open_page(vm: &mut VM, mut cp: Comp, args: &Args, dir: &str, live: bool) {
     for f in &vm.host.failed { eprintln!("  ошибка: {}", f.chars().take(200).collect::<String>()); }
 }
 
-// Объекты браузера (dom.js) и мост __host: общий кусок для загрузки страницы и режима программы с --dom
+// Модули объектов браузера jspack/src/jsvm/dom/NN_*.js в порядке имён. Склейка идёт при компиляции (concat! над include_str!):
+// в рантайме строка не копируется. Проверка склейки байт в байт: tools/split_check.sh
+const DOM_JS: &str = concat!(
+    include_str!("dom/01_core_nodes.js"),
+    include_str!("dom/02_html_elements.js"),
+    include_str!("dom/03_html_document.js"),
+    include_str!("dom/04_storage_streams.js"),
+    include_str!("dom/05_bodies_messages.js"),
+    include_str!("dom/06_media_perf.js"),
+    include_str!("dom/07_scripts_load.js"),
+);
+
+// Объекты браузера (DOM_JS) и мост __host: общий кусок для загрузки страницы и режима программы с --dom
 fn boot_dom(vm: &mut VM, args: &Args) -> V {
     let g = vm.global.clone();
     let h = new_o(&vm.pr.object, Kind::Plain);
@@ -128,7 +140,7 @@ fn boot_dom(vm: &mut VM, args: &Args) -> V {
     for (k, x) in [("vw", vw), ("vh", vh), ("dpr", 1.0)] { let kk = vm.ks(k); vm.set_prop(&h, kk, V::F(x)); }
     let kh = vm.ks("__host"); vm.set_prop(&g, kh, h.clone());
     let ke = vm.ks("eval"); vm.set_prop(&g, ke, V::Nat(Nat::Eval));
-    if let Err(m) = vm.run_source(include_str!("dom.js"), "prelude", false) { eprintln!("объекты браузера не поднялись: {}", m); print!("{}", vm.out); std::process::exit(1); }
+    if let Err(m) = vm.run_source(DOM_JS, "prelude", false) { eprintln!("объекты браузера не поднялись: {}", m); print!("{}", vm.out); std::process::exit(1); }
     h
 }
 
