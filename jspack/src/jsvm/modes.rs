@@ -55,6 +55,8 @@ fn page_scripts(vm: &mut VM, cp: &mut Comp, st: &mut Stat, dir: &str, plain: boo
 fn open_page(vm: &mut VM, mut cp: Comp, args: &Args, dir: &str, live: bool) {
     let t0 = Instant::now();
     if args.flag("--serve") { PROG_T0.get_or_init(Instant::now); PROG_ON.store(true, std::sync::atomic::Ordering::Relaxed); }
+    // мост геометрии (8A1): скрипты страницы выполняются до serve(), поэтому флаг ставим здесь
+    if args.flag("--serve") { super::serve::SERVING.store(true, std::sync::atomic::Ordering::Relaxed); }
     let (html, page_url) = if live {
         // причина ошибки — последняя строка журнала: окно показывает её на странице ошибки
         // отправка формы: --post-type «тип тела» и --post-body «тело» (POST); иначе обычный переход по адресу
