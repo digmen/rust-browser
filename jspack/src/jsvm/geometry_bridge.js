@@ -3,6 +3,18 @@
 // без них остаётся прежнее поведение dom.js.
 (function () {
   if (typeof __rbGeo !== 'function' || typeof __layoutRect !== 'function') return;
+  // счётчики для замера (tools/geom_perf): rb — сколько раз сериализован документ (вызов __rbGeo),
+  // html — сколько раз html сменился с прошлого вызова (столько раз окно строит раскладку заново)
+  const stat = { rb: 0, html: 0 };
+  let lastHtml = null;
+  const rbGeo = __rbGeo;
+  Object.defineProperty(globalThis, '__geoStat', { configurable: true, value: stat });
+  Object.defineProperty(globalThis, '__rbGeo', { configurable: true, value: function (el) {
+    const g = rbGeo(el);
+    stat.rb++;
+    if (g[1] !== lastHtml) { stat.html++; lastHtml = g[1]; }
+    return g;
+  } });
   const old = Element.prototype.getBoundingClientRect;
   function rectOf(r) {
     const o = typeof DOMRect === 'function' ? Object.create(DOMRect.prototype) : {};
