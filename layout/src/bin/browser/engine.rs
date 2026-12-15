@@ -245,6 +245,7 @@ fn read_loop(out: ChildStdout, sink: impl Fn(Event), answer: Arc<Mutex<ChildStdi
                 last = Some(d);
                 url = f.url.clone();
                 let dom = layout::html::parse(&f.html);
+                crate::memstat::mark("кадр: html разобран в дерево");
                 let list = css_fetch::stylesheets(&dom, &f.url, &mut css);
                 sink(Event::Frame(Frame {
                     page: Page { dom, list, url: f.url.clone() },
