@@ -1,5 +1,6 @@
 # Пробник видео (tools/video_probe). Только ручной запуск, без слияния в main.
-# Тестовые ролики делаются здесь же и в git не попадают. Окна нет: кадры сверяются по PSNR.
+# Тестовые ролики делаются здесь же и в git не попадают. Окна на CI нет: кадры сверяются по PSNR,
+# режим окна (--window) собирается в артефакт для запуска владельцем на его Mac.
 name: video-probe
 
 on:
@@ -14,33 +15,56 @@ jobs:
         working-directory: tools/video_probe
     steps:
       - uses: actions/checkout@v4
-      - name: Установить ffmpeg (только для тестовых роликов и эталонов) и dav1d
+      - name: Установить ffmpeg (только для тестовых роликов и эталонов), dav1d, libvpx, libopus
         run: |
-          brew install ffmpeg dav1d pkg-config
-          brew list --versions ffmpeg dav1d
-          echo "PKG_CONFIG_PATH=$(brew --prefix dav1d)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig" >> "$GITHUB_ENV"
+          brew install ffmpeg dav1d libvpx opus pkg-config
+          brew list --versions ffmpeg dav1d libvpx opus
+          echo "PKG_CONFIG_PATH=$(brew --prefix dav1d)/lib/pkgconfig:$(brew --prefix libvpx)/lib/pkgconfig:$(brew --prefix opus)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig" >> "$GITHUB_ENV"
+          pkg-config --modversion vpx opus dav1d
+          grep -h "define VPX_CODEC_ABI_VERSION\|define VPX_IMAGE_ABI_VERSION" "$(brew --prefix libvpx)/include/vpx/vpx_codec.h" "$(brew --prefix libvpx)/include/vpx/vpx_image.h" || true
       - uses: dtolnay/rust-toolchain@stable
       - name: Тестовые ролики во временной папке
         shell: bash
         run: |
           ./make_clips.sh "$RUNNER_TEMP/clips"
           ffmpeg -hide_banner -decoders | grep -E "libaom-av1|libdav1d" || true
-      - name: Сборка пробника (системный dav1d, без сборки из исходников)
+      - name: Сборка пробника (системные dav1d, libvpx, libopus, без сборки из исходников)
         env:
           SYSTEM_DEPS_DAV1D_BUILD_INTERNAL: never
         run: cargo build --release
-      - name: Декод AV1 (100 кадров с PSNR, все кадры для скорости) и замер памяти
+      - name: AV1 — 100 кадров с PSNR и замер памяти
         shell: bash
         run: |
           set -o pipefail
           /usr/bin/time -l ./target/release/video-probe av1 "$RUNNER_TEMP/clips/av1.ivf" "$RUNNER_TEMP/clips/ref100.yuv" "$RUNNER_TEMP/clips/src100.yuv" 1920 1080 "$RUNNER_TEMP" 2> time_av1.txt | tee av1_out.txt
           grep -E "maximum resident set size|peak memory footprint|real " time_av1.txt
+      - name: VP9 — 100 кадров с PSNR и замер памяти (libvpx)
+        shell: bash
+        run: |
+          set -o pipefail
+          /usr/bin/time -l ./target/release/video-probe vp9 "$RUNNER_TEMP/clips/vp9.ivf" "$RUNNER_TEMP/clips/ref_vp9_100.yuv" "$RUNNER_TEMP/clips/src100.yuv" 1920 1080 "$RUNNER_TEMP" 2> time_vp9.txt | tee vp9_out.txt
+          grep -E "maximum resident set size|peak memory footprint|real " time_vp9.txt
       - name: Звук AAC из MP4 (symphonia)
         shell: bash
         run: |
           set -o pipefail
-          /usr/bin/time -l ./target/release/video-probe audio "$RUNNER_TEMP/clips/h264.mp4" 2> time_audio.txt | tee audio_out.txt
+          /usr/bin/time -l ./target/release/video-probe audio "$RUNNER_TEMP/clips/av1.mp4" 2> time_audio.txt | tee audio_out.txt
           grep -E "maximum resident set size" time_audio.txt
-      - name: "Звук Opus из WebM (ожидаемо: декодера нет)"
-        continue-on-error: true
-        run: ./target/release/video-probe audio "$RUNNER_TEMP/clips/vp9.webm"
+      - name: Звук Opus из WebM (libopus)
+        shell: bash
+        run: |
+          set -o pipefail
+          ./target/release/video-probe opus "$RUNNER_TEMP/clips/vp9.webm" | tee opus_out.txt
+      - name: Сборка для владельца (окно --window запускается на его Mac, не на CI)
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/bundle"
+          cp target/release/video-probe "$RUNNER_TEMP/bundle/"
+          cp "$RUNNER_TEMP/clips/av1.ivf" "$RUNNER_TEMP/clips/vp9.ivf" "$RUNNER_TEMP/clips/av1.mp4" "$RUNNER_TEMP/bundle/"
+          ls -l "$RUNNER_TEMP/bundle"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video-probe-macos-bundle
+          path: ${{ runner.temp }}/bundle
+          retention-days: 7

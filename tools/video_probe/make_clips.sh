@@ -19,3 +19,8 @@ if ! ffmpeg -hide_banner -decoders 2>/dev/null | grep -q " libaom-av1 "; then DE
 $FF -c:v "$DEC" -i "$OUT/av1.mp4" -frames:v 100 -pix_fmt yuv420p -f rawvideo "$OUT/ref100.yuv"
 echo "ref_decoder=$DEC"
 ls -l "$OUT"
+# VP9: пакеты из webm переупаковываем в IVF (без перекодирования), эталон — нативный декодер ffmpeg (ffvp9, не libvpx).
+$FF -i "$OUT/vp9.webm" -map 0:v:0 -c:v copy -f ivf "$OUT/vp9.ivf"
+$FF -c:v vp9 -i "$OUT/vp9.webm" -frames:v 100 -pix_fmt yuv420p -f rawvideo "$OUT/ref_vp9_100.yuv"
+# Размеры файлов для отчёта.
+ls -l "$OUT/vp9.ivf" "$OUT/ref_vp9_100.yuv"

@@ -7,9 +7,9 @@ pub fn read_packets(data: &[u8]) -> Result<Vec<Vec<u8>>, String> {
     }
     let hdr_len = u16::from_le_bytes([data[6], data[7]]) as usize;
     let fourcc = &data[8..12];
-    if fourcc != b"AV01" {
+    if fourcc != b"AV01" && fourcc != b"VP90" {
         return Err(format!(
-            "ожидался AV01, в файле {:?}",
+            "ожидался AV01 или VP90, в файле {:?}",
             String::from_utf8_lossy(fourcc)
         ));
     }
