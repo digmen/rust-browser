@@ -262,7 +262,7 @@ pub struct Style {
     /// положение элемента в сетке родителя
     pub grid_col: Place,
     pub grid_row: Place,
-    pub custom: Rc<HashMap<String, String>>,
+    pub custom: Rc<vars::VarScope>,
 }
 
 impl Style {
@@ -339,7 +339,7 @@ impl Style {
             grid: None,
             grid_col: Place::default(),
             grid_row: Place::default(),
-            custom: Rc::new(HashMap::new()),
+            custom: Rc::new(vars::VarScope::default()),
         }
     }
     /// высота строки в пикселях
