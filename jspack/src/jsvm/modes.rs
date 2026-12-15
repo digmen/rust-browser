@@ -129,6 +129,9 @@ fn boot_dom(vm: &mut VM, args: &Args) -> V {
     let kh = vm.ks("__host"); vm.set_prop(&g, kh, h.clone());
     let ke = vm.ks("eval"); vm.set_prop(&g, ke, V::Nat(Nat::Eval));
     if let Err(m) = vm.run_source(include_str!("dom.js"), "prelude", false) { eprintln!("объекты браузера не поднялись: {}", m); print!("{}", vm.out); std::process::exit(1); }
+    // мост геометрии (8A1): функция раскладки только в режиме окна; без неё bridge оставляет прежнее поведение
+    if args.flag("--serve") { let kl = vm.ks("__layoutRect"); vm.set_prop(&g, kl, V::Nat(Nat::HostLayoutRect)); }
+    if let Err(m) = vm.run_source(include_str!("geometry_bridge.js"), "geometry", false) { eprintln!("мост геометрии не поднялся: {}", m); }
     h
 }
 
