@@ -39,6 +39,9 @@ pub fn compute_all(dom: &[Node], sheet: &Sheet, env: &Env) -> Vec<Style> {
     let mut cand = vec![];
     let chain = d.bloom_chain();
     let root = Style::initial();
+    // диагностика (RB_MEMSTAT): сколько раз копируется карта переменных и сколько записей в копиях
+    let stat = std::env::var_os("RB_MEMSTAT").is_some();
+    let (mut n_own, mut n_copied, mut max_vars) = (0usize, 0usize, 0usize);
     for e in 0..dom.len() {
         let nd = &dom[e];
         if !nd.is_el() {
@@ -93,6 +96,9 @@ pub fn compute_all(dom: &[Node], sheet: &Sheet, env: &Env) -> Vec<Style> {
             }
         }
         if own {
+            n_own += 1;
+            n_copied += custom.len() * 2;
+            max_vars = max_vars.max(custom.len());
             let snapshot = (*custom).clone();
             let keys: Vec<String> =
                 hits.iter().map(|h| decl(h).0).filter(|n| n.starts_with("--")).map(String::from).collect();
@@ -153,6 +159,15 @@ pub fn compute_all(dom: &[Node], sheet: &Sheet, env: &Env) -> Vec<Style> {
         }
         let st = compute(&map, parent, custom, env, nd);
         out.push(st);
+    }
+    if stat {
+        eprintln!(
+            "RB_CASCADE узлов={} с_своими_переменными={} записей_скопировано={} max_карта={}",
+            dom.len(),
+            n_own,
+            n_copied,
+            max_vars
+        );
     }
     out
 }
