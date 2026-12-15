@@ -25,6 +25,7 @@ mod clipboard;
 mod css_fetch;
 mod engine;
 mod fonts;
+mod geometry;
 mod images;
 mod input;
 mod loadbar;

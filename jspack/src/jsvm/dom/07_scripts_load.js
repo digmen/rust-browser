@@ -144,6 +144,8 @@ function serializeJ(n) {
   if (n[S.name] === 'template') s += serializeKids(n.content); else for (const c of kidsOf(n)) s += serializeJ(c);
   return s + '</' + n[S.name] + '>';
 }
+// мост геометрии (8A1): html документа и номер элемента в нём; serializeJ назначает номера data-jid
+Object.defineProperty(G, '__rbGeo', { configurable: true, value: function (el) { jidEls.length = 0; const html = serializeJ(document.documentElement); return [jidEls.indexOf(el), html]; } });
 host.frame = function () { jidEls.length = 0; return JSON.stringify({ url: PAGE.url, title: document.title, nav: navLog.splice(0), html: serializeJ(document.documentElement) }); };
 // отладка: выполнить выражение на живой странице (команда eval)
 host.eval = function (src) { try { return String(Function(src)()); } catch (e) { return 'ошибка: ' + e; } };

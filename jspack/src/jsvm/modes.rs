@@ -55,6 +55,8 @@ fn page_scripts(vm: &mut VM, cp: &mut Comp, st: &mut Stat, dir: &str, plain: boo
 fn open_page(vm: &mut VM, mut cp: Comp, args: &Args, dir: &str, live: bool) {
     let t0 = Instant::now();
     if args.flag("--serve") { PROG_T0.get_or_init(Instant::now); PROG_ON.store(true, std::sync::atomic::Ordering::Relaxed); }
+    // мост геометрии (8A1): скрипты страницы выполняются до serve(), поэтому флаг ставим здесь
+    if args.flag("--serve") { super::serve::SERVING.store(true, std::sync::atomic::Ordering::Relaxed); }
     let (html, page_url) = if live {
         // причина ошибки — последняя строка журнала: окно показывает её на странице ошибки
         // отправка формы: --post-type «тип тела» и --post-body «тело» (POST); иначе обычный переход по адресу
@@ -141,6 +143,9 @@ fn boot_dom(vm: &mut VM, args: &Args) -> V {
     let kh = vm.ks("__host"); vm.set_prop(&g, kh, h.clone());
     let ke = vm.ks("eval"); vm.set_prop(&g, ke, V::Nat(Nat::Eval));
     if let Err(m) = vm.run_source(DOM_JS, "prelude", false) { eprintln!("объекты браузера не поднялись: {}", m); print!("{}", vm.out); std::process::exit(1); }
+    // мост геометрии (8A1): функция раскладки только в режиме окна; без неё bridge оставляет прежнее поведение
+    if args.flag("--serve") { let kl = vm.ks("__layoutRect"); vm.set_prop(&g, kl, V::Nat(Nat::HostLayoutRect)); }
+    if let Err(m) = vm.run_source(include_str!("geometry_bridge.js"), "geometry", false) { eprintln!("мост геометрии не поднялся: {}", m); }
     h
 }
 

@@ -35,6 +35,8 @@ pub enum Message {
     Frame(RawFrame),
     Done,
     Prog(Progress),
+    /// запрос раскладки от движка: html документа (мост геометрии)
+    Layout(String),
 }
 
 /// Читает следующее сообщение движка. Непонятные и битые строки пропускаются.
@@ -55,6 +57,13 @@ pub fn read_message(r: &mut impl BufRead) -> Option<Message> {
                 Some(p) => return Some(Message::Prog(p)),
                 None => continue,
             }
+        }
+        if let Some(n) = l.strip_prefix("LAYOUT ").and_then(|x| x.parse::<usize>().ok()) {
+            let mut buf = vec![0u8; n + 1];
+            if r.read_exact(&mut buf).is_err() {
+                return None;
+            }
+            return Some(Message::Layout(String::from_utf8_lossy(&buf[..n]).into_owned()));
         }
         let Some(n) = l.strip_prefix("FRAME ").and_then(|x| x.parse::<usize>().ok()) else {
             continue;

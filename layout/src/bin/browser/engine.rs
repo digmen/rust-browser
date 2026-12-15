@@ -13,6 +13,7 @@ use std::hash::{Hash, Hasher};
 use std::io::{BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command as Process, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Как часто страница получает «ход времени» (таймеры, анимации), когда окно ничего не делает.
@@ -34,7 +35,8 @@ enum HoverSupport {
 
 pub struct PipeSource {
     child: Child,
-    stdin: ChildStdin,
+    // общая с потоком чтения: ответы на запросы раскладки уходят туда же
+    stdin: Arc<Mutex<ChildStdin>>,
     busy: bool,
     queue: Vec<Command>,
     sent_scroll: f32,
@@ -114,9 +116,10 @@ impl PipeSource {
                 jsvm.display()
             )
         })?;
-        let stdin = child.stdin.take().ok_or("у движка нет входа")?;
+        let stdin = Arc::new(Mutex::new(child.stdin.take().ok_or("у движка нет входа")?));
         let out = child.stdout.take().ok_or("у движка нет выхода")?;
-        std::thread::spawn(move || read_loop(out, sink));
+        let answer = stdin.clone();
+        std::thread::spawn(move || read_loop(out, sink, answer, viewport));
         // пока не пришёл первый кадр, движок занят загрузкой страницы
         Ok(PipeSource {
             child,
@@ -130,8 +133,11 @@ impl PipeSource {
     }
 
     fn write(&mut self, cmd: &Command) {
-        if writeln!(self.stdin, "{}", command_line(cmd)).is_ok() && self.stdin.flush().is_ok() {
-            self.busy = true;
+        let line = command_line(cmd);
+        if let Ok(mut s) = self.stdin.lock() {
+            if writeln!(s, "{line}").is_ok() && s.flush().is_ok() {
+                self.busy = true;
+            }
         }
     }
 }
@@ -197,7 +203,9 @@ impl PageSource for PipeSource {
 impl Drop for PipeSource {
     /// Движок всегда убирается вместе с источником: убить и дождаться, чтобы не оставалось зомби.
     fn drop(&mut self) {
-        let _ = writeln!(self.stdin, "quit");
+        if let Ok(mut s) = self.stdin.lock() {
+            let _ = writeln!(s, "quit");
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -211,20 +219,31 @@ fn digest(f: &crate::protocol::RawFrame) -> u64 {
 
 /// Поток чтения: разбирает сообщения движка; кадр сразу превращается в `Page` (разбор html, стили).
 /// Кадр, ничем не отличающийся от предыдущего, окну не передаётся: сцену заново строить незачем.
-fn read_loop(out: ChildStdout, sink: impl Fn(Event)) {
+fn read_loop(out: ChildStdout, sink: impl Fn(Event), answer: Arc<Mutex<ChildStdin>>, viewport: (f64, f64)) {
     let mut reader = BufReader::new(out);
     let mut css: HashMap<String, String> = HashMap::new();
     let mut last: Option<u64> = None;
+    let mut url = String::new();
+    let mut fonts: Option<layout::layout::Fonts> = None;
     while let Some(msg) = read_message(&mut reader) {
         match msg {
             Message::Done => sink(Event::Done),
             Message::Prog(p) => sink(Event::Prog(p)),
+            Message::Layout(html) => {
+                // раскладка по html движка: ответ уходит в его stdin (мост геометрии, 8A1)
+                let reply = crate::geometry::reply(&html, &url, &mut css, &mut fonts, viewport);
+                if let Ok(mut s) = answer.lock() {
+                    let _ = s.write_all(reply.as_bytes());
+                    let _ = s.flush();
+                }
+            }
             Message::Frame(f) => {
                 let d = digest(&f);
                 if f.nav.is_empty() && last == Some(d) {
                     continue;
                 }
                 last = Some(d);
+                url = f.url.clone();
                 let dom = layout::html::parse(&f.html);
                 let list = css_fetch::stylesheets(&dom, &f.url, &mut css);
                 sink(Event::Frame(Frame {
