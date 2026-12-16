@@ -19,7 +19,7 @@
 # Старые файлы last.txt и fails.txt рядом с run.py пишутся только в старом режиме (без --shard и --all).
 # Переменные: T262, JSVM, TMO (20), JOBS (4), LIMIT, MODMODE, STRICT=1 (второй проход в строгом режиме).
 # Таймаут повторяется один раз (JOBS/2 процессов): итоговый статус — от повтора. PANIC — паника или аварийная остановка (сигнал).
-# $262.detachArrayBuffer и $262.createRealm не поддержаны: заглушка печатает метку и бросает ошибку;
+# $262.createRealm не поддержан (detachArrayBuffer — через ArrayBuffer.prototype.transfer): заглушка печатает метку и бросает ошибку;
 # тест, который из-за этого упал, получает SKIP (причина «не поддержано: …»), а не FAIL. Прошедший тест остаётся PASS.
 import os, re, subprocess, sys, tempfile, collections, json, time
 from concurrent.futures import ThreadPoolExecutor
@@ -48,7 +48,7 @@ UNSUPPORTED_MARK = 'Test262:Unsupported:'
 SHIM = r"""
 globalThis.print = function (s) { console.log(String(s)); };
 var $262 = { global: globalThis, gc: function () {}, evalScript: function (s) { return (0, eval)(String(s)); },
-  detachArrayBuffer: function () { console.log('Test262:Unsupported:detachArrayBuffer'); throw new Error('$262.detachArrayBuffer не поддержано'); },
+  detachArrayBuffer: function (b) { b.transfer(); },
   createRealm: function () { console.log('Test262:Unsupported:createRealm'); throw new Error('$262.createRealm не поддержано'); }, agent: {} };
 """
 STATUSES = ['PASS', 'FAIL', 'TIMEOUT', 'PANIC', 'SKIP']
