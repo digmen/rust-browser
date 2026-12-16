@@ -8,6 +8,10 @@ use crate::layout::{face_of, face_with, Rect, F_EMOJI, F_FALLBACK};
 use ab_glyph::{point, Font, FontVec, GlyphId, PxScale, ScaleFont};
 use unicode_segmentation::UnicodeSegmentation;
 
+/// Предел маски одного глифа (сторона и площадь в пикселях): больше — глиф не рисуем, чтобы не зависнуть и не съесть память.
+const MAX_GLYPH_SIDE: usize = 1 << 14;
+const MAX_GLYPH_PIXELS: usize = 1 << 24;
+
 /// Единица рисования: обычный символ или цветной глиф (символ или целый кластер: флаг, клавиша, оттенок, ZWJ).
 enum Unit {
     Ch(char),
@@ -138,6 +142,10 @@ impl Canvas<'_> {
                     Some(og) => {
                         let bb = og.px_bounds();
                         let (w, h) = (bb.width() as usize, bb.height() as usize);
+                        // глиф размером с экран и больше (font-size в 1e35px и т.п.): не строим гигантскую маску, рисуем без него
+                        if w == 0 || h == 0 || w > MAX_GLYPH_SIDE || h > MAX_GLYPH_SIDE || w * h > MAX_GLYPH_PIXELS {
+                            return (0, 0, 0, 0, vec![]);
+                        }
                         let mut bmp = vec![0u8; w * h];
                         og.draw(|x, y, c| {
                             let i = y as usize * w + x as usize;
