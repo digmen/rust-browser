@@ -112,7 +112,8 @@ impl Comp {
             let n = n.to_string();
             let id = self.name(&n);
             let blocked = self.pnames.get(&lvl).map_or(false, |p| p.contains(&n)) || self.active.iter().any(|&(l, i)| l == lvl && i == id);
-            let tgt = if blocked { None } else { self.resolve(&n) };
+            // не нашлось var-объявления (eval): копия уходит в глобальный объект, как и запись по имени
+            let tgt = if blocked { None } else { Some(self.resolve(&n).unwrap_or((u32::MAX, id))) };
             self.acopy.push((lvl, n, tgt));
         }
     }
@@ -320,7 +321,7 @@ impl Comp {
                 let lvl = self.fs.len() - 1;
                 let n = s["id"]["name"].as_str().unwrap_or("").to_string();
                 let tgt = self.acopy.iter().rev().find(|e| e.0 == lvl && e.1 == n).and_then(|e| e.2);
-                if let Some((d, x)) = tgt { self.load(&n); if d == 0 { self.e(Op::Store, x); } else { self.e(Op::StoreUp, d << 16 | x); } }
+                if let Some((d, x)) = tgt { self.load(&n); if d == u32::MAX { self.f().code.push(Ins { op: Op::GSet, a: x, b: 0 }); } else if d == 0 { self.e(Op::Store, x); } else { self.e(Op::StoreUp, d << 16 | x); } }
             }
             "EmptyStatement" | "DebuggerStatement" => {}
             _ => self.bad(s, false),
