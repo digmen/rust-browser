@@ -621,6 +621,12 @@ fn paint_props(map: &HashMap<String, String>, s: &mut Style, c: &Ctx) {
     if let Some(v) = map.get("opacity").and_then(|v| parse_num(v, &c)) {
         s.opacity = v;
     }
+    if let Some(v) = map.get("filter") {
+        s.filter = super::effects::parse_filter(v, &c);
+    }
+    if let Some(v) = map.get("clip-path") {
+        s.clip_path = super::effects::parse_clip(v, &c);
+    }
     if let Some(v) = map.get("box-shadow") {
         s.shadows = super::shadow::parse(v, &c, s.color);
     }

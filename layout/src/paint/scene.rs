@@ -3,6 +3,7 @@
 use super::image::Img;
 use crate::layout::{Fonts, Rect, L};
 use crate::style::xform::{mul, Mat};
+use crate::style::effects::{ClipShape, Filter};
 use crate::style::{Pos, Style};
 use std::collections::HashMap;
 use crate::{css, style, Page};
@@ -95,6 +96,31 @@ pub struct View {
 }
 
 const NO_SCROLLER: usize = usize::MAX;
+/// нет группы композитинга
+pub const NO_GROUP: usize = usize::MAX;
+
+/// Группа композитинга: элемент с прозрачностью, filter, clip-path или обрезкой скруглением рисуется отдельно
+/// и накладывается на родителя целиком. `r` — рамка коробки, `ext` — объединение всего содержимого группы.
+#[derive(Clone, Debug)]
+pub struct Group {
+    pub parent: usize,
+    pub r: Rect,
+    pub ext: Rect,
+    pub fixed: bool,
+    pub opacity: f32,
+    pub filter: Filter,
+    pub clip: Option<ClipShape>,
+    /// скругление углов [левый-верхний, правый-верхний, правый-нижний, левый-нижний] для overflow с radius
+    pub round: Option<[f32; 4]>,
+}
+
+fn join(a: Rect, b: Rect) -> Rect {
+    let x0 = a.x.min(b.x);
+    let y0 = a.y.min(b.y);
+    let x1 = (a.x + a.w).max(b.x + b.w);
+    let y1 = (a.y + a.h).max(b.y + b.h);
+    Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+}
 
 /// `top` прилипшего элемента в пикселях (`None` — `auto` или проценты: прилипания нет).
 fn sticky_top(s: &Style) -> Option<f32> {
@@ -178,6 +204,11 @@ pub struct Scene {
     pub scrollers: Vec<Scroller>,
     /// есть прилипший элемент, зависящий от прокрутки страницы: при её смене сцену надо строить заново
     pub sticky: bool,
+    /// группы композитинга (порядок — обхода дерева)
+    pub groups: Vec<Group>,
+    /// группа каждой коробки (по порядку items) и каждого текста (по порядку texts)
+    pub igrp: Vec<usize>,
+    pub tgrp: Vec<usize>,
 }
 
 /// `<input type=submit|button|reset>`: рисуется как кнопка, надпись по центру.
@@ -305,12 +336,16 @@ pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
     let mut cs = vec![0.0f32; n];
     let mut sa = vec![NO_SCROLLER; n];
     let mut sticky = false;
+    let mut node_grp = vec![NO_GROUP; n];
+    let mut groups: Vec<Group> = vec![];
+    let mut tg: Vec<usize> = vec![];
     for i in 0..n {
         let par = dom[i].parent;
         let (pa, pc, pf, pl) =
             if par == i || i == 0 { (1.0, big, false, 0) } else { (alpha[par], clip[par], fixed[par], layer[par]) };
         let s = &st[i];
-        alpha[i] = pa * if dom[i].is_el() { s.opacity } else { 1.0 };
+        // прозрачность не множится по дереву: её применяет группа композитинга целиком
+        alpha[i] = pa;
         fixed[i] = pf || (dom[i].is_el() && s.position == Pos::Fixed);
         layer[i] = if dom[i].is_el() && s.position != Pos::Static && s.z != 0 {
             // z-index внутри уже поднятого предка остаётся в его слое (порядок по дереву): иначе
@@ -378,6 +413,32 @@ pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
             }
         }
         let r = Rect { y: r0.y + sh[i], ..r0 };
+        // группа композитинга: прозрачность, filter, clip-path и обрезка скруглением
+        let gparent = if root { NO_GROUP } else { node_grp[par] };
+        let rounded = dom[i].is_el()
+            && s.overflow_hidden
+            && !matches!(dom[i].tag.as_str(), "html" | "body")
+            && s.radius.iter().any(|&v| v != 0.0);
+        if dom[i].is_el() && (s.opacity < 1.0 || s.filter != Filter::default() || s.clip_path.is_some() || rounded) {
+            node_grp[i] = groups.len();
+            groups.push(Group {
+                parent: gparent,
+                r,
+                ext: r,
+                fixed: fixed[i],
+                opacity: s.opacity,
+                filter: s.filter,
+                clip: s.clip_path.clone(),
+                round: rounded.then(|| s.radius.map(|v| if v < 0.0 { -v * r.w.min(r.h) } else { v })),
+            });
+        } else {
+            node_grp[i] = gparent;
+        }
+        let mut g = node_grp[i];
+        while g != NO_GROUP {
+            groups[g].ext = join(groups[g].ext, r);
+            g = groups[g].parent;
+        }
         if dom[i].is_el() && geo[i].flags & (GEO_NONE | GEO_CONTENTS) == 0 {
             geo[i].rect = Some(r);
             geo[i].flags &= !GEO_NOBOX;
@@ -482,6 +543,7 @@ pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
         }
         let p = dom[t.node].parent;
         let tr = xform_text(&xf[p], Rect { x: t.x, y: t.y, w: t.w, h: t.h }, s.font_size);
+        tg.push(node_grp[p]);
         texts.push((
             layer[p],
             k,
@@ -519,7 +581,13 @@ pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
     idx.sort_by_key(|&k| (order[k], k));
     let mut taken: Vec<Option<_>> = items.into_iter().map(Some).collect();
     let items: Vec<_> = idx.into_iter().map(|k| taken[k].take().unwrap()).collect();
-    texts.sort_by_key(|x| (x.0, x.1));
+    let igrp: Vec<usize> = items.iter().map(|x| node_grp.get(x.1).copied().unwrap_or(NO_GROUP)).collect();
+    // текст формы и маркеры без своей группы: группа NO_GROUP
+    tg.resize(texts.len(), NO_GROUP);
+    let mut tp: Vec<(usize, (i32, usize, Txt))> = tg.into_iter().zip(texts).collect();
+    tp.sort_by_key(|x| (x.1 .0, x.1 .1));
+    let tgrp: Vec<usize> = tp.iter().map(|x| x.0).collect();
+    let texts: Vec<(i32, usize, Txt)> = tp.into_iter().map(|x| x.1).collect();
     let root_bg = ["html", "body", "ytd-app"]
         .iter()
         .filter_map(|t| dom.iter().position(|d| d.tag == *t))
@@ -540,7 +608,7 @@ pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
         eprintln!("  фазы: псевдо {:.1} каскад {:.1} раскладка {:.1} сцена {:.1} мс", t_ps.as_secs_f64()*1e3, (t_st-t_ps).as_secs_f64()*1e3, (t_l-t_st).as_secs_f64()*1e3, (t0.elapsed()-t_l).as_secs_f64()*1e3);
     }
     crate::memtrace::mark("сцена: коробки и текст готовы");
-    Scene { geo, items, texts, h, canvas: root_bg, hits, ids, scrollers, sticky }
+    Scene { geo, items, texts, h, canvas: root_bg, hits, ids, scrollers, sticky, groups, igrp, tgrp }
 }
 
 impl Scene {

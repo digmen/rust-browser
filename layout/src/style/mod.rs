@@ -6,6 +6,7 @@
 
 mod cascade;
 mod compute;
+pub mod effects;
 mod gradient;
 mod grid;
 mod hints;
@@ -273,6 +274,8 @@ pub struct Style {
     pub tr: Option<(Val, Val)>,
     pub line_clamp: u32,
     pub opacity: f32,
+    pub filter: effects::Filter,
+    pub clip_path: Option<effects::ClipShape>,
     pub shadows: Vec<Shadow>,
     /// контур `outline`; `None` — контура нет
     pub outline: Option<Outline>,
@@ -356,6 +359,8 @@ impl Style {
             tr: None,
             line_clamp: 0,
             opacity: 1.0,
+            filter: effects::Filter::default(),
+            clip_path: None,
             shadows: vec![],
             outline: None,
             xform: None,
