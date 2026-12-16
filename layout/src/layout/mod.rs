@@ -11,25 +11,13 @@ mod ellipsis;
 /// Без кернинга слова шире, чем в Chrome, и сдвиг копится по строке. Значения кешируются по паре глифов.
 pub(crate) mod kern {
     use ab_glyph::{Font, FontVec, GlyphId};
-    use std::cell::RefCell;
-    use std::collections::HashMap;
     use ttf_parser::gpos::{PairAdjustment, PositioningSubtable};
     use ttf_parser::{GlyphId as TGlyph, Tag};
 
-    thread_local! {
-        /// (адрес данных шрифта, левый глиф, правый глиф) -> кернинг в единицах шрифта
-        static CACHE: RefCell<HashMap<(usize, u16, u16), i32>> = RefCell::new(HashMap::new());
-    }
-
     /// Кернинг пары `a`, `b` в единицах шрифта (отрицательный — буквы сближаются).
+    /// Без кэша: адрес данных шрифта не годится как ключ (освобождённый шрифт отдаёт адрес новому).
     pub(crate) fn kern_units(f: &FontVec, a: GlyphId, b: GlyphId) -> i32 {
-        let key = (f.as_slice().as_ptr() as usize, a.0, b.0);
-        if let Some(v) = CACHE.with(|c| c.borrow().get(&key).copied()) {
-            return v;
-        }
-        let v = gpos_pair(f.as_slice(), a.0, b.0).unwrap_or_else(|| f.kern_unscaled(a, b) as i32);
-        CACHE.with(|c| c.borrow_mut().insert(key, v));
-        v
+        gpos_pair(f.as_slice(), a.0, b.0).unwrap_or_else(|| f.kern_unscaled(a, b) as i32)
     }
 
     /// Кернинг из GPOS. `None` — таблицы нет или пара в ней не встречается.
