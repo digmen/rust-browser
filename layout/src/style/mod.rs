@@ -140,12 +140,13 @@ pub enum Pos {
 }
 
 /// Значение `line_height` для `normal` (отрицательное — множитель кегля; это число так не задают).
-pub const LH_NORMAL: f32 = -1.149;
+/// Отдельное значение, а не отрицательное число: `line-height: 1.149` тоже даёт -1.149 и не должно считаться `normal`.
+pub const LH_NORMAL: f32 = -1.0e30;
 
 /// Метрики `line-height: normal` в долях кегля: (ascent, descent, lineGap) из таблицы hhea файла системного шрифта.
 /// Основной шрифт и Arial — как раньше; у остальных семейств свои (Verdana 1.215, Tahoma 1.207, Georgia 1.139…).
 fn normal_metrics(fam: u8) -> (f32, f32, f32) {
-    use crate::layout::{FAM_GEORGIA, FAM_MONO, FAM_SERIF, FAM_TAHOMA, FAM_TREBUCHET, FAM_VERDANA};
+    use crate::layout::{FAM_ARIAL, FAM_GEORGIA, FAM_MONO, FAM_SERIF, FAM_TAHOMA, FAM_TREBUCHET, FAM_VERDANA};
     const U: f32 = 2048.0;
     // веб-шрифт страницы: его собственные метрики (Chrome берёт их из файла, а не из Arial)
     if fam >= crate::fontreg::FIRST {
@@ -160,7 +161,9 @@ fn normal_metrics(fam: u8) -> (f32, f32, f32) {
         FAM_TREBUCHET => (1923.0 / U, 455.0 / U, 0.0),
         FAM_SERIF => (1825.0 / U, 443.0 / U, 87.0 / U),
         FAM_MONO => (1705.0 / U, 615.0 / U, 0.0),
-        _ => (0.9053, 0.2119, 0.0327),
+        FAM_ARIAL => (1854.0 / U, 434.0 / U, 67.0 / U),
+        // основной шрифт окна: Roboto (hhea 1900 / -500 из 2048, lineGap 0), как в Chrome
+        _ => (1900.0 / U, 500.0 / U, 0.0),
     }
 }
 
@@ -394,6 +397,25 @@ impl Style {
         } else {
             self.line_height
         }
+    }
+    /// Целые ascent и descent шрифта, как их округляет Chrome.
+    pub fn ascent_descent(&self) -> (f32, f32) {
+        let fs = self.font_size;
+        let (a, d, _) = normal_metrics(self.fam);
+        ((fs * a).round(), (fs * d).round())
+    }
+    /// Подъём и спуск строчного блока относительно базовой линии: half-leading делится, как в Chrome (сторона над линией — floor).
+    pub fn above_below(&self) -> (f32, f32) {
+        let l = self.lh();
+        let (a, d) = self.ascent_descent();
+        let above = a + ((l - (a + d)) / 2.0).floor();
+        (above, l - above)
+    }
+    /// `y` текста для отрисовки (высота `lh()`), при котором растеризатор ставит базовую линию в `base`.
+    pub fn paint_top_for_baseline(&self, base: f32) -> f32 {
+        let fs = self.font_size;
+        let (a, d, _) = normal_metrics(self.fam);
+        base - self.lh() / 2.0 - fs * (a - d) / 2.0
     }
     pub fn out_of_flow(&self) -> bool {
         matches!(self.position, Pos::Absolute | Pos::Fixed)
