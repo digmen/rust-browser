@@ -150,10 +150,14 @@ pub(super) fn new_vm() -> VM {
     // прототипы встроенных итераторов с разными toStringTag: Array/String/Map/Set/RegExp String
     let tt = vm.ks("\u{1}Symbol.toStringTag");
     let base = vm.pr.iter.clone();
-    for tag in ["Array Iterator", "String Iterator", "Map Iterator", "Set Iterator", "RegExp String Iterator"] {
-        let p = if tag == "Array Iterator" { base.clone() } else { new_o(&base, Kind::Plain) };
+    // у Iterator.prototype toStringTag — аксессор (iterator_helpers.rs), поэтому у каждого итератора свой прототип
+    for tag in ["Array Iterator", "String Iterator", "Map Iterator", "Set Iterator", "RegExp String Iterator", "Iterator Helper"] {
+        let p = new_o(&base, Kind::Plain);
         vm.define_own(&p, tt, V::S(tag.into()), true); if let V::O(m) = &p { m.borrow_mut().set_flag(tt, RO_BIT, true); } vm.itp.push(p);
     }
+    // itp[6]: %WrapForValidIteratorPrototype% (Iterator.from), без своего toStringTag
+    let wp = new_o(&base, Kind::Plain); vm.itp.push(wp);
+    vm.iter_helper_protos();
     { let nk = vm.kk.next; let p = vm.itp[4].clone(); vm.nat_names.entry(Nat::ReStrNext).or_insert(nk); vm.define_own(&p, nk, V::Nat(Nat::ReStrNext), true); }
     vm
 }

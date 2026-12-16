@@ -24,4 +24,5 @@ pub(super) enum Nat {
     HostParse, HostExec, HostExecModule, HostImportMap, HostFetch, HostFetchAsync, HostConstruct, HostSetProto, HostLayoutRect, Eval, ImportMeta, ImportDyn, ImportRun,
     BigCtor, BigToString, BigValueOf, BigAsN(bool),
     GenNext(u8), AsyncStep(bool), AgStep(bool), AgRet(bool), StrRaw, ProxyCtor, ProxyRevocable, ProxyRevoke,
+    IterCtor, IterM(u8), IterF(u8), IterAcc(u8), HelpNext(u8),
 }
