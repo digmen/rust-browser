@@ -77,7 +77,8 @@ impl Scan<'_> {
 /// Перо: текущая точка, начало подконтура и последние опорные точки для `S` и `T`.
 #[derive(Default)]
 struct Pen {
-    polys: Vec<Vec<Pt>>,
+    /// готовые контуры: точки и признак замкнутости (был ли Z)
+    polys: Vec<(Vec<Pt>, bool)>,
     cur: Vec<Pt>,
     x: f32,
     y: f32,
@@ -92,8 +93,11 @@ impl Pen {
         (self.x, self.y)
     }
     fn flush(&mut self) {
+        self.flush_as(false);
+    }
+    fn flush_as(&mut self, closed: bool) {
         if !self.cur.is_empty() {
-            self.polys.push(std::mem::take(&mut self.cur));
+            self.polys.push((std::mem::take(&mut self.cur), closed));
         }
     }
     fn begin_if_empty(&mut self) {
@@ -114,7 +118,7 @@ impl Pen {
         (self.last_c, self.last_q) = (None, None);
     }
     fn close(&mut self) {
-        self.flush();
+        self.flush_as(true);
         (self.x, self.y) = (self.sx, self.sy);
         (self.last_c, self.last_q) = (None, None);
     }
@@ -209,7 +213,7 @@ impl Pen {
 }
 
 /// Контур path `d` → ломаные (кривые и дуги разбиваются на отрезки).
-pub fn path(d: &str) -> Vec<Vec<Pt>> {
+pub fn path(d: &str) -> Vec<(Vec<Pt>, bool)> {
     let mut sc = Scan { s: d, i: 0 };
     let mut pen = Pen::default();
     let mut cmd = b'M';
