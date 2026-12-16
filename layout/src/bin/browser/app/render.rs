@@ -112,9 +112,15 @@ impl App {
         let (bar_buf, page_buf) = buf.split_at_mut(bar_px as usize * pw as usize);
         let mut cv = Canvas { buf: page_buf, w: pw as i32, h: (ph - bar_px) as i32, sc };
         let tf = &mut self.type_faces;
+        // паника в рисовании страницы не должна валить окно: кадр без страницы, дальше показываем страницу ошибки
+        let mut paint_failed = false;
         if let Some(scene) = &self.scene {
             self.scroll = self.scroll.clamp(0.0, (scene.h - vh).max(0.0));
-            cv.paint_with(scene, self.scroll, &tf.regular, &tf.bold, &tf.metrics.extra, &mut tf.glyphs, &self.images);
+            let scroll = self.scroll;
+            let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                cv.paint_with(scene, scroll, &tf.regular, &tf.bold, &tf.metrics.extra, &mut tf.glyphs, &self.images);
+            }));
+            paint_failed = drawn.is_err();
         } else {
             cv.buf.fill(0xffffff);
         }
@@ -150,6 +156,17 @@ impl App {
         if let Err(e) = buf.present() {
             eprintln!("не удалось показать кадр: {e}");
         }
+        if paint_failed {
+            self.on_paint_failed();
+        }
+    }
+
+    /// Рисование страницы упало: сцену отбрасываем и показываем страницу ошибки вместо неё. Окно живёт дальше.
+    fn on_paint_failed(&mut self) {
+        eprintln!("ошибка отрисовки страницы: показываем страницу ошибки, окно продолжает работу");
+        self.scene = None;
+        let url = self.url.clone();
+        self.show_error(crate::source::error_frame(&url, "страницу не удалось отрисовать"));
     }
 }
 
