@@ -326,7 +326,6 @@ impl<'a> L<'a> {
             }
             return 0.0;
         }
-        let strut = st[blk].lh();
         let pw = |p: &Pc| match p {
             Pc::Word { w, .. } | Pc::Space { w } => *w,
             Pc::Atom { w, m, .. } => w + m[1] + m[3],
@@ -413,14 +412,22 @@ impl<'a> L<'a> {
         let mut open: Vec<usize> = vec![];
         let align = st[blk].text_align;
         for &(a, b, lw) in &lines {
-            let mut lh = strut;
+            // строка по базовой линии: strut блока и слова дают подъём над линией и спуск под ней
+            let (mut up, mut down) = st[blk].above_below();
+            let mut atom_h = 0.0f32;
             for p in &pcs[a..b] {
                 match p {
-                    Pc::Word { node, .. } => lh = lh.max(st[*node].lh()),
-                    Pc::Atom { h, m, .. } => lh = lh.max(h + m[0] + m[2]),
+                    Pc::Word { node, .. } => {
+                        let (u, d) = st[*node].above_below();
+                        up = up.max(u);
+                        down = down.max(d);
+                    }
+                    Pc::Atom { h, m, .. } => atom_h = atom_h.max(h + m[0] + m[2]),
                     _ => {}
                 }
             }
+            let lh = (up + down).max(atom_h);
+            let base = y + up;
             let mut x = cx
                 + match align {
                     1 | 3 => ((cw - lw) / 2.0).max(0.0),
@@ -453,16 +460,17 @@ impl<'a> L<'a> {
                     Pc::Word { t, w, node } => {
                         at_start = false;
                         let th = st[*node].lh();
-                        let ty = y + (lh - th) / 2.0;
+                        let ty = st[*node].paint_top_for_baseline(base);
+                        let (ca, cd) = st[*node].ascent_descent();
                         if !self.measure {
                             self.texts.push(TextFrag { node: *node, x, y: ty, w: *w, h: th, text: t.clone() });
                         }
                         for &o in &open {
-                            let e = boxes.entry(o).or_insert((x, ty, x + w, ty + th));
+                            let e = boxes.entry(o).or_insert((x, base - ca, x + w, base + cd));
                             e.0 = e.0.min(x);
-                            e.1 = e.1.min(ty);
+                            e.1 = e.1.min(base - ca);
                             e.2 = e.2.max(x + w);
-                            e.3 = e.3.max(ty + th);
+                            e.3 = e.3.max(base + cd);
                         }
                         x += w;
                     }
@@ -484,7 +492,8 @@ impl<'a> L<'a> {
                     }
                     Pc::Open(k, e) => {
                         open.push(*k);
-                        boxes.entry(*k).or_insert((x, y, x, y + st[*k].lh().min(lh)));
+                        let (ca, cd) = st[*k].ascent_descent();
+                        boxes.entry(*k).or_insert((x, base - ca, x, base + cd));
                         x += e;
                     }
                     Pc::Close(k, e) => {
