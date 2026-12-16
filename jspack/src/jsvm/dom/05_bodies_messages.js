@@ -255,9 +255,24 @@ def(Blob.prototype, {
 });
 iface('File', Blob, function File(parts, name, o) { Blob.call(this, parts, o); this.name = String(name); this.lastModified = o && o.lastModified !== undefined ? Number(o.lastModified) : Date.now(); this.webkitRelativePath = ''; });
 function fdVal(v, fn) { if (v instanceof Blob) { if (v instanceof G.File && fn === undefined) return v; return new G.File([v], fn !== undefined ? String(fn) : v instanceof G.File ? v.name : 'blob', { type: v.type }); } return String(v); }
-const FormData = iface('FormData', null, function FormData() { hide(this, '_l', []); });
+// new FormData(form): поля формы как их отправил бы браузер (без отключённых, без кнопок, без невыбранных галочек/переключателей)
+function fdFromForm(fd, form) {
+  if (!form || form.localName !== 'form') throw new TypeError("Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.");
+  for (const el of form.querySelectorAll('input,select,textarea')) {
+    const name = el.getAttribute('name'); if (!name || el.disabled) continue;
+    if (el.localName === 'select') { for (const o of el.querySelectorAll('option')) if (o.selected) fd._l.push([name, String(o.value)]); continue; }
+    if (el.localName === 'textarea') { fd._l.push([name, String(el.value)]); continue; }
+    const t = el.type;
+    if (t === 'submit' || t === 'button' || t === 'reset' || t === 'image' || t === 'file') continue;
+    if ((t === 'checkbox' || t === 'radio') && !el.checked) continue;
+    fd._l.push([name, t === 'checkbox' || t === 'radio' ? (el.getAttribute('value') === null ? 'on' : String(el.value)) : String(el.value)]);
+  }
+}
+const FormData = iface('FormData', null, function FormData(form) { hide(this, '_l', []); if (form !== undefined) fdFromForm(this, form); });
 def(FormData.prototype, { append(k, v, fn) { this._l.push([String(k), fdVal(v, fn)]); }, set(k, v, fn) { k = String(k); const i = this._l.findIndex(y => y[0] === k); if (i < 0) { this.append(k, v, fn); return; } this._l[i] = [k, fdVal(v, fn)]; this._l = this._l.filter((y, j) => y[0] !== k || j === i); }, get(k) { const x = this._l.find(y => y[0] === String(k)); return x ? x[1] : null; }, getAll(k) { return this._l.filter(y => y[0] === String(k)).map(y => y[1]); }, has(k) { return this._l.some(y => y[0] === String(k)); }, delete(k) { this._l = this._l.filter(y => y[0] !== String(k)); }, forEach(f, th) { for (const [k, v] of this._l) f.call(th, v, k, this); }, entries() { return this._l.map(x => x.slice())[Symbol.iterator](); }, keys() { return this._l.map(x => x[0])[Symbol.iterator](); }, values() { return this._l.map(x => x[1])[Symbol.iterator](); } });
 FormData.prototype[Symbol.iterator] = FormData.prototype.entries;
+iface('FileList', null); // тип для проверок instanceof; список файлов пока всегда пуст (input.files)
+iface('Permissions', null); iface('Clipboard', null); // типы для instanceof; сами объекты navigator.permissions и navigator.clipboard уже есть
 const FileReader = iface('FileReader', EventTarget, function FileReader() { this.readyState = 0; this.result = null; this.error = null; });
 onProps(FileReader.prototype, ['load', 'error', 'loadend', 'loadstart', 'progress', 'abort']);
 for (const [k, v] of [['EMPTY', 0], ['LOADING', 1], ['DONE', 2]]) { FileReader[k] = v; FileReader.prototype[k] = v; }

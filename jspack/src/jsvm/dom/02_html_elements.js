@@ -123,6 +123,8 @@ function reflect(proto, list, kind) {
 reflect(HTMLElement.prototype, ['title', 'lang', 'dir', 'accessKey', 'autocapitalize', 'nonce', 'enterKeyHint', 'inputMode', 'popover']);
 reflect(HTMLElement.prototype, ['hidden', 'inert', 'autofocus', ['draggableAttr', 'draggable']], 'bool');
 reflect(HTMLElement.prototype, [['tabIndex', 'tabindex']], 'int');
+// ARIA-свойства и role: отражают атрибуты aria-* (скрипты читают el.ariaLabel, el.role)
+reflect(HTMLElement.prototype, [['role', 'role'], ['ariaLabel', 'aria-label'], ['ariaHidden', 'aria-hidden'], ['ariaExpanded', 'aria-expanded'], ['ariaPressed', 'aria-pressed'], ['ariaSelected', 'aria-selected'], ['ariaChecked', 'aria-checked'], ['ariaDisabled', 'aria-disabled'], ['ariaDescribedBy', 'aria-describedby'], ['ariaLabelledBy', 'aria-labelledby'], ['ariaControls', 'aria-controls'], ['ariaCurrent', 'aria-current'], ['ariaLevel', 'aria-level'], ['ariaValueNow', 'aria-valuenow'], ['ariaValueText', 'aria-valuetext'], ['ariaPlaceholder', 'aria-placeholder']]);
 const clicking = new WeakSet();
 def(HTMLElement.prototype, {
   get style() { let s = this[S.style]; if (!s) { s = mkStyle(this); hide(this, S.style, s); } return s; },
@@ -143,13 +145,18 @@ def(HTMLElement.prototype, {
   attachInternals() { return { setFormValue() {}, setValidity() {}, states: new Set(), form: null, labels: [], role: null, ariaLabel: null }; },
   showPopover() {}, hidePopover() {}, togglePopover() { return false; },
 });
+// dataset: любое имя читает и пишет атрибут data-*, в том числе новое (раньше новое свойство жило только в объекте)
+const dsAttr = k => 'data-' + k.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
+const dsKey = n => n.slice(5).replace(/-([a-z])/g, (m, c) => c.toUpperCase());
 function mkDataset(el) {
-  const o = Object.create(DOMStringMap.prototype);
-  for (const a of el[S.attrs]) if (a.n.startsWith('data-')) {
-    const k = a.n.slice(5).replace(/-([a-z])/g, (m, c) => c.toUpperCase()); const n = a.n;
-    Object.defineProperty(o, k, { get() { return attrGet(el, n); }, set(v) { attrSet(el, n, v); }, enumerable: true, configurable: true });
-  }
-  return o;
+  return new Proxy(Object.create(DOMStringMap.prototype), {
+    get(t, k, r) { if (typeof k !== 'string') return Reflect.get(t, k, r); const v = attrGet(el, dsAttr(k)); return v === null ? undefined : v; },
+    set(t, k, v) { if (typeof k !== 'string') return Reflect.set(t, k, v); attrSet(el, dsAttr(k), String(v)); return true; },
+    has(t, k) { return typeof k === 'string' ? attrGet(el, dsAttr(k)) !== null : Reflect.has(t, k); },
+    deleteProperty(t, k) { if (typeof k === 'string') attrDel(el, dsAttr(k)); return true; },
+    ownKeys() { return el[S.attrs].filter(a => a.n.startsWith('data-')).map(a => dsKey(a.n)); },
+    getOwnPropertyDescriptor(t, k) { if (typeof k !== 'string') return undefined; const v = attrGet(el, dsAttr(k)); return v === null ? undefined : { value: v, writable: true, enumerable: true, configurable: true }; },
+  });
 }
 const DOMStringMap = iface('DOMStringMap', null);
 // классы конкретных тегов
@@ -191,8 +198,12 @@ function imgLoad(img) { img._done = false; const src = attrGet(img, 'src'); if (
 // картинки скачивает и рисует окно; движку размер неизвестен — считаем превью 16:9
 G.Image = setName(function Image(w, h) { const i = document.createElement('img'); if (w !== undefined) i.width = w; if (h !== undefined) i.height = h; return i; }, 'Image');
 G.Image.prototype = HTMLImageElement.prototype;
-const formish = { get form() { return this.closest('form'); }, get labels() { return mkList(NodeList, []); }, get validity() { return { valid: true, valueMissing: false, typeMismatch: false, patternMismatch: false, tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false, customError: false }; },
-  get validationMessage() { return ''; }, get willValidate() { return true; }, checkValidity() { return true; }, reportValidity() { return true; }, setCustomValidity() {} };
+// проверка формы: единственный учитываемый признак — required у пустого поля (или снятой галочки)
+const vMissing = el => !!el.required && !el.disabled && (el.type === 'checkbox' || el.type === 'radio' ? !el.checked : el.value === '');
+const formish = { get form() { return this.closest('form'); }, get labels() { return mkList(NodeList, []); },
+  get validity() { const m = vMissing(this); return { valid: !m, valueMissing: m, typeMismatch: false, patternMismatch: false, tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false, customError: false }; },
+  get validationMessage() { return vMissing(this) ? 'Заполните это поле.' : ''; }, get willValidate() { return !this.disabled; },
+  checkValidity() { const ok = this.validity.valid; if (!ok) fire(this, 'invalid', { cancelable: true }); return ok; }, reportValidity() { return this.checkValidity(); }, setCustomValidity() {} };
 const HTMLInputElement = htmlClass('HTMLInputElement', ['input'], mix(formish, {
   get value() { return this[S.val] !== undefined ? this[S.val] : (attrGet(this, 'value') || ''); }, set value(v) { this[S.val] = v == null ? '' : String(v); this._ca = this._cf = undefined; bump(); },
   get checked() { return this._ck !== undefined ? this._ck : attrIdx(this, 'checked') >= 0; }, set checked(v) { this._ck = !!v; bump(); },
@@ -219,8 +230,11 @@ htmlClass('HTMLOptionElement', ['option'], { get value() { const v = attrGet(thi
 reflect(G.HTMLOptionElement.prototype, ['label']); reflect(G.HTMLOptionElement.prototype, ['disabled', ['defaultSelected', 'selected']], 'bool');
 G.Option = setName(function Option(text, value, ds, sel) { const o = document.createElement('option'); if (text !== undefined) o.text = text; if (value !== undefined) o.value = value; if (ds) o.defaultSelected = true; if (sel) o.selected = true; return o; }, 'Option');
 G.Option.prototype = G.HTMLOptionElement.prototype;
-htmlClass('HTMLOptGroupElement', ['optgroup']); htmlClass('HTMLLabelElement', ['label']); reflect(G.HTMLLabelElement.prototype, [['htmlFor', 'for']]);
-htmlClass('HTMLFormElement', ['form'], { submit() {}, requestSubmit() {}, reset() {}, checkValidity() { return true; }, reportValidity() { return true; }, get elements() { return mkList(HTMLCollection, Array.from(this.querySelectorAll('input,select,textarea,button'))); }, get length() { return this.elements.length; } });
+htmlClass('HTMLOptGroupElement', ['optgroup']); htmlClass('HTMLLabelElement', ['label'], {
+  // label.control: элемент по for=, иначе первый подходящий потомок
+  get control() { const id = attrGet(this, 'for'); if (id !== null) { const e = document.getElementById(id); return e && /^(input|select|textarea|button|meter|output|progress)$/.test(e.localName) ? e : null; } return this.querySelector('input,select,textarea,button') || null; },
+}); reflect(G.HTMLLabelElement.prototype, [['htmlFor', 'for']]);
+htmlClass('HTMLFormElement', ['form'], { submit() {}, requestSubmit() {}, reset() {}, checkValidity() { return Array.from(this.querySelectorAll('input,select,textarea')).every(e => e.checkValidity()); }, reportValidity() { return this.checkValidity(); }, get elements() { return mkList(HTMLCollection, Array.from(this.querySelectorAll('input,select,textarea,button'))); }, get length() { return this.elements.length; } });
 reflect(G.HTMLFormElement.prototype, ['name', 'method', 'target', 'enctype', 'acceptCharset', 'autocomplete']); reflect(G.HTMLFormElement.prototype, ['action'], 'url'); reflect(G.HTMLFormElement.prototype, [['noValidate', 'novalidate']], 'bool');
 htmlClass('HTMLFieldSetElement', ['fieldset']); htmlClass('HTMLLegendElement', ['legend']); htmlClass('HTMLTableElement', ['table']); htmlClass('HTMLTableSectionElement', ['thead', 'tbody', 'tfoot']);
 htmlClass('HTMLTableRowElement', ['tr']); htmlClass('HTMLTableCellElement', ['td', 'th']); htmlClass('HTMLTableColElement', ['col', 'colgroup']); htmlClass('HTMLTableCaptionElement', ['caption']);

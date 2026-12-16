@@ -100,6 +100,26 @@ evClass('InputEvent', UIEvent, { data: null, inputType: '', isComposing: false, 
 evClass('TouchEvent', UIEvent, { touches: [], targetTouches: [], changedTouches: [], view: null, detail: 0 });
 const MessageEvent = evClass('MessageEvent', Event, { data: null, origin: '', lastEventId: '', source: null, ports: [] });
 evClass('ErrorEvent', Event, { message: '', filename: '', lineno: 0, colno: 0, error: null });
+// события форм, буфера обмена и перетаскивания: без них скрипты падают на `instanceof` и `new SubmitEvent(...)`
+evClass('SubmitEvent', Event, { submitter: null });
+evClass('ClipboardEvent', Event, { clipboardData: null });
+evClass('DragEvent', MouseEvent, { dataTransfer: null });
+// консоль: методы, которых нет в движке (вызов такого метода бросает TypeError и обрывает скрипт сайта)
+{
+  const counts = new Map(), timers = new Map(), out = (fn, a) => console[fn](...a);
+  const consoleExtra = {
+    group(...a) { if (a.length) out('log', a); }, groupCollapsed(...a) { if (a.length) out('log', a); }, groupEnd() {},
+    table(d) { out('log', [d]); }, dir(d) { out('log', [d]); }, dirxml(...a) { out('log', a); }, clear() {},
+    assert(c, ...a) { if (!c) out('error', ['Assertion failed' + (a.length ? ':' : ''), ...a]); },
+    count(l = 'default') { l = String(l); const n = (counts.get(l) || 0) + 1; counts.set(l, n); out('log', [l + ': ' + n]); },
+    countReset(l = 'default') { counts.delete(String(l)); },
+    time(l = 'default') { timers.set(String(l), performance.now()); },
+    timeLog(l = 'default', ...a) { const t = timers.get(String(l)); if (t !== undefined) out('log', [l + ': ' + (performance.now() - t).toFixed(3) + 'ms', ...a]); },
+    timeEnd(l = 'default') { const t = timers.get(String(l)); if (t !== undefined) { timers.delete(String(l)); out('log', [l + ': ' + (performance.now() - t).toFixed(3) + 'ms']); } },
+    trace(...a) { out('log', ['Trace' + (a.length ? ': ' : ''), ...a]); },
+  };
+  for (const k of Object.keys(consoleExtra)) if (typeof console[k] !== 'function') console[k] = consoleExtra[k];
+}
 evClass('ProgressEvent', Event, { lengthComputable: false, loaded: 0, total: 0 });
 evClass('PopStateEvent', Event, { state: null });
 evClass('HashChangeEvent', Event, { oldURL: '', newURL: '' });
