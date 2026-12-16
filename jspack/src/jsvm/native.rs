@@ -91,7 +91,7 @@ impl VM {
         // свойство пространства имён модуля: чтение ячейки экспортёра, до инициализации — ReferenceError
         if let ModGet(s, i) = n { let v = self.slot_get(s, i); if matches!(&v, V::S(t) if &**t == TDZ_MARK) { return self.throw_err(4, "Cannot access binding before initialization"); } return v; }
         if let GSlotSet(s, i) = n { unsafe { (&mut *self.scripts[s as usize].s.get())[i as usize] = a(0); } return V::U; }
-        if matches!(n, ABufCtor | ABufLen | ABufSlice | ABufIsView | TACtor(_) | TAFrom(_) | TAOf(_) | TALen | TAByteLen | TAByteOff | TABuf | TASet | TASub | DVCtor | DVGet(_) | DVSet(_)
+        if matches!(n, ABufCtor | ABufLen | ABufSlice | ABufIsView | ABufResize | ABufResizable | ABufMaxLen | ABufDetached | ABufTransfer(_) | TACtor(_) | TAFrom(_) | TAOf(_) | TALen | TAByteLen | TAByteOff | TABuf | TASet | TASub | DVCtor | DVGet(_) | DVSet(_)
             | TEncCtor | TDecCtor | TEncode | TDecode | Btoa | Atob) { return self.typed_native(n, this, args, nt); }
         if n == ACat && (!(matches!(this, V::A(_)) && args.iter().all(|x| matches!(x, V::A(_)) || !matches!(x, V::O(_) | V::C(_) | V::Nat(_) | V::Re(_)))) || matches!(&this, V::A(a) if self.arr_extra(a).is_some()) || self.proto_idx()) { return self.concat_generic(&this, args); }
         if let V::A(arc) = &this {
