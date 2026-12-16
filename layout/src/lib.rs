@@ -125,13 +125,17 @@ pub fn sheet(p: &Page, env: &css::Env) -> (css::Sheet, usize) {
     (sheet, ncss)
 }
 
-/// Правила @font-face → реестр веб-шрифтов: адреса в очередь на загрузку (woff2 пока не читаем, берём следующий адрес).
+/// Правила @font-face → реестр веб-шрифтов: адреса в очередь на загрузку.
+/// Сначала берём не-woff2 адрес (ttf, otf, woff), если его нет — woff2 (его распаковывает webfonts.rs).
 fn declare_faces(sheet: &css::Sheet, base: &str) {
     for ff in &sheet.font_faces {
-        let usable = |s: &css::FontSrc| {
-            !s.format.to_ascii_lowercase().contains("woff2") && !s.url.to_ascii_lowercase().contains(".woff2")
+        let is_woff2 = |s: &css::FontSrc| {
+            s.format.to_ascii_lowercase().contains("woff2") || s.url.to_ascii_lowercase().contains(".woff2")
         };
-        if let Some(url) = ff.src.iter().filter(|s| usable(*s)).find_map(|s| paint::resolve(base, &s.url)) {
+        let pick = |want_woff2: bool| {
+            ff.src.iter().filter(|s| is_woff2(s) == want_woff2).find_map(|s| paint::resolve(base, &s.url))
+        };
+        if let Some(url) = pick(false).or_else(|| pick(true)) {
             fontreg::declare(&ff.family, ff.weight.0, ff.italic, &url);
         }
     }
