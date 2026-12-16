@@ -476,32 +476,79 @@ fn in_shape(sh: &ClipShape, x: f32, y: f32, w: f32, h: f32) -> bool {
     }
 }
 
-/// Размытие по Гауссу (сигма в пикселях холста) по premultiplied-цвету: два разделимых прохода.
+/// Размытие по premultiplied-цвету, два разделимых прохода (сигма в пикселях холста). От 2 пикселей — три
+/// усреднения «коробкой» подряд, как разрешает спецификация feGaussianBlur: время не зависит от радиуса.
+/// Меньше — ядро Гаусса напрямую.
 fn blur(col: &mut [[f32; 4]], w: usize, h: usize, sigma: f32) {
     if sigma < 0.3 {
         return;
     }
-    let r = (sigma * 3.0).ceil() as usize;
-    let mut k: Vec<f32> = (0..=2 * r)
-        .map(|i| {
-            let x = i as f32 - r as f32;
-            (-x * x / (2.0 * sigma * sigma)).exp()
-        })
-        .collect();
-    let sum: f32 = k.iter().sum();
-    k.iter_mut().for_each(|v| *v /= sum);
     let mut a: Vec<[f32; 4]> = col.iter().map(|c| [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]]).collect();
     let mut b = vec![[0f32; 4]; w * h];
-    conv(&a, &mut b, w, h, &k, true);
-    conv(&b, &mut a, w, h, &k, false);
+    if sigma < 2.0 {
+        let r = (sigma * 3.0).ceil() as usize;
+        let mut k: Vec<f32> = (0..=2 * r)
+            .map(|i| {
+                let x = i as f32 - r as f32;
+                (-x * x / (2.0 * sigma * sigma)).exp()
+            })
+            .collect();
+        let sum: f32 = k.iter().sum();
+        k.iter_mut().for_each(|v| *v /= sum);
+        conv(&a, &mut b, w, h, &k, true);
+        conv(&b, &mut a, w, h, &k, false);
+    } else {
+        // ширина «коробки» по спецификации; при чётной — два прохода со сдвигом в полпикселя и третий шире на 1
+        let d = (sigma * 3.0 * (2.0 * std::f32::consts::PI).sqrt() / 4.0 + 0.5).floor() as usize;
+        let m = d / 2;
+        let passes = if d % 2 == 1 { [(m, m); 3] } else { [(m, m - 1), (m - 1, m), (m, m)] };
+        for horiz in [true, false] {
+            for (l, r) in passes {
+                box_pass(&a, &mut b, w, h, l, r, horiz);
+                std::mem::swap(&mut a, &mut b);
+            }
+        }
+    }
     for (c, p) in col.iter_mut().zip(a) {
-        if p[3] > 0.0 {
-            c[0] = (p[0] / p[3]).min(255.0);
-            c[1] = (p[1] / p[3]).min(255.0);
-            c[2] = (p[2] / p[3]).min(255.0);
+        if p[3] > 1.0 / 512.0 {
+            c[0] = (p[0] / p[3]).clamp(0.0, 255.0);
+            c[1] = (p[1] / p[3]).clamp(0.0, 255.0);
+            c[2] = (p[2] / p[3]).clamp(0.0, 255.0);
             c[3] = p[3].min(1.0);
         } else {
             *c = [0.0; 4];
+        }
+    }
+}
+
+/// Среднее по окну [i − l, i + r] вдоль строк (`horiz`) или столбцов скользящей суммой; за краем — прозрачность.
+#[allow(clippy::too_many_arguments)]
+fn box_pass(src: &[[f32; 4]], dst: &mut [[f32; 4]], w: usize, h: usize, l: usize, r: usize, horiz: bool) {
+    let (lines, n, step, line_step) = if horiz { (h, w, 1, w) } else { (w, h, w, 1) };
+    if n == 0 {
+        return;
+    }
+    let k = 1.0 / (l + r + 1) as f32;
+    for line in 0..lines {
+        let base = line * line_step;
+        let mut s = [0f32; 4];
+        for i in 0..=r.min(n - 1) {
+            for c in 0..4 {
+                s[c] += src[base + i * step][c];
+            }
+        }
+        for i in 0..n {
+            dst[base + i * step] = s.map(|v| v * k);
+            if i + r + 1 < n {
+                for c in 0..4 {
+                    s[c] += src[base + (i + r + 1) * step][c];
+                }
+            }
+            if i >= l {
+                for c in 0..4 {
+                    s[c] -= src[base + (i - l) * step][c];
+                }
+            }
         }
     }
 }
@@ -539,16 +586,6 @@ pub fn paint_grouped(
     cache: &mut Glyphs,
     imgs: &Images,
 ) -> (usize, usize) {
-    // временная диагностика скорости: какие группы есть на странице
-    if std::env::var_os("RB_GROUPDBG").is_some() {
-        for g in &sc.groups {
-            eprintln!(
-                "группа: прозрачность {:.2} filter {}/{} clip {} скругление {} коробка {:.0}x{:.0} содержимое {:.0}x{:.0}",
-                g.opacity, g.filter.blur, g.filter.gray, g.clip.is_some(), g.round.is_some(), g.r.w, g.r.h, g.ext.w, g.ext.h
-            );
-        }
-        eprintln!("группы: всего {}, коробок {}, текстов {}", sc.groups.len(), sc.items.len(), sc.texts.len());
-    }
     let ls = lists(sc);
     let mut cx = Ctx { sc, scroll, fr, fb, ex, imgs, cache, nb: 0, ng: 0, used: 0, depth: 0, in_filter: false };
     run(cv, &mut cx, &ls, NO_GROUP, (0.0, 0.0));
