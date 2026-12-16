@@ -183,6 +183,7 @@ pub fn draw_bar(cv: &mut Canvas, ld: &mut Load, open: Duration, sc: f32, vw: f32
     let clip = Rect { x: 0.0, y: 0.0, w: 1e6, h: 1e6 };
     for (i, t) in [head, steps].into_iter().enumerate() {
         let line = Txt {
+            ls: 0.0,
             r: Rect { x: 24.0, y: 56.0 + 24.0 * i as f32, w: vw, h: 22.0 },
             t,
             fs: 14.0,

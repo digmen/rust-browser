@@ -7,6 +7,81 @@
 mod abs;
 mod block;
 mod ellipsis;
+/// Кернинг пар букв, как у браузера: таблица GPOS (фича `kern`), если в ней пары нет — старая таблица `kern`.
+/// Без кернинга слова шире, чем в Chrome, и сдвиг копится по строке. Значения кешируются по паре глифов.
+pub(crate) mod kern {
+    use ab_glyph::{Font, FontVec, GlyphId};
+    use ttf_parser::gpos::{PairAdjustment, PositioningSubtable};
+    use ttf_parser::{GlyphId as TGlyph, Tag};
+
+    /// Тег письменности (script) для символа: кириллица, греческая, остальное — латиница.
+    pub(crate) fn script_tag(ch: char) -> &'static [u8; 4] {
+        match ch as u32 {
+            0x0400..=0x04FF => b"cyrl",
+            0x0370..=0x03FF => b"grek",
+            _ => b"latn",
+        }
+    }
+
+    /// Кернинг пары `a`, `b` в единицах шрифта (отрицательный — буквы сближаются).
+    /// Без кэша: адрес данных шрифта не годится как ключ (освобождённый шрифт отдаёт адрес новому).
+    pub(crate) fn kern_units(f: &FontVec, script: &[u8; 4], a: GlyphId, b: GlyphId) -> i32 {
+        gpos_pair(f.as_slice(), script, a.0, b.0).unwrap_or_else(|| f.kern_unscaled(a, b) as i32)
+    }
+
+    /// Кернинг из GPOS, как у HarfBuzz: только lookup'и feature 'kern' из LangSys нужной письменности
+    /// (иначе DFLT). В каждом lookup работает первая subtable, у которой покрыт первый глиф;
+    /// если второй глиф в ней не найден — поправка 0. `None` — таблицы нет или пара не покрыта.
+    fn gpos_pair(data: &[u8], script: &[u8; 4], a: u16, b: u16) -> Option<i32> {
+        let face = ttf_parser::Face::parse(data, 0).ok()?;
+        let table = face.tables().gpos.as_ref()?;
+        let sc = table
+            .scripts
+            .find(Tag::from_bytes(script))
+            .or_else(|| table.scripts.find(Tag::from_bytes(b"DFLT")))?;
+        let ls = sc.default_language?;
+        let mut total: Option<i32> = None;
+        for i in 0..ls.feature_indices.len() {
+            let Some(fi) = ls.feature_indices.get(i) else { continue };
+            let Some(feature) = table.features.get(fi) else { continue };
+            if feature.tag != Tag::from_bytes(b"kern") {
+                continue;
+            }
+            for j in 0..feature.lookup_indices.len() {
+                let Some(li) = feature.lookup_indices.get(j) else { continue };
+                let Some(lookup) = table.lookups.get(li) else { continue };
+                for si in 0..lookup.subtables.len() {
+                    let Some(PositioningSubtable::Pair(p)) = lookup.subtables.get::<PositioningSubtable>(si) else {
+                        continue;
+                    };
+                    if let Some(v) = pair_value(&p, a, b) {
+                        total = Some(total.unwrap_or(0) + v);
+                        break; // первая подходящая subtable в lookup
+                    }
+                }
+            }
+        }
+        total
+    }
+
+    /// Поправка из одной subtable. `None` — первый глиф в ней не покрыт (идём к следующей subtable).
+    /// `Some(0)` — покрыт, но пары нет: дальше в этом lookup не смотрим.
+    fn pair_value(p: &PairAdjustment, a: u16, b: u16) -> Option<i32> {
+        let (ga, gb) = (TGlyph(a), TGlyph(b));
+        match p {
+            PairAdjustment::Format1 { coverage, sets } => {
+                let idx = coverage.get(ga)?;
+                let v = sets.get(idx).and_then(|set| set.get(gb)).map(|r| r.0.x_advance as i32);
+                Some(v.unwrap_or(0))
+            }
+            PairAdjustment::Format2 { coverage, classes, matrix } => {
+                coverage.get(ga)?;
+                let v = matrix.get((classes.0.get(ga), classes.1.get(gb)));
+                Some(v.map(|r| r.0.x_advance as i32).unwrap_or(0))
+            }
+        }
+    }
+}
 mod flex;
 mod grid;
 mod inline;
@@ -16,7 +91,7 @@ pub(crate) use sizing::SELECT_ARROW;
 
 use crate::html::Node;
 use crate::style::{Disp, Pos, Style, Val};
-use ab_glyph::{Font, FontVec};
+use ab_glyph::{Font, FontVec, GlyphId};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -226,16 +301,34 @@ impl Fonts {
     /// Ширина строки в нужном лице (см. `face_of`), с учётом запасного шрифта.
     pub fn width_face(&self, t: &str, fs: f32, face: u8) -> f32 {
         let face = resolve_face(&self.extra, face);
+        let main = face_font(&self.extra, &self.reg, &self.bold, face);
+        let upm = main.units_per_em().unwrap_or(2048.0);
         let mut c = self.adv.borrow_mut();
         let mut w = 0.0;
+        // предыдущая буква в основном шрифте: кернинг между двумя такими буквами (как в рисовании)
+        let mut prev: Option<GlyphId> = None;
         for g in t.graphemes(true) {
             let mut it = g.chars();
             match (it.next(), it.next()) {
-                (Some(ch), None) => w += *c.entry((ch, face)).or_insert_with(|| self.advance(ch, face)),
-                _ => w += self.cluster_advance(g, face),
+                (Some(ch), None) => {
+                    w += *c.entry((ch, face)).or_insert_with(|| self.advance(ch, face));
+                    let gid = main.glyph_id(ch);
+                    if let (Some(p), true) = (prev, gid.0 != 0) {
+                        w += kern::kern_units(main, &kern::script_tag(ch), p, gid) as f32 / upm;
+                    }
+                    prev = (gid.0 != 0).then_some(gid);
+                }
+                _ => {
+                    w += self.cluster_advance(g, face);
+                    prev = None;
+                }
             }
         }
         w * fs
+    }
+    /// Ширина с `letter-spacing` (ls в px): после каждой буквы, включая последнюю, как в Chrome.
+    pub fn width_ls(&self, t: &str, fs: f32, face: u8, ls: f32) -> f32 {
+        self.width_face(t, fs, face) + ls * t.chars().count() as f32
     }
     /// Ширина кластера из нескольких символов (em): цветной глиф целиком (флаг, клавиша, оттенок), иначе сумма символов.
     fn cluster_advance(&self, g: &str, face: u8) -> f32 {

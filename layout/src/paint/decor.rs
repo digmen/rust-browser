@@ -182,6 +182,7 @@ pub(super) fn markers(dom: &[Node], st: &[Style], l: &L, fonts: &Fonts, env: &En
                     env.layer[i],
                     base_key + i,
                     Txt {
+                        ls: 0.0,
                         r: Rect { x: r.x - w, y: ly, w, h: lhh },
                         t,
                         fs,

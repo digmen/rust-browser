@@ -218,7 +218,7 @@ impl<'a> L<'a> {
             let s = &st[k];
             let shown = shape_arabic(&transform_text(&self.dom[k].text, s.text_transform));
             let t: &String = &shown;
-            let sp = self.fonts.width_face(" ", s.font_size, s.face());
+            let sp = self.fonts.width_ls(" ", s.font_size, s.face(), s.letter_spacing);
             let push_space = |out: &mut Vec<Pc>| {
                 if !matches!(out.last(), Some(Pc::Space { .. }) | None | Some(Pc::Br)) {
                     out.push(Pc::Space { w: sp });
@@ -232,7 +232,7 @@ impl<'a> L<'a> {
                     if !line.is_empty() {
                         out.push(Pc::Word {
                             t: line.to_string(),
-                            w: self.fonts.width_face(line, s.font_size, s.face()),
+                            w: self.fonts.width_ls(line, s.font_size, s.face(), s.letter_spacing),
                             node: k,
                         });
                     }
@@ -246,7 +246,7 @@ impl<'a> L<'a> {
                 }
                 let nonempty = !joined.is_empty();
                 if nonempty {
-                    out.push(Pc::Word { w: self.fonts.width_face(&joined, s.font_size, s.face()), t: joined, node: k });
+                    out.push(Pc::Word { w: self.fonts.width_ls(&joined, s.font_size, s.face(), s.letter_spacing), t: joined, node: k });
                 }
                 if t.ends_with(char::is_whitespace) && nonempty {
                     push_space(out);
@@ -262,7 +262,7 @@ impl<'a> L<'a> {
                     push_space(out);
                 }
                 first = false;
-                out.push(Pc::Word { t: wd.to_string(), w: self.fonts.width_face(wd, s.font_size, s.face()), node: k });
+                out.push(Pc::Word { t: wd.to_string(), w: self.fonts.width_ls(wd, s.font_size, s.face(), s.letter_spacing), node: k });
             }
             if t.ends_with(char::is_whitespace) && !first {
                 push_space(out);

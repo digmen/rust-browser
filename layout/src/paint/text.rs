@@ -134,7 +134,7 @@ impl Canvas<'_> {
             let gid = g.glyph_id(ch);
             if let Some((prev_main, p)) = prev {
                 if prev_main && !is_fb {
-                    pen += sf.kern(p, gid);
+                    pen += crate::layout::kern::kern_units(f, &crate::layout::kern::script_tag(ch), p, gid) as f32 * size / f.units_per_em().unwrap_or(2048.0);
                 }
             }
             let (ox, oy, w, h, bmp) = cache.entry((ch, key_face, (size * 64.0) as u32)).or_insert_with(|| {
@@ -182,7 +182,7 @@ impl Canvas<'_> {
                     }
                 }
             }
-            pen += gsf.h_advance(gid);
+            pen += gsf.h_advance(gid) + t.ls * self.sc;
             prev = Some((!is_fb, gid));
         }
         drawn

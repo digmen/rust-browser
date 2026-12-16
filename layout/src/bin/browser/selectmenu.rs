@@ -109,6 +109,7 @@ impl Menu {
                 cv.rrect(Rect { x: r.x + 4.0, y, w: r.w - 8.0, h: ITEM_H }, [3.0; 4], SELECTED_C, 1.0, clip);
             }
             let t = Txt {
+                ls: 0.0,
                 r: Rect { x: r.x + 12.0, y: y + (ITEM_H - FONT) / 2.0 - 2.0, w: r.w - 24.0, h: ITEM_H },
                 t: it.label.clone(),
                 fs: FONT,

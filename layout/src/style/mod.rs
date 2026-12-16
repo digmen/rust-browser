@@ -257,6 +257,8 @@ pub struct Style {
     pub text_align: u8,
     /// `text-transform` (наследуется): 0 — нет, 1 — uppercase, 2 — lowercase, 3 — capitalize
     pub text_transform: u8,
+    /// `letter-spacing` в px (наследуется, уже с учётом em): добавляется после каждой буквы
+    pub letter_spacing: f32,
     /// линии `text-decoration` (биты: 1 — подчёркивание, 2 — надчёркивание, 4 — зачёркивание); передаются потомкам
     pub deco: u8,
     /// `list-style-type` (см. `ListType`), наследуется
@@ -356,6 +358,7 @@ impl Style {
             bg_place: None,
             mask_url: None,
             text_transform: 0,
+            letter_spacing: 0.0,
             deco: 0,
             list: LIST_DISC,
             overflow_hidden: false,
