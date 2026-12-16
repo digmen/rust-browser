@@ -1,10 +1,13 @@
 // Геометрия элемента для JS (этап 8B) поверх моста layoutRect (geometry_bridge.js), синхронно (решение 8A0).
-// Прямоугольник берётся из раскладки окна (один запрос на элемент); рамки, отступы, display и position
-// читаются через getComputedStyle, который пока знает только инлайн-стили (каскад — этап 8C).
+// Всё берётся из раскладки окна: прямоугольник, рамки, отступы и признаки из каскада (строчный, positioned,
+// fixed, display:none, visibility) — см. layout::paint::scene::GeoNode. getComputedStyle пока знает только
+// инлайн-стили (каскад — этап 8C), поэтому он здесь только запасной путь.
 // Без окна (нет __layoutRect) файл ничего не меняет: остаётся прежнее поведение dom.js.
 (function () {
   if (typeof __rbGeo !== 'function' || typeof __layoutRect !== 'function') return;
-  // прямоугольник [x, y, w, h, top, left, right, bottom] или null (элемента нет в документе, раскладки нет)
+  const INLINE = 1, POSITIONED = 2, FIXED = 8, NONE = 16, HIDDEN = 32, CONTENTS = 64;
+  // [x, y, w, h, top, left, right, bottom, рамки t r b l, отступы снизу и справа, признаки] или null
+  // (элемента нет в документе, раскладки нет)
   function box(el) {
     if (!el || el.nodeType !== 1) return null;
     const g = __rbGeo(el);
@@ -15,20 +18,19 @@
     const v = getComputedStyle(el).getPropertyValue(name);
     return v === undefined || v === null ? '' : String(v);
   }
-  function px(el, name) { return parseFloat(css(el, name)) || 0; }
-  function borders(el) {
-    return { l: px(el, 'border-left-width'), r: px(el, 'border-right-width'), t: px(el, 'border-top-width'), b: px(el, 'border-bottom-width') };
+  function positioned(el) {
+    const r = box(el);
+    return r ? (r[14] & POSITIONED) !== 0 : /^(relative|absolute|fixed|sticky)$/.test(css(el, 'position'));
   }
-  const isInline = (el) => { const d = css(el, 'display'); return d === 'inline' || d === ''; };
   // offsetParent по CSSOM View: ближайший предок с position, td/th/table, иначе body; у display:none и fixed — null
   function offsetParentOf(el) {
     if (el === document.documentElement || el === document.body) return null;
-    if (css(el, 'display') === 'none' || css(el, 'position') === 'fixed') return null;
-    const own = css(el, 'position');
+    const r = box(el);
+    if (r ? r[14] & (NONE | CONTENTS | FIXED) : css(el, 'display') === 'none' || css(el, 'position') === 'fixed') return null;
+    const own = positioned(el);
     for (let p = el.parentElement; p; p = p.parentElement) {
-      const pos = css(p, 'position');
-      if (pos && pos !== 'static') return p;
-      if ((!own || own === 'static') && (p.tagName === 'TD' || p.tagName === 'TH' || p.tagName === 'TABLE')) return p;
+      if (positioned(p)) return p;
+      if (!own && (p.tagName === 'TD' || p.tagName === 'TH' || p.tagName === 'TABLE')) return p;
       if (p === document.body) return p;
     }
     return null;
@@ -46,31 +48,27 @@
   const defAll = (name, get, set) => { for (const p of protos) defGet(p, name, get, set); };
 
   defAll('offsetParent', function () { return offsetParentOf(this); });
-  defAll('offsetTop', function () {
-    const r = box(this); if (!r) return 0;
-    const op = offsetParentOf(this); let by = 0;
-    if (op && !(op === document.body && css(op, 'position') === 'static')) { const o = box(op); if (o) by = o[4] + borders(op).t; }
-    return rnd(r[4] - by);
-  });
-  defAll('offsetLeft', function () {
-    const r = box(this); if (!r) return 0;
-    const op = offsetParentOf(this); let bx = 0;
-    if (op && !(op === document.body && css(op, 'position') === 'static')) { const o = box(op); if (o) bx = o[5] + borders(op).l; }
-    return rnd(r[5] - bx);
-  });
+  // смещение от padding-края offsetParent; у непозиционированного body — от начала страницы
+  function offset(el, at, edge) {
+    const r = box(el); if (!r) return 0;
+    const op = offsetParentOf(el);
+    let from = 0;
+    if (op && !(op === document.body && !positioned(op))) { const o = box(op); if (o) from = o[at] + o[edge]; }
+    return rnd(r[at] - from);
+  }
+  defAll('offsetTop', function () { return offset(this, 4, 8); });
+  defAll('offsetLeft', function () { return offset(this, 5, 11); });
   defAll('offsetWidth', function () { const r = box(this); return r ? rnd(r[2]) : 0; });
   defAll('offsetHeight', function () { const r = box(this); return r ? rnd(r[3]) : 0; });
-  defAll('clientTop', function () { return this === document.documentElement ? 0 : (box(this) ? rnd(borders(this).t) : 0); });
-  defAll('clientLeft', function () { return this === document.documentElement ? 0 : (box(this) ? rnd(borders(this).l) : 0); });
+  defAll('clientTop', function () { if (this === document.documentElement) return 0; const r = box(this); return r && !(r[14] & INLINE) ? rnd(r[8]) : 0; });
+  defAll('clientLeft', function () { if (this === document.documentElement) return 0; const r = box(this); return r && !(r[14] & INLINE) ? rnd(r[11]) : 0; });
   defAll('clientWidth', function () {
     if (this === document.documentElement) return globalThis.innerWidth;
-    const r = box(this); if (!r || isInline(this)) return 0;
-    const b = borders(this); return rnd(r[2] - b.l - b.r);
+    const r = box(this); return !r || r[14] & INLINE ? 0 : Math.max(0, rnd(r[2] - r[11] - r[9]));
   });
   defAll('clientHeight', function () {
     if (this === document.documentElement) return globalThis.innerHeight;
-    const r = box(this); if (!r || isInline(this)) return 0;
-    const b = borders(this); return rnd(r[3] - b.t - b.b);
+    const r = box(this); return !r || r[14] & INLINE ? 0 : Math.max(0, rnd(r[3] - r[8] - r[10]));
   });
   // прокручиваемая область: не меньше видимой; по содержимому — только по прямым потомкам (до 64), текст и
   // вложенные потомки не учитываются (приближение, см. отчёт)
@@ -78,13 +76,14 @@
     const cw = vertical ? el.clientHeight : el.clientWidth;
     if (el === document.documentElement) return cw;
     const r = box(el); if (!r) return cw;
-    const b = borders(el);
+    const start = vertical ? r[4] + r[8] : r[5] + r[11];
     let far = 0, n = 0;
     for (const c of el.children) {
       if (++n > 64) break;
-      const cr = box(c); if (!cr) continue;
-      far = Math.max(far, vertical ? cr[7] - (r[4] + b.t) : cr[6] - (r[5] + b.l));
+      const cr = box(c); if (!cr || (cr[2] === 0 && cr[3] === 0)) continue;
+      far = Math.max(far, (vertical ? cr[7] : cr[6]) - start);
     }
+    if (far > 0) far += vertical ? r[12] : r[13];
     return Math.max(cw, rnd(far));
   }
   defAll('scrollHeight', function () { return scrollSize(this, true); });
@@ -98,20 +97,27 @@
     const max = Math.max(0, this.scrollWidth - this.clientWidth);
     this._sl = Math.min(max, Math.max(0, +v || 0));
   });
-  // одна коробка на элемент; display:contents и отсутствующий элемент — пусто
+  // одна коробка на элемент; display:none, display:contents и элемент не в документе — пусто
   E.getClientRects = function getClientRects() {
-    if (css(this, 'display') === 'contents' || !this.isConnected) return [];
+    if (!this.isConnected) return [];
+    const r = box(this);
+    if (r && r[14] & (NONE | CONTENTS)) return [];
     return [this.getBoundingClientRect()];
   };
-  // checkVisibility: не в документе, display:none у себя или предка, пустой блочный элемент; опции visibilityProperty и opacityProperty
+  // checkVisibility: не в документе, display:none у себя или предка, display:contents; по опциям — visibility и
+  // opacity (opacity пока только из инлайн-стиля). Пустой элемент нулевого размера виден, как в Chrome.
   E.checkVisibility = function checkVisibility(o) {
     if (!this.isConnected) return false;
-    for (let n = this; n && n.nodeType === 1; n = n.parentElement) {
-      const r = box(n);
-      if (r && r[2] === 0 && r[3] === 0 && !isInline(n) && css(n, 'display') !== 'contents') return false;
+    const r = box(this);
+    if (r) {
+      if (r[14] & (NONE | CONTENTS)) return false;
+    } else {
+      for (let n = this; n && n.nodeType === 1; n = n.parentElement) if (css(n, 'display') === 'none') return false;
     }
-    if (o && o.visibilityProperty && /^(hidden|collapse)$/.test(css(this, 'visibility'))) return false;
-    if (o && o.opacityProperty && parseFloat(css(this, 'opacity')) === 0) return false;
+    if (o && (o.visibilityProperty || o.checkVisibilityCSS) && r && r[14] & HIDDEN) return false;
+    if (o && (o.opacityProperty || o.checkOpacity)) {
+      for (let n = this; n && n.nodeType === 1; n = n.parentElement) if (parseFloat(css(n, 'opacity')) === 0) return false;
+    }
     return true;
   };
   // Range по элементу: rect общего предка (если текст, то его родителя). Приближение: Chrome даёт rect текста

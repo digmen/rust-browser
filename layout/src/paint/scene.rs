@@ -132,7 +132,39 @@ fn content_bottoms(dom: &[crate::html::Node], st: &[Style], l: &L) -> Vec<f32> {
     bot
 }
 
+/// Сведения об узле для геометрии в скриптах (мост раскладки): коробка на странице и то из каскада,
+/// без чего нельзя посчитать offset*, client* и scroll*.
+#[derive(Clone, Copy, Default)]
+pub struct GeoNode {
+    /// коробка по рамке; None — раскладка коробки не дала
+    pub rect: Option<Rect>,
+    /// рамки: верх, право, низ, лево
+    pub border: [f32; 4],
+    /// отступы снизу и справа в px (проценты не считаются)
+    pub pad_end: [f32; 2],
+    /// биты GEO_*
+    pub flags: u8,
+}
+/// строчный незамещаемый элемент: clientWidth и clientHeight у него 0
+pub const GEO_INLINE: u8 = 1;
+/// position не static
+pub const GEO_POSITIONED: u8 = 2;
+/// сам position: fixed или лежит внутри такого: от прокрутки страницы не сдвигается
+pub const GEO_IN_FIXED: u8 = 4;
+/// сам position: fixed
+pub const GEO_FIXED: u8 = 8;
+/// display: none у себя или у предка
+pub const GEO_NONE: u8 = 16;
+/// visibility: hidden
+pub const GEO_HIDDEN: u8 = 32;
+/// display: contents
+pub const GEO_CONTENTS: u8 = 64;
+/// коробки нет
+pub const GEO_NOBOX: u8 = 128;
+
 pub struct Scene {
+    /// по номеру узла страницы (псевдоэлементы — в хвосте)
+    pub geo: Vec<GeoNode>,
     pub items: Vec<(i32, usize, Item)>,
     pub texts: Vec<(i32, usize, Txt)>,
     pub h: f32,
@@ -248,6 +280,7 @@ pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
     let mut order: Vec<(i32, usize)> = vec![];
     let mut h = vh;
     let mut hits = vec![];
+    let mut geo = vec![GeoNode::default(); n];
     let mut ids = vec![];
     // прокрутка блоков: предел по нижней границе содержимого (раскладка), текущая прокрутка
     let bot = content_bottoms(dom, &st, &l);
@@ -301,6 +334,29 @@ pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
         };
         sh[i] = inh;
         cs[i] = inh;
+        if dom[i].is_el() {
+            let replaced = matches!(
+                dom[i].tag.as_str(),
+                "img" | "input" | "textarea" | "select" | "video" | "canvas" | "iframe" | "svg" | "object" | "embed"
+            );
+            let none = s.display == style::Disp::None || (!root && geo[par].flags & GEO_NONE != 0);
+            let mut f = GEO_NOBOX;
+            for (on, bit) in [
+                (s.display == style::Disp::Inline && !replaced, GEO_INLINE),
+                (s.position != Pos::Static, GEO_POSITIONED),
+                (fixed[i], GEO_IN_FIXED),
+                (s.position == Pos::Fixed, GEO_FIXED),
+                (none, GEO_NONE),
+                (!s.visible, GEO_HIDDEN),
+                (s.display == style::Disp::Contents, GEO_CONTENTS),
+            ] {
+                if on {
+                    f |= bit;
+                }
+            }
+            let pad = |k: usize| s.padding[k].resolve(Some(0.0)).unwrap_or(0.0);
+            geo[i] = GeoNode { rect: None, border: s.border, pad_end: [pad(2), pad(1)], flags: f };
+        }
         let Some(r0) = l.rects[i] else { continue };
         if !fixed[i] && dom[i].is_el() && s.position == Pos::Sticky {
             if let Some(top) = sticky_top(s) {
@@ -317,6 +373,10 @@ pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
             }
         }
         let r = Rect { y: r0.y + sh[i], ..r0 };
+        if dom[i].is_el() && geo[i].flags & (GEO_NONE | GEO_CONTENTS) == 0 {
+            geo[i].rect = Some(r);
+            geo[i].flags &= !GEO_NOBOX;
+        }
         cs[i] = sh[i] - if dom[i].is_el() && s.scroll_y { scr[i] } else { 0.0 };
         if dom[i].is_el() && s.scroll_y {
             scrollers.push(Scroller { node: i, r, fixed: fixed[i], max: smax[i], scroll: scr[i] });
@@ -472,7 +532,7 @@ pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
     if std::env::var("SCENE_DBG").is_ok() {
         eprintln!("  фазы: псевдо {:.1} каскад {:.1} раскладка {:.1} сцена {:.1} мс", t_ps.as_secs_f64()*1e3, (t_st-t_ps).as_secs_f64()*1e3, (t_l-t_st).as_secs_f64()*1e3, (t0.elapsed()-t_l).as_secs_f64()*1e3);
     }
-    Scene { items, texts, h, canvas: root_bg, hits, ids, scrollers, sticky }
+    Scene { geo, items, texts, h, canvas: root_bg, hits, ids, scrollers, sticky }
 }
 
 impl Scene {

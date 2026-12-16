@@ -3,12 +3,18 @@
 <head>
 <meta charset="utf-8">
 <title>geocache</title>
-<style id="css">body { margin: 0; font: 10px monospace; } div { height: 10px; } .wide { width: 300px; } #byid { width: 70px; }</style>
+<style id="css">body { margin: 0; font: 10px monospace; } div { height: 10px; } .wide { width: 300px; } #byid { width: 70px; } #bord { width: 40px; padding: 2px; border: 3px solid; } .blk { display: block; } .inl { display: inline; } .hid { visibility: hidden; } .none { display: none; } #rel { position: relative; margin-left: 20px; }</style>
 </head>
 <body>
 <div id="box" style="width: 100px">a</div>
 <div id="parent"></div>
 <div id="gone" style="width: 40px">g</div>
+<div id="bord">b</div>
+<span id="blk" class="blk">s</span>
+<div id="inl" class="inl">i</div>
+<div id="hid" class="hid">h</div>
+<div class="none"><div id="deep">d</div></div>
+<div id="rel"><div id="child">c</div></div>
 <pre id="out"></pre>
 <script>
 // Кэш сериализации моста геометрии: после каждого изменения документа размер обязан обновиться,
@@ -22,6 +28,26 @@
   }
   var w = function () { return box.offsetWidth; };
   step('начало', function () {}, w, 100);
+  // то, что задано таблицей стилей, а не атрибутом style
+  var $ = function (id) { return document.getElementById(id); };
+  eq('рамка из таблицы', $('bord').clientTop, 3);
+  eq('clientWidth без рамки', $('bord').clientWidth, 44);
+  eq('offsetWidth с рамкой', $('bord').offsetWidth, 50);
+  eq('блочный span', $('blk').clientWidth, 800);
+  eq('строчный div', $('inl').clientWidth, 0);
+  eq('hidden по стилю: коробка есть', $('hid').getBoundingClientRect().height, 10);
+  eq('hidden по стилю: виден без опции', $('hid').checkVisibility(), true);
+  eq('hidden по стилю: не виден с опцией', $('hid').checkVisibility({ visibilityProperty: true }), false);
+  eq('внутри display:none', $('deep').checkVisibility(), false);
+  eq('внутри display:none: offsetParent', $('deep').offsetParent, null);
+  eq('внутри display:none: коробок нет', $('deep').getClientRects().length, 0);
+  eq('offsetParent по position из таблицы', $('child').offsetParent, $('rel'));
+  eq('offsetLeft от него', $('child').offsetLeft, 0);
+  var top0 = $('child').getBoundingClientRect().top;
+  window.scrollY = 50;
+  eq('getBoundingClientRect после прокрутки', $('child').getBoundingClientRect().top, top0 - 50);
+  eq('offsetTop от прокрутки не меняется', $('rel').offsetTop, top0);
+  window.scrollY = 0;
   step('style.width', function () { box.style.width = '120px'; }, w, 120);
   step('setAttribute style', function () { box.setAttribute('style', 'width: 130px'); }, w, 130);
   step('style.setProperty', function () { box.style.setProperty('width', '140px'); }, w, 140);

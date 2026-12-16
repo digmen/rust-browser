@@ -32,7 +32,7 @@ pub(super) struct Host {
     pub(super) geo_key: Option<u64>,
     /// номер сериализации документа, для которой уже проверен кэш раскладки
     pub(super) geo_serial: u64,
-    pub(super) geo: FxHashMap<u32, Option<[f64; 4]>>,
+    pub(super) geo: FxHashMap<u32, super::serve::GeoBox>,
 }
 
 impl VM {
@@ -177,19 +177,10 @@ impl VM {
         }
         match self.host.geo.get(&id) {
             None => V::N,
-            Some(None) => arr(vec![V::F(0.0); 8]),
-            Some(Some(r)) => {
-                let [x, y, w, h] = *r;
-                arr(vec![
-                    V::F(x),
-                    V::F(y),
-                    V::F(w),
-                    V::F(h),
-                    V::F(y),
-                    V::F(x),
-                    V::F(x + w),
-                    V::F(y + h),
-                ])
+            // [x, y, w, h, top, left, right, bottom, рамки t r b l, отступы снизу и справа, признаки]
+            Some(g) => {
+                let [x, y, w, h, bt, br, bb, bl, pb, pr, flags] = *g;
+                arr([x, y, w, h, y, x, x + w, y + h, bt, br, bb, bl, pb, pr, flags].into_iter().map(V::F).collect())
             }
         }
     }

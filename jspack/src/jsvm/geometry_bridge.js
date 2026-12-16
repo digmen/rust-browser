@@ -17,10 +17,13 @@
     return g;
   } });
   const old = Element.prototype.getBoundingClientRect;
+  // окно отдаёт координаты на странице, а getBoundingClientRect — от окна: вычитаем прокрутку, кроме
+  // закреплённых (бит 4) и элементов без коробки (бит 128)
   function rectOf(r) {
     const o = typeof DOMRect === 'function' ? Object.create(DOMRect.prototype) : {};
-    o.x = r[0]; o.y = r[1]; o.width = r[2]; o.height = r[3];
-    o.top = r[4]; o.left = r[5]; o.right = r[6]; o.bottom = r[7];
+    const sy = r[14] & 132 ? 0 : (+globalThis.scrollY || 0);
+    o.x = r[0]; o.y = r[1] - sy; o.width = r[2]; o.height = r[3];
+    o.top = r[4] - sy; o.left = r[5]; o.right = r[6]; o.bottom = r[7] - sy;
     return o;
   }
   Element.prototype.getBoundingClientRect = function getBoundingClientRect() {
