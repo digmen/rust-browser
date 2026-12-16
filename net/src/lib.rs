@@ -4,10 +4,14 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
-use ureq::ResponseExt;
 
 pub mod charset;
+pub mod cookies;
+pub mod nav;
 pub mod replay;
+
+/// Сколько переадресаций проходим сами (как браузер); куки и Referer уходят заново на каждом шаге.
+const MAX_HOPS: usize = 20;
 
 pub const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
 
@@ -51,7 +55,9 @@ fn agent() -> &'static ureq::Agent {
     A.get_or_init(|| ureq::Agent::config_builder()
         .http_status_as_error(false)
         .user_agent(UA)
-        .max_redirects(20)
+        // переадресации не идут внутри ureq: иначе куки промежуточных шагов теряются (см. send)
+        .max_redirects(0)
+        .max_redirects_will_error(false)
         .max_idle_connections(64)
         .max_idle_connections_per_host(16)
         .timeout_resolve(Some(Duration::from_secs(8)))
@@ -271,6 +277,40 @@ fn send(method: &str, url: &str, headers: &[(String, String)], body: Option<&[u8
     if cfg.mode == replay::Mode::Replay { return Ok(replay::lookup(&cfg.dir, method, url, body, ua)); }
     let cacheable = cfg.mode == replay::Mode::Live && method == "GET" && immutable(url) && ua.is_none();
     if cacheable { if let Some(r) = from_cache(url) { return Ok(r); } }
+    // переадресации проходим сами: куки, Referer и метод берутся заново на каждом шаге, как в браузере
+    let mut cur = url.to_string();
+    let mut m = method.to_string();
+    let mut hdrs = headers.to_vec();
+    let mut payload: Option<Vec<u8>> = body.map(|b| b.to_vec());
+    let mut hops = 0;
+    let r = loop {
+        let r = hop(&m, &cur, &hdrs, payload.as_deref(), ua)?;
+        let Some(next) = redirect_to(&r, &cur) else { break r };
+        if hops >= MAX_HOPS { return Err("сайт гоняет по кругу переадресациями".into()); }
+        hops += 1;
+        log(&format!("СЕТЬ переадресация {} -> {}", r.status, next));
+        // 303, и 301/302 после POST, переходят в GET без тела и без заголовков тела; 307/308 повторяют запрос
+        if r.status == 303 || (matches!(r.status, 301 | 302) && m == "POST") {
+            m = "GET".into();
+            payload = None;
+            hdrs.retain(|(k, _)| !k.to_ascii_lowercase().starts_with("content-"));
+        }
+        cur = next;
+    };
+    let r = Resp { url: final_url(url, &cur), ..r };
+    if cacheable && r.status == 200 { to_cache(url, &r); }
+    if cfg.mode == replay::Mode::Record { replay::record(&cfg.dir, method, url, body, ua, &r); }
+    Ok(r)
+}
+
+/// Адрес следующего шага, если ответ — переадресация с Location.
+fn redirect_to(r: &Resp, from: &str) -> Option<String> {
+    if !matches!(r.status, 301 | 302 | 303 | 307 | 308) { return None; }
+    nav::join_url(from, r.header("location")?.trim())
+}
+
+/// Один шаг запроса с повтором: обрыв (для GET/HEAD) и 429/503 с коротким Retry-After.
+fn hop(method: &str, url: &str, headers: &[(String, String)], body: Option<&[u8]>, ua: Option<&str>) -> Result<Resp, String> {
     let idempotent = matches!(method, "GET" | "HEAD");
     let mut attempt = 0;
     let mut throttled = false;
@@ -287,8 +327,6 @@ fn send(method: &str, url: &str, headers: &[(String, String)], body: Option<&[u8
                         continue;
                     }
                 }
-                if cacheable && r.status == 200 { to_cache(url, &r); }
-                if cfg.mode == replay::Mode::Record { replay::record(&cfg.dir, method, url, body, ua, &r); }
                 return Ok(r);
             }
             Err(e) => {
@@ -321,14 +359,16 @@ fn send_once(method: &str, url: &str, headers: &[(String, String)], body: Option
             if !given.iter().any(|g| g == k) { b = b.header(k, v.as_str()); }
         }
     }
+    // куки только из хранилища браузера: заголовок Cookie от вызывающего отброшен выше
+    if let Some(c) = cookies::header_for(url) { b = b.header("cookie", c.as_str()); }
     if let Some(u) = ua { b = b.header("user-agent", u); }
     let req = b.body(body.map(|x| x.to_vec()).unwrap_or_default()).map_err(ureq::Error::Http)?;
     let _slot = take_slot(url);
     let t0 = std::time::Instant::now();
     let mut res = agent().run(req)?;
     let status = res.status().as_u16();
-    let final_url = final_url(url, &res.get_uri().to_string());
     let headers: Vec<(String, String)> = res.headers().iter().map(|(k, v)| (k.as_str().to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect();
+    cookies::store_response(url, &headers);
     let mut buf = Vec::new();
     res.body_mut().with_config().limit(MAX_BODY).reader().read_to_end(&mut buf).map_err(|e| {
         // ureq прячет свою ошибку (лимит, остановка тела, тайм-аут) внутри io::Error — достаём её обратно;
@@ -340,7 +380,7 @@ fn send_once(method: &str, url: &str, headers: &[(String, String)], body: Option
         }
     })?;
     log(&format!("СЕТЬ {} {} {} {} байт {:.0} мс", status, method, url.chars().take(140).collect::<String>(), buf.len(), t0.elapsed().as_secs_f64() * 1000.0));
-    Ok(Resp { status, url: final_url, headers, body: buf })
+    Ok(Resp { status, url: url.to_string(), headers, body: buf })
 }
 
 /// Адрес после переадресаций. Если переадресации не было, остаётся адрес как просили
