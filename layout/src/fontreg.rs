@@ -2,7 +2,7 @@
 //! Лица живут до конца работы программы: каждый файл загружается один раз, поэтому их не освобождаем.
 //! Адреса, которые ещё не скачаны, стоят в очереди `take_pending`; скачивает их окно в фоне.
 //! Пока лица нет, семейство пропускается и текст рисуется следующим в `font-family` (как в браузере).
-use ab_glyph::FontVec;
+use ab_glyph::{Font, FontVec};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -20,6 +20,8 @@ struct Reg {
     /// адреса, которые окно ещё должно скачать: (семейство, начертание, адрес)
     pending: Vec<(u8, usize, String)>,
     loaded: HashMap<(u8, usize), &'static FontVec>,
+    /// метрики обычного лица (ascent, descent, lineGap) в долях кегля: нужны для line-height: normal
+    metrics: HashMap<u8, (f32, f32, f32)>,
 }
 
 fn reg() -> MutexGuard<'static, Reg> {
@@ -63,8 +65,19 @@ pub fn take_pending() -> Vec<(u8, usize, String)> {
 
 /// Положить загруженное лицо. Файл остаётся в памяти навсегда.
 pub fn put(fam: u8, k: usize, font: FontVec) {
+    let upm = font.units_per_em().unwrap_or(1000.0).max(1.0);
+    let m = (font.ascent_unscaled() / upm, -font.descent_unscaled() / upm, font.line_gap_unscaled() / upm);
     let f: &'static FontVec = Box::leak(Box::new(font));
-    reg().loaded.insert((fam, k), f);
+    let mut r = reg();
+    r.loaded.insert((fam, k), f);
+    if k == 0 {
+        r.metrics.insert(fam, m);
+    }
+}
+
+/// Метрики `line-height: normal` (ascent, descent, lineGap в долях кегля) обычного лица веб-шрифта, если оно загружено.
+pub fn metrics(fam: u8) -> Option<(f32, f32, f32)> {
+    reg().metrics.get(&fam).copied()
 }
 
 /// Загруженное лицо семейства веб-шрифта в начертании `k` (0 обычный, 1 полужирный, 2 курсив, 3 полужирный курсив).

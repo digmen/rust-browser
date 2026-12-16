@@ -144,6 +144,12 @@ pub const LH_NORMAL: f32 = -1.149;
 fn normal_metrics(fam: u8) -> (f32, f32, f32) {
     use crate::layout::{FAM_GEORGIA, FAM_MONO, FAM_SERIF, FAM_TAHOMA, FAM_TREBUCHET, FAM_VERDANA};
     const U: f32 = 2048.0;
+    // веб-шрифт страницы: его собственные метрики (Chrome берёт их из файла, а не из Arial)
+    if fam >= crate::fontreg::FIRST {
+        if let Some(m) = crate::fontreg::metrics(fam) {
+            return m;
+        }
+    }
     match fam {
         FAM_VERDANA => (2059.0 / U, 430.0 / U, 0.0),
         FAM_TAHOMA => (2049.0 / U, 423.0 / U, 0.0),
