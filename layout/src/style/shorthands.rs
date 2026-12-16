@@ -265,6 +265,12 @@ pub fn expand(name: &str, v: &str, out: &mut Vec<(String, String)>) {
                     };
                     put("font-size".into(), sz.into());
                     put("line-height".into(), lh.unwrap_or("normal").into());
+                    // всё после размера — список семейств (font: 16px/20px Arial, «Trebuchet MS», sans-serif)
+                    let at = v.find(*t).map_or(v.len(), |i| i + t.len());
+                    let fam = v[at..].trim();
+                    if !fam.is_empty() {
+                        put("font-family".into(), fam.to_string());
+                    }
                     break;
                 }
             }
