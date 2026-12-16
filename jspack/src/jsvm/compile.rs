@@ -79,7 +79,7 @@ pub(super) struct Comp { pub(super) iters: Vec<(usize, usize, String)>, pub(supe
     pub(super) fns: Vec<FnOut>, pub(super) fs: Vec<FnC>, pub(super) lazies: Vec<(u32, LazyInfo)>, pub(super) cur_src: Option<Rc<str>>, pub(super) class_src: Vec<(u32, Rc<str>)>, pub(super) cur_shift: i64, pub(super) slice: bool, pub(super) fn_base: usize, pub(super) bad: FxHashMap<String, usize>, pub(super) bad_nodes: usize, pub(super) last_top: Vec<(u32, u32)>,
     pub(super) unsup: FxHashMap<String, usize>, pub(super) unsup_nodes: usize, pub(super) chain: Vec<u32>, pub(super) tmp: u32, pub(super) regexes: Vec<String>,
     pub(super) cls: Vec<(Option<String>, Option<String>, bool)>, pub(super) privs: Vec<(u32, FxHashSet<String>)>, pub(super) npriv: u32, pub(super) ncls: u32, pub(super) fn_name: Option<String>, pub(super) meth_next: bool,
-    pub(super) decls: Vec<Decls>, pub(super) active: Vec<(usize, u32)>, pub(super) tdz: FxHashSet<(usize, u32)>, pub(super) tdz_hits: Vec<(usize, u32)>, pub(super) nochk: u32, pub(super) ovl: u32, pub(super) declaring: bool, pub(super) in_class: u32, pub(super) force_strict: bool, pub(super) has_imp: bool, pub(super) mod_imports: Vec<String>, pub(super) mod_id: Option<u32>, pub(super) eval_sites: Vec<(Rc<Scope>, Vec<(Option<String>, Option<String>, bool)>, Vec<(u32, FxHashSet<String>)>)>, pub(super) eval_lvl: usize }
+    pub(super) decls: Vec<Decls>, pub(super) active: Vec<(usize, u32)>, pub(super) tdz: FxHashSet<(usize, u32)>, pub(super) tdz_hits: Vec<(usize, u32)>, pub(super) nochk: u32, pub(super) ovl: u32, pub(super) declaring: bool, pub(super) in_class: u32, pub(super) force_strict: bool, pub(super) has_imp: bool, pub(super) mod_imports: Vec<String>, pub(super) mod_id: Option<u32>, pub(super) eval_sites: Vec<(Rc<Scope>, Vec<(Option<String>, Option<String>, bool)>, Vec<(u32, FxHashSet<String>)>)>, pub(super) eval_lvl: usize, pub(super) pnames: FxHashMap<usize, FxHashSet<String>>, pub(super) acopy: Vec<(usize, String, Option<(u32, u32)>)> }
 impl Comp {
     pub(super) fn name(&mut self, s: &str) -> u32 {
         if let Some(&i) = self.str_id.get(s) { return i; }
@@ -237,7 +237,7 @@ impl Comp {
             Value::Object(m) => {
                 let t = ty(v);
                 if is_fn(t) {
-                    if t == "FunctionDeclaration" { if let Some(n) = m.get("id").and_then(|i| i.get("name")).and_then(|n| n.as_str()) { if self.eval_lvl != self.fs.len() { self.declare(n); } fd.push(v); } }
+                    if t == "FunctionDeclaration" { if let Some(n) = m.get("id").and_then(|i| i.get("name")).and_then(|n| n.as_str()) { if self.eval_lvl != self.fs.len() && !self.f().strict { self.declare(n); } fd.push(v); } }
                     return;
                 }
                 if t == "VariableDeclaration" && v["kind"] == "var" && self.eval_lvl == self.fs.len() {
@@ -252,7 +252,9 @@ impl Comp {
             }
             Value::Array(xs) => for x in xs { self.hoist(x, fd); },
             Value::Deferred(d) => {
-                if self.eval_lvl != self.fs.len() { let names = d.summary().hoist.clone(); for n in &names { self.declare(n); } }
+                // в строгом коде имена функций блоков не var-объявляются: такой оператор разворачиваем
+                let force = self.eval_lvl == self.fs.len() || (self.f().strict && !d.summary().fnl.is_empty());
+                if !force { let names = d.summary().hoist.clone(); for n in &names { self.declare(n); } }
                 else { let t = v.force(); let mut tmp = Vec::new(); self.hoist(&t, &mut tmp); }
             }
             _ => {}
@@ -375,6 +377,7 @@ impl Comp {
         let stmts: &[Value] = if exprbody { &empty } else { body["body"].as_array().unwrap() };
         let params: &[Value] = if program { &empty } else { node["params"].as_array().unwrap() };
         self.decls.push(scan_decls(params, stmts));
+        { let mut pset = FxHashSet::default(); for p in params.iter() { let mut ns = Vec::new(); pat_names(p, &mut ns); for n in ns { pset.insert(n.to_string()); } } self.pnames.insert(self.fs.len() - 1, pset); }
         // верхний уровень модуля: имена импортов — неизменяемые привязки с чтением через ImpGet
         if program && !self.mod_imports.is_empty() {
             let names = std::mem::take(&mut self.mod_imports); self.has_imp = true;
@@ -418,6 +421,8 @@ impl Comp {
         self.f().sc.params.set(false);
         if tru(&node["generator"]) && !program && node["params"].as_array().unwrap().iter().any(|p| ty(p) != "Identifier") { self.e(Op::GenStart, 0); }
         let mut fd = Vec::new();
+        // объявления функций верхнего уровня создаются до блоков (в строгом коде тоже)
+        if !exprbody && self.eval_lvl != self.fs.len() { for s in stmts.iter() { if ty(s) == "FunctionDeclaration" { if let Some(n) = s["id"]["name"].as_str() { self.declare(n); } } } }
         if !exprbody { self.hoist(body, &mut fd); }
         if let Some(n) = node.get(" selfn").and_then(|n| n.as_str()) { let id = self.name(n); self.f().sc.consts.borrow_mut().insert(id | SELF_BIT); }
         let top = lex_decls(stmts);
