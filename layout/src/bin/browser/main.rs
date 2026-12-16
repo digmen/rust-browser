@@ -106,6 +106,8 @@ fn main() {
         }
         return;
     }
+    // постоянные куки живут между запусками (в режиме --test диск не трогаем)
+    net::cookies::use_disk();
     // как в адресной строке: можно написать и «example.com», и слова для поиска
     let url = args.get(1).map(|a| url::from_input(a)).filter(|u| !u.is_empty());
     let url = url.unwrap_or_else(|| "https://www.youtube.com/".into());

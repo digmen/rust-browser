@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-ureq = { version = "3", features = ["brotli", "cookies"] }
+# куки свои (src/cookies.rs), поэтому встроенное хранилище ureq (feature "cookies") не включаем
+ureq = { version = "3", features = ["brotli"] }
 # кодировки текста (windows-1251, koi8-r, shift_jis, gbk, iso-8859-x и др.), только таблицы и декодеры; см. THIRD_PARTY.md
 encoding_rs = "0.8"
