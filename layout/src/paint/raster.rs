@@ -157,7 +157,7 @@ impl Canvas<'_> {
 
     /// Коробка под scale/rotate: фон и рамка рисуются через матрицу (рамка — цветом первой видимой стороны,
     /// градиент — первым цветом), картинка — в охватывающий прямоугольник.
-    fn draw_transformed(&mut self, it: &Item, m: &Mat) {
+    pub(super) fn draw_transformed(&mut self, it: &Item, m: &Mat) {
         if it.bg[3] > 0 {
             self.xring(it.r, it.rad, None, rgb(it.bg), it.a * it.bg[3] as f32 / 255.0, m);
         } else if let Some(c) = it.grad.as_ref().and_then(|g| g.stops.first()).map(|s| s.1) {
@@ -221,7 +221,7 @@ impl Canvas<'_> {
     }
 
     /// Нарисовать одну коробку без преобразования; `dy` — прокрутка.
-    fn draw_item(&mut self, it: &Item, dy: f32, imgs: &Images) {
+    pub(super) fn draw_item(&mut self, it: &Item, dy: f32, imgs: &Images) {
         let r = Rect { y: it.r.y - dy, ..it.r };
         let clip = Rect { y: it.clip.y - dy, ..it.clip };
         for sh in it.shadows.iter().filter(|s| !s.inset) {
@@ -277,6 +277,10 @@ impl Canvas<'_> {
         imgs: &Images,
     ) -> (usize, usize) {
         self.buf.fill(sc.canvas);
+        // есть группы композитинга (прозрачность, filter, clip-path): отдельный путь с холстами групп
+        if !sc.groups.is_empty() {
+            return super::group::paint_grouped(self, sc, scroll, fr, fb, ex, cache, imgs);
+        }
         let mut nb = 0;
         let mut ng = 0;
         let vis_h = self.h as f32 / self.sc;

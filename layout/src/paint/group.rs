@@ -1,0 +1,388 @@
+//! Группы композитинга: элемент с прозрачностью, filter, clip-path или обрезкой скруглением рисуется на
+//! отдельном холсте размером с коробку, затем целиком накладывается на холст родителя (как в браузере).
+//! Альфа содержимого берётся из двух проходов: на чёрном и на белом фоне.
+
+use super::cover::put;
+use super::image::Images;
+use super::raster::{Canvas, Glyphs};
+use super::scene::{Group, Scene, NO_GROUP};
+use crate::layout::{face_font, resolve_face, Extra};
+use crate::style::effects::ClipShape;
+use ab_glyph::FontVec;
+
+#[derive(Clone, Copy)]
+enum Op {
+    I(usize),
+    T(usize),
+}
+
+struct Ctx<'a, 'b> {
+    sc: &'a Scene,
+    scroll: f32,
+    fr: &'a FontVec,
+    fb: &'a FontVec,
+    ex: &'a Extra,
+    imgs: &'a Images,
+    cache: &'b mut Glyphs,
+    nb: usize,
+    ng: usize,
+}
+
+/// Порядок отрисовки как в `paint_with`: по слоям, внутри слоя сначала коробки, потом текст.
+fn merged_ops(sc: &Scene) -> Vec<Op> {
+    let mut out = vec![];
+    let (mut ii, mut ti) = (0, 0);
+    while ii < sc.items.len() || ti < sc.texts.len() {
+        let li = sc.items.get(ii).map_or(i32::MAX, |x| x.0);
+        let lt = sc.texts.get(ti).map_or(i32::MAX, |x| x.0);
+        let layer = li.min(lt);
+        while ii < sc.items.len() && sc.items[ii].0 == layer {
+            out.push(Op::I(ii));
+            ii += 1;
+        }
+        while ti < sc.texts.len() && sc.texts[ti].0 == layer {
+            out.push(Op::T(ti));
+            ti += 1;
+        }
+    }
+    out
+}
+
+fn group_of(sc: &Scene, op: Op) -> usize {
+    match op {
+        Op::I(k) => sc.igrp[k],
+        Op::T(k) => sc.tgrp[k],
+    }
+}
+
+/// Непосредственный потомок `scope`, в который входит группа `g` (или `None`, если `g` вне `scope`).
+fn child_of(sc: &Scene, g: usize, scope: usize) -> Option<usize> {
+    let mut c = g;
+    while c != NO_GROUP {
+        let p = sc.groups[c].parent;
+        if p == scope {
+            return Some(c);
+        }
+        c = p;
+    }
+    None
+}
+
+/// Нарисовать элементы области `scope` на `cv`; `org` — экранная позиция начала холста (css-пиксели).
+fn run(cv: &mut Canvas, cx: &mut Ctx, ops: &[Op], scope: usize, org: (f32, f32)) {
+    let sc = cx.sc;
+    let mut done = vec![false; sc.groups.len()];
+    for &op in ops {
+        let g = group_of(sc, op);
+        if g != scope {
+            let Some(child) = child_of(sc, g, scope) else { continue };
+            if !done[child] {
+                done[child] = true;
+                render_group(cv, cx, ops, child, org);
+            }
+            continue;
+        }
+        match op {
+            Op::I(k) => draw_item_at(cv, cx, k, org),
+            Op::T(k) => draw_text_at(cv, cx, k, org),
+        }
+    }
+}
+
+fn draw_item_at(cv: &mut Canvas, cx: &mut Ctx, k: usize, org: (f32, f32)) {
+    let sc = cx.sc;
+    let it = &sc.items[k].2;
+    cx.nb += 1;
+    let dy = if it.fixed { 0.0 } else { cx.scroll } + org.1;
+    if let Some(m) = &it.m {
+        cv.draw_transformed(it, &[m[0], m[1], m[2], m[3], m[4] - org.0, m[5] - dy]);
+        return;
+    }
+    if org.0 == 0.0 {
+        cv.draw_item(it, dy, cx.imgs);
+        return;
+    }
+    let mut s = it.clone();
+    s.r.x -= org.0;
+    s.clip.x -= org.0;
+    cv.draw_item(&s, dy, cx.imgs);
+}
+
+fn draw_text_at(cv: &mut Canvas, cx: &mut Ctx, k: usize, org: (f32, f32)) {
+    let sc = cx.sc;
+    let t = &sc.texts[k].2;
+    let dy = if t.fixed { 0.0 } else { cx.scroll } + org.1;
+    let mut s;
+    let t = if org.0 == 0.0 {
+        t
+    } else {
+        s = t.clone();
+        s.r.x -= org.0;
+        s.clip.x -= org.0;
+        &s
+    };
+    let face = resolve_face(cx.ex, super::text::face_key(t));
+    let main = face_font(cx.ex, cx.fr, cx.fb, face);
+    cx.ng += cv.text_ex(t, dy, main, cx.ex.fallback.as_ref(), cx.ex.emoji.as_ref(), face, cx.cache);
+}
+
+/// Нарисовать группу `g` на холст `cv`: два прохода (чёрный и белый фон), фильтры, маска, наложение.
+fn render_group(cv: &mut Canvas, cx: &mut Ctx, ops: &[Op], g: usize, org: (f32, f32)) {
+    let grp = cx.sc.groups[g].clone();
+    if grp.opacity <= 0.0 {
+        return;
+    }
+    let sc = cv.sc;
+    let dy = if grp.fixed { 0.0 } else { cx.scroll };
+    let margin = if grp.filter.blur > 0.0 { 3.0 * grp.filter.blur } else { 0.0 };
+    let e = grp.ext;
+    let (x0, x1) = (e.x - margin, e.x + e.w + margin);
+    let (y0, y1) = (e.y - margin - dy, e.y + e.h + margin - dy);
+    // границы холста в пикселях родительского холста, обрезанные по нему
+    let gx0 = ((x0 - org.0) * sc).floor().max(0.0) as i32;
+    let gy0 = ((y0 - org.1) * sc).floor().max(0.0) as i32;
+    let gx1 = (((x1 - org.0) * sc).ceil() as i32).min(cv.w);
+    let gy1 = (((y1 - org.1) * sc).ceil() as i32).min(cv.h);
+    if gx1 <= gx0 || gy1 <= gy0 {
+        return;
+    }
+    let (gw, gh) = ((gx1 - gx0) as usize, (gy1 - gy0) as usize);
+    let child = (org.0 + gx0 as f32 / sc, org.1 + gy0 as f32 / sc);
+    let mut p0 = vec![0u32; gw * gh];
+    let mut p1 = vec![0xffffffu32; gw * gh];
+    {
+        let mut c = Canvas { buf: &mut p0[..], w: gw as i32, h: gh as i32, sc };
+        run(&mut c, cx, ops, g, child);
+    }
+    {
+        let mut c = Canvas { buf: &mut p1[..], w: gw as i32, h: gh as i32, sc };
+        run(&mut c, cx, ops, g, child);
+    }
+    // цвет и альфа: на чёрном p0 = a·C, на белом p1 = a·C + (1 − a)·255
+    let n = gw * gh;
+    let mut col = vec![[0f32; 4]; n];
+    for k in 0..n {
+        let (a, b) = (p0[k], p1[k]);
+        let sum = |v: u32| (((v >> 16) & 255) + ((v >> 8) & 255) + (v & 255)) as i32;
+        let alpha = (1.0 - (sum(b) - sum(a)) as f32 / 765.0).clamp(0.0, 1.0);
+        if alpha <= 0.0 {
+            continue;
+        }
+        let ch = |v: u32, sh: u32| (((v >> sh) & 255) as f32 / alpha).min(255.0);
+        col[k] = [ch(a, 16), ch(a, 8), ch(a, 0), alpha];
+    }
+    if grp.filter.gray > 0.0 {
+        for c in col.iter_mut() {
+            let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+            for v in c.iter_mut().take(3) {
+                *v += (l - *v) * grp.filter.gray;
+            }
+        }
+    }
+    if grp.filter.blur > 0.0 {
+        blur(&mut col, gw, gh, grp.filter.blur * sc);
+    }
+    let masked = grp.clip.is_some() || grp.round.is_some();
+    for py in 0..gh {
+        for px in 0..gw {
+            let c = col[py * gw + px];
+            if c[3] <= 0.0 {
+                continue;
+            }
+            let mut m = 1.0;
+            if masked {
+                let mut hit = 0;
+                for sj in 0..4 {
+                    for si in 0..4 {
+                        let sx = child.0 + (px as f32 + (si as f32 + 0.5) / 4.0) / sc;
+                        let sy = child.1 + (py as f32 + (sj as f32 + 0.5) / 4.0) / sc + dy;
+                        if inside(&grp, sx, sy) {
+                            hit += 1;
+                        }
+                    }
+                }
+                m = hit as f32 / 16.0;
+            }
+            let a = (c[3] * m * grp.opacity).min(1.0);
+            if a <= 0.0 {
+                continue;
+            }
+            let rgb = ((c[0].round() as u32) << 16) | ((c[1].round() as u32) << 8) | c[2].round() as u32;
+            let di = ((gy0 + py as i32) * cv.w + gx0 + px as i32) as usize;
+            put(&mut cv.buf[di], rgb, a);
+        }
+    }
+}
+
+/// Точка (координаты сцены) внутри маски группы: clip-path и скругление по рамке.
+fn inside(g: &Group, x: f32, y: f32) -> bool {
+    let r = g.r;
+    if let Some(sh) = &g.clip {
+        if !in_shape(sh, x - r.x, y - r.y, r.w, r.h) {
+            return false;
+        }
+    }
+    if let Some(rad) = &g.round {
+        if !in_round(x - r.x, y - r.y, r.w, r.h, rad) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Внутри скругления прямоугольника w×h; радиусы: левый-верхний, правый-верхний, правый-нижний, левый-нижний.
+fn in_round(x: f32, y: f32, w: f32, h: f32, rad: &[f32; 4]) -> bool {
+    if x < 0.0 || y < 0.0 || x > w || y > h {
+        return false;
+    }
+    let m = w.min(h) / 2.0;
+    let k = |v: f32| v.max(0.0).min(m);
+    let (tl, tr, br, bl) = (k(rad[0]), k(rad[1]), k(rad[2]), k(rad[3]));
+    let circle = |rr: f32, cx: f32, cy: f32| (x - cx) * (x - cx) + (y - cy) * (y - cy) <= rr * rr;
+    if x < tl && y < tl {
+        return circle(tl, tl, tl);
+    }
+    if x > w - tr && y < tr {
+        return circle(tr, w - tr, tr);
+    }
+    if x > w - br && y > h - br {
+        return circle(br, w - br, h - br);
+    }
+    if x < bl && y > h - bl {
+        return circle(bl, bl, h - bl);
+    }
+    true
+}
+
+/// Внутри фигуры clip-path; (x, y) — относительно границы коробки w×h.
+fn in_shape(sh: &ClipShape, x: f32, y: f32, w: f32, h: f32) -> bool {
+    match sh {
+        ClipShape::Inset { t, r, b, l, rad } => {
+            let (x0, y0, x1, y1) = (l.at(w), t.at(h), w - r.at(w), h - b.at(h));
+            if x < x0 || x > x1 || y < y0 || y > y1 {
+                return false;
+            }
+            let rr = rad.at(w.min(h));
+            in_round(x - x0, y - y0, x1 - x0, y1 - y0, &[rr; 4])
+        }
+        ClipShape::Circle { r, cx, cy } => {
+            let (ox, oy) = (cx.at(w), cy.at(h));
+            let rv = match r {
+                Some(v) => v.at(((w * w + h * h) / 2.0).sqrt()),
+                None => ox.min(w - ox).min(oy).min(h - oy),
+            };
+            let (dx, dy) = (x - ox, y - oy);
+            dx * dx + dy * dy <= rv * rv
+        }
+        ClipShape::Ellipse { rx, ry, cx, cy } => {
+            let (ox, oy) = (cx.at(w), cy.at(h));
+            let rxv = match rx {
+                Some(v) => v.at(w),
+                None => ox.min(w - ox),
+            };
+            let ryv = match ry {
+                Some(v) => v.at(h),
+                None => oy.min(h - oy),
+            };
+            if rxv <= 0.0 || ryv <= 0.0 {
+                return false;
+            }
+            let (dx, dy) = ((x - ox) / rxv, (y - oy) / ryv);
+            dx * dx + dy * dy <= 1.0
+        }
+        ClipShape::Polygon(p) => {
+            let n = p.len();
+            if n < 3 {
+                return false;
+            }
+            let at = |k: usize| (p[k].0.at(w), p[k].1.at(h));
+            let mut ins = false;
+            let mut j = n - 1;
+            for i in 0..n {
+                let (xi, yi) = at(i);
+                let (xj, yj) = at(j);
+                if (yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi {
+                    ins = !ins;
+                }
+                j = i;
+            }
+            ins
+        }
+    }
+}
+
+/// Размытие по Гауссу: три прохода box-blur по premultiplied-цвету (как в спецификации filter).
+fn blur(col: &mut [[f32; 4]], w: usize, h: usize, sigma: f32) {
+    let d = (sigma * 1.88 + 0.5).floor().max(1.0);
+    let r = ((d - 1.0) / 2.0).round() as usize;
+    if r == 0 {
+        return;
+    }
+    let mut a: Vec<[f32; 4]> = col.iter().map(|c| [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]]).collect();
+    let mut b = a.clone();
+    for _ in 0..3 {
+        box_h(&a, &mut b, w, h, r);
+        box_v(&b, &mut a, w, h, r);
+    }
+    for (c, p) in col.iter_mut().zip(a) {
+        if p[3] > 0.0 {
+            c[0] = (p[0] / p[3]).min(255.0);
+            c[1] = (p[1] / p[3]).min(255.0);
+            c[2] = (p[2] / p[3]).min(255.0);
+            c[3] = p[3].min(1.0);
+        } else {
+            *c = [0.0; 4];
+        }
+    }
+}
+
+fn box_h(src: &[[f32; 4]], dst: &mut [[f32; 4]], w: usize, h: usize, r: usize) {
+    let k = (2 * r + 1) as f32;
+    for y in 0..h {
+        for x in 0..w {
+            let mut s = [0f32; 4];
+            for p in &src[y * w + x.saturating_sub(r)..=y * w + (x + r).min(w - 1)] {
+                for c in 0..4 {
+                    s[c] += p[c];
+                }
+            }
+            for c in 0..4 {
+                dst[y * w + x][c] = s[c] / k;
+            }
+        }
+    }
+}
+
+fn box_v(src: &[[f32; 4]], dst: &mut [[f32; 4]], w: usize, h: usize, r: usize) {
+    let k = (2 * r + 1) as f32;
+    for x in 0..w {
+        for y in 0..h {
+            let mut s = [0f32; 4];
+            for yy in y.saturating_sub(r)..=(y + r).min(h - 1) {
+                for c in 0..4 {
+                    s[c] += src[yy * w + x][c];
+                }
+            }
+            for c in 0..4 {
+                dst[y * w + x][c] = s[c] / k;
+            }
+        }
+    }
+}
+
+/// Нарисовать сцену: корневой холст, группы выкладываются в порядке слоёв.
+pub fn paint_grouped(
+    cv: &mut Canvas,
+    sc: &Scene,
+    scroll: f32,
+    fr: &FontVec,
+    fb: &FontVec,
+    ex: &Extra,
+    cache: &mut Glyphs,
+    imgs: &Images,
+) -> (usize, usize) {
+    let ops = merged_ops(sc);
+    let mut cx = Ctx { sc, scroll, fr, fb, ex, imgs, cache, nb: 0, ng: 0 };
+    run(cv, &mut cx, &ops, NO_GROUP, (0.0, 0.0));
+    (cx.nb, cx.ng)
+}
