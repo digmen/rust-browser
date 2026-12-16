@@ -186,6 +186,12 @@ impl VM {
                     _ => new_o(&self.pr.typed[P_ABUF], Kind::Buf(ta.buf.clone())),
                 }
             }
+            TAToSorted | TAToReversed | TAWith => {
+                if n == TAToSorted && !matches!(a(0), V::U) && !callable(&a(0)) { return self.throw_err(1, "The comparison function must be either a function or undefined"); }
+                let Some(ta) = ta_of(&this) else { return self.throw_err(1, "This method is called on incompatible receiver") };
+                let an = match n { TAToSorted => ToSorted, TAToReversed => ToReversed, _ => ArrWith };
+                self.ta_arr_method(an, &this, ta, args).unwrap_or(V::U)
+            }
             TASet => {
                 let Some(ta) = ta_of(&this) else { return self.throw_err(1, "set called on incompatible receiver") };
                 if ta.is_oob() { return self.throw_err(1, "Cannot perform %TypedArray%.prototype.set on a detached or out-of-bounds TypedArray"); }
@@ -337,7 +343,7 @@ impl VM {
         m(self, &base, &[("set", TASet), ("subarray", TASub), ("slice", Slice), ("join", Join), ("indexOf", IndexOf), ("lastIndexOf", LastIndexOf), ("includes", Includes),
             ("forEach", ForEach), ("map", Map), ("filter", Filter), ("some", ASome), ("every", Every), ("reduce", Reduce), ("reduceRight", ReduceRight), ("find", Find), ("findIndex", FindIndex),
             ("findLast", FindLast), ("findLastIndex", FindLastIndex), ("at", At), ("keys", Keys), ("values", Values), ("entries", Entries), ("fill", Fill), ("reverse", Reverse), ("sort", Sort),
-            ("toString", ArrToString), ("toLocaleString", ArrToString), ("copyWithin", CopyWithin), ("toReversed", ToReversed), ("toSorted", ToSorted), ("with", ArrWith)]);
+            ("toString", ArrToString), ("toLocaleString", ArrToString), ("copyWithin", CopyWithin), ("toReversed", TAToReversed), ("toSorted", TAToSorted), ("with", TAWith)]);
         self.define_own(&base, it, V::Nat(Values), true);
         gt(self, &base, "length", TALen); gt(self, &base, "byteLength", TAByteLen); gt(self, &base, "byteOffset", TAByteOff); gt(self, &base, "buffer", TABuf);
         for t in 0..11u8 {
