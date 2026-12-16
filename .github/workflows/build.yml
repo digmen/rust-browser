@@ -381,10 +381,16 @@ jobs:
           else
             python3 tools/nettest/srv.py --port 8765 > /tmp/srv.log 2>&1 &
             pid=$!
-            sleep 2
-            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/s/ping || true)
+            # ждём ответа, а не фиксированную паузу: на занятой машине сервер стартует дольше
+            for i in $(seq 60); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/s/ping || true)
+              [ "$code" != "000" ] && break
+              kill -0 $pid 2>/dev/null || break
+              sleep 1
+            done
             kill $pid 2>/dev/null || true
             echo "код ответа сервера: $code"
+            cat /tmp/srv.log
             [ -n "$code" ] && [ "$code" != "000" ]
           fi
       - name: Самопроверка сервера — пропуск
