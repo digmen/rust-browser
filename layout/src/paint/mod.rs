@@ -10,6 +10,7 @@ mod decor;
 pub mod emoji;
 mod formtext;
 mod gradient;
+mod outline;
 mod image;
 mod raster;
 mod scene;

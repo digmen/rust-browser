@@ -10,6 +10,7 @@ mod gradient;
 mod grid;
 mod hints;
 mod pseudo;
+mod outline;
 mod shadow;
 pub mod xform;
 mod shorthands;
@@ -19,6 +20,7 @@ mod vars;
 pub use cascade::{compute_all, INHERITED};
 pub use gradient::{Dir, Gradient, RSize, Radial};
 pub use grid::{GridDef, Place, Sz, Track, TrackItem};
+pub use outline::Outline;
 pub use shadow::Shadow;
 pub use pseudo::expand as with_pseudo;
 pub use shorthands::expand;
@@ -272,6 +274,8 @@ pub struct Style {
     pub line_clamp: u32,
     pub opacity: f32,
     pub shadows: Vec<Shadow>,
+    /// контур `outline`; `None` — контура нет
+    pub outline: Option<Outline>,
     pub xform: Option<Rc<xform::XForm>>,
     pub z: i32,
     pub float: u8,
@@ -353,6 +357,7 @@ impl Style {
             line_clamp: 0,
             opacity: 1.0,
             shadows: vec![],
+            outline: None,
             xform: None,
             z: 0,
             float: 0,

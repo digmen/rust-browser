@@ -624,6 +624,12 @@ fn paint_props(map: &HashMap<String, String>, s: &mut Style, c: &Ctx) {
     if let Some(v) = map.get("box-shadow") {
         s.shadows = super::shadow::parse(v, &c, s.color);
     }
+    if let Some(v) = map.get("outline") {
+        s.outline = super::outline::parse(v, &c, s.color);
+    }
+    if let (Some(o), Some(v)) = (s.outline.as_mut(), map.get("outline-offset")) {
+        o.offset = super::outline::offset(v, &c).unwrap_or(0.0);
+    }
     if let Some(v) = map.get("z-index").and_then(|v| v.trim().parse().ok()) {
         s.z = v;
     }

@@ -22,6 +22,7 @@ pub(super) struct Decor {
 
 pub(super) fn flat(r: Rect, bg: [u8; 4], b: f32, env: &Env, node: usize) -> Item {
     Item {
+        outline: None,
         r,
         bg: if b > 0.0 { [0; 4] } else { bg },
         bc: if b > 0.0 { bg } else { [0; 4] },

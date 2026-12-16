@@ -41,6 +41,8 @@ pub struct Item {
     pub m: Option<Mat>,
     /// размер и место картинки фона (`src` из фона); `None` — картинка на всю коробку
     pub place: Option<crate::style::BgPlace>,
+    /// контур (`outline`), рисуется снаружи рамки
+    pub outline: Option<crate::style::Outline>,
 }
 /// Значок элемента формы, который рисуется поверх его коробки.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -427,6 +429,7 @@ pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
             && svg.is_none()
             && s.bg_url.is_none()
             && s.shadows.is_empty()
+            && s.outline.is_none()
             && mark.is_none()
         {
             continue;
@@ -458,6 +461,7 @@ pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
                 mark,
                 m: xf[i],
                 place: if dom[i].tag == "img" { None } else { s.bg_place },
+                outline: s.outline,
             },
         ));
     }
