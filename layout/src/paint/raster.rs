@@ -224,7 +224,8 @@ impl Canvas<'_> {
     fn draw_item(&mut self, it: &Item, dy: f32, imgs: &Images) {
         let r = Rect { y: it.r.y - dy, ..it.r };
         let clip = Rect { y: it.clip.y - dy, ..it.clip };
-        for sh in it.shadows.iter().filter(|s| !s.inset) {
+        // первая тень в списке лежит поверх остальных, поэтому рисуем с конца
+        for sh in it.shadows.iter().rev().filter(|s| !s.inset) {
             self.shadow(r, it.rad, sh, it.a, clip);
         }
         if it.bg[3] > 0 {
@@ -233,7 +234,7 @@ impl Canvas<'_> {
         if let Some(g) = &it.grad {
             self.gradient(r, it.rad, g, it.a, clip);
         }
-        for sh in it.shadows.iter().filter(|s| s.inset) {
+        for sh in it.shadows.iter().rev().filter(|s| s.inset) {
             self.inset_shadow(r, it.rad, it.b, sh, it.a, clip);
         }
         let bordered = it.visible_border_color().is_some();
@@ -259,6 +260,9 @@ impl Canvas<'_> {
         }
         if let Some(k) = it.mark {
             self.mark(r, k, it.a, clip);
+        }
+        if let Some(o) = &it.outline {
+            self.outline(r, it.rad, o, it.a, clip);
         }
     }
 
