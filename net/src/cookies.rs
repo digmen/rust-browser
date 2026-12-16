@@ -378,12 +378,13 @@ mod tests {
 
     #[test]
     fn domain_cookie_reaches_subdomains_host_only_does_not() {
-        set("https://dom.cookie-tests.test/login", "dsub=1; Domain=.cookie-tests.test; Path=/");
-        set("https://host.cookie-tests.test/login", "honly=1; Path=/");
-        assert!(header_for("https://other.cookie-tests.test/").unwrap().contains("dsub=1"));
-        let h = header_for("https://host.cookie-tests.test/").unwrap();
+        // свой домен: хранилище общее на все тесты, домен-кука не должна попадать в чужие проверки
+        set("https://dom.cookie-domain.test/login", "dsub=1; Domain=.cookie-domain.test; Path=/");
+        set("https://host.cookie-domain.test/login", "honly=1; Path=/");
+        assert!(header_for("https://other.cookie-domain.test/").unwrap().contains("dsub=1"));
+        let h = header_for("https://host.cookie-domain.test/").unwrap();
         assert!(h.contains("honly=1"));
-        assert!(!header_for("https://other.cookie-tests.test/").unwrap_or_default().contains("honly"));
+        assert!(!header_for("https://other.cookie-domain.test/").unwrap_or_default().contains("honly"));
     }
 
     #[test]

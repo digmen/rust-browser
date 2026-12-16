@@ -513,7 +513,8 @@ mod tests {
             if req.starts_with("GET /set ") {
                 let _ = write!(s, "HTTP/1.1 200 OK\r\nset-cookie: rbtest_a=1; Path=/\r\nset-cookie: rbtest_p=2; Path=/sub\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
             } else {
-                let body = format!("a={} p={}", low.contains("cookie: rbtest_a=1") as u8, low.contains("rbtest_p=2") as u8);
+                // порядок как в Chrome: более длинный путь первым, поэтому rbtest_a не обязательно сразу после «cookie:»
+                let body = format!("a={} p={}", low.contains("rbtest_a=1") as u8, low.contains("rbtest_p=2") as u8);
                 ok(s, &body);
             }
             true
