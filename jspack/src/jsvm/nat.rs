@@ -19,7 +19,7 @@ pub(super) enum Nat {
     ItNext, RetThis, SpeciesGet, JParse, JStringify, DateNow, DateM(u8), EncURI(bool), DecURI, LogErr, Escape, Unescape,
     GSlot(u32, u32), GSlotSet(u32, u32), ModGet(u32, u32),
     PromiseCtor, PThen, PCatch, PFinally, PResolveS, PRejectS, PAll(u8), PWithResolvers, PTry, PFn(u8), QueueMicro, SetTimer(u8), ClearTimer, PerfNow, IdleLeft,
-    ABufCtor, ABufLen, ABufSlice, ABufIsView, TACtor(u8), TAFrom(u8), TAOf(u8), TALen, TAByteLen, TAByteOff, TABuf, TASet, TASub, DVCtor, DVGet(u8), DVSet(u8),
+    ABufCtor, ABufLen, ABufSlice, ABufIsView, ABufResize, ABufResizable, ABufMaxLen, ABufDetached, ABufTransfer(bool), TAToSorted, TAToReversed, TAWith, TACtor(u8), TAFrom(u8), TAOf(u8), TALen, TAByteLen, TAByteOff, TABuf, TASet, TASub, DVCtor, DVGet(u8), DVSet(u8),
     TEncCtor, TDecCtor, TEncode, TDecode, Btoa, Atob, CopyWithin,
     HostParse, HostExec, HostExecModule, HostImportMap, HostFetch, HostFetchAsync, HostConstruct, HostSetProto, HostLayoutRect, Eval, ImportMeta, ImportDyn, ImportRun,
     BigCtor, BigToString, BigValueOf, BigAsN(bool),
