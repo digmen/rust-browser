@@ -265,6 +265,11 @@ pub fn expand(name: &str, v: &str, out: &mut Vec<(String, String)>) {
                     };
                     put("font-size".into(), sz.into());
                     put("line-height".into(), lh.unwrap_or("normal").into());
+                    // всё после размера — семейство: `font: 16px "Roboto Local", sans-serif`
+                    let fam = p[i + 1..].join(" ");
+                    if !fam.is_empty() {
+                        put("font-family".into(), fam);
+                    }
                     break;
                 }
             }
