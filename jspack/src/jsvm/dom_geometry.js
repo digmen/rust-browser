@@ -63,12 +63,12 @@
   defAll('clientTop', function () { return this === document.documentElement ? 0 : (box(this) ? rnd(borders(this).t) : 0); });
   defAll('clientLeft', function () { return this === document.documentElement ? 0 : (box(this) ? rnd(borders(this).l) : 0); });
   defAll('clientWidth', function () {
-    if (this === document.documentElement) return G.innerWidth;
+    if (this === document.documentElement) return globalThis.innerWidth;
     const r = box(this); if (!r || isInline(this)) return 0;
     const b = borders(this); return rnd(r[2] - b.l - b.r);
   });
   defAll('clientHeight', function () {
-    if (this === document.documentElement) return G.innerHeight;
+    if (this === document.documentElement) return globalThis.innerHeight;
     const r = box(this); if (!r || isInline(this)) return 0;
     const b = borders(this); return rnd(r[3] - b.t - b.b);
   });

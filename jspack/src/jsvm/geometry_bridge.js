@@ -12,8 +12,8 @@
   Object.defineProperty(globalThis, '__rbGeo', { configurable: true, value: function (el) {
     const g = rbGeo(el);
     stat.rb++;
-    stat.ser = g[2];
-    if (g[1] !== lastHtml) { stat.html++; lastHtml = g[1]; }
+    // строки сравниваются только после новой сериализации: сравнение всего документа на каждое чтение дорого
+    if (stat.ser !== g[2]) { stat.ser = g[2]; if (g[1] !== lastHtml) { stat.html++; lastHtml = g[1]; } }
     return g;
   } });
   const old = Element.prototype.getBoundingClientRect;
