@@ -161,6 +161,7 @@ pub(super) fn markers(dom: &[Node], st: &[Style], l: &L, fonts: &Fonts, env: &En
             continue;
         }
         let Some(r) = l.rects[i] else { continue };
+        let fs = s.font_size;
         // строка пункта: первый текст, а в пустом пункте — где он стоял бы
         let (ly, lhh, base) = match first.get(&i) {
             Some(&(y, h, node)) => (y, h, st[node].baseline_for_paint(y, h)),
