@@ -88,6 +88,7 @@ impl VM {
         if matches!(n, GenNext(_) | AsyncStep(_) | AgStep(_) | AgRet(_)) { return self.gen_native(n, this, args); }
         if matches!(n, ProxyCtor | ProxyRevocable | ProxyRevoke) { return self.proxy_native(n, args, nt); }
         if let GSlot(s, i) = n { return self.slot_get(s, i); }
+        if let Disp(c) = n { return self.disp_native(c, this, args, nt); }
         // свойство пространства имён модуля: чтение ячейки экспортёра, до инициализации — ReferenceError
         if let ModGet(s, i) = n { let v = self.slot_get(s, i); if matches!(&v, V::S(t) if &**t == TDZ_MARK) { return self.throw_err(4, "Cannot access binding before initialization"); } return v; }
         if let GSlotSet(s, i) = n { unsafe { (&mut *self.scripts[s as usize].s.get())[i as usize] = a(0); } return V::U; }
