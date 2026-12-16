@@ -9,7 +9,7 @@ impl<'a> L<'a> {
         let st = self.st;
         let dom = self.dom;
         let placed = self.placed.clone();
-        for k in placed {
+        for &k in &placed {
             let s = &st[k];
             if s.position != Pos::Sticky {
                 continue;

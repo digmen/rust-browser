@@ -345,6 +345,7 @@ impl<'a> L<'a> {
         // разбивка на строки: (начало, конец, ширина)
         // (начало, конец, ширина, сдвиг слева от плавающих, доступная ширина)
         let mut lines: Vec<(usize, usize, f32, f32, f32)> = vec![];
+        let strut = st[blk].lh();
         let span = |n: usize| {
             let (l, r) = super::block::float_span(fl, cy + n as f32 * strut, cx, cw);
             (l - cx, (r - l).max(20.0))
