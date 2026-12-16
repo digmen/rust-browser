@@ -3,6 +3,7 @@
 //! `scene` собирает из раскладки список коробок и текстов по слоям, `raster` и `text` рисуют его в буфер
 //! пикселей, `image` грузит картинки.
 
+mod bgimg;
 mod controls;
 mod cover;
 mod decor;

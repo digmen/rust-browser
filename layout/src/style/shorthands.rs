@@ -228,16 +228,31 @@ pub fn expand(name: &str, v: &str, out: &mut Vec<(String, String)>) {
             if let Some(g) = crate::css::split_top(v, b' ').into_iter().find(|t| t.contains("gradient(")) {
                 put("background-image".into(), g.trim().into());
             }
+            // позиция, повтор и размер: размер идёт после `/` (как `center / cover` или `center/cover`)
             let mut pos: Vec<&str> = vec![];
-            for t in crate::css::split_top(v, b' ') {
-                if t.starts_with("url(") {
+            let mut size_next = false;
+            for t in crate::css::split_top(v, b' ').into_iter().filter(|t| !t.is_empty()) {
+                if t == "/" {
+                    size_next = true;
+                } else if t.starts_with("url(") {
                     put("background-image".into(), t.trim().into());
+                } else if size_next {
+                    put("background-size".into(), t.trim().into());
+                    size_next = false;
+                } else if let Some((place, sz)) = t.split_once('/') {
+                    if place.is_empty() {
+                        // `/cover` без пробела перед слешем
+                        put("background-size".into(), sz.trim().into());
+                    } else {
+                        pos.push(place);
+                        put("background-size".into(), sz.trim().into());
+                    }
                 } else if matches!(t, "left" | "right" | "top" | "bottom" | "center") {
                     pos.push(t);
-                } else if t == "no-repeat" {
-                    put("background-repeat".into(), "no-repeat".into());
-                } else if t == "cover" || t.ends_with("/cover") || t == "contain" || t.ends_with("/contain") {
-                    put("background-size".into(), "cover".into());
+                } else if matches!(t, "repeat" | "repeat-x" | "repeat-y" | "no-repeat" | "space" | "round") {
+                    put("background-repeat".into(), t.into());
+                } else if matches!(t, "cover" | "contain") {
+                    put("background-size".into(), t.into());
                 }
             }
             if !pos.is_empty() {

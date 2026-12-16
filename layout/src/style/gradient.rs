@@ -1,4 +1,4 @@
-//! `linear-gradient()`: направление и цветовые остановки. Радиальные и конические градиенты не разбираются.
+//! `linear-gradient()` и `radial-gradient()`: направление или форма, положение и цветовые остановки. Конические не разбираются.
 
 use super::values::{parse_color, parse_len, Ctx};
 use super::Val;
@@ -20,10 +20,30 @@ pub enum At {
     Px(f32),
 }
 
+/// Размер радиального градиента: ключевое слово или явные радиусы (px; для круга оба равны).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RSize {
+    ClosestSide,
+    FarthestSide,
+    ClosestCorner,
+    FarthestCorner,
+    Len(f32, f32),
+}
+
+/// Радиальный градиент: круг или эллипс, размер и центр `(доля, сдвиг px)` по x и y.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Radial {
+    pub circle: bool,
+    pub size: RSize,
+    pub at: [(f32, f32); 2],
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gradient {
     pub dir: Dir,
     pub stops: Vec<(At, [u8; 4])>,
+    /// `Some` — радиальный градиент; тогда `dir` не используется
+    pub radial: Option<Radial>,
 }
 
 impl Gradient {
@@ -110,14 +130,96 @@ fn direction(part: &str) -> Option<Dir> {
     Some(Dir::To(sx, sy))
 }
 
-/// Первый `linear-gradient(...)` из значения `background-image` (или `background`). `cur` — цвет текста для `currentcolor`.
+/// Положение по одной оси: ключевое слово, % или px. Возвращает (доля, сдвиг px).
+fn pos_axis(t: &str, c: &Ctx) -> Option<(f32, f32)> {
+    Some(match t {
+        "left" | "top" => (0.0, 0.0),
+        "center" => (0.5, 0.0),
+        "right" | "bottom" => (1.0, 0.0),
+        _ => match t.strip_suffix('%') {
+            Some(p) => (p.parse::<f32>().ok()? / 100.0, 0.0),
+            None => match parse_len(t, c)? {
+                Val::Px(x) => (0.0, x),
+                _ => return None,
+            },
+        },
+    })
+}
+
+/// Первая часть `radial-gradient(...)`, если это форма, размер и `at` (а не цвет). Иначе `None`.
+fn radial_head(p: &str, c: &Ctx) -> Option<Radial> {
+    let toks: Vec<String> = p.split_ascii_whitespace().map(|t| t.to_ascii_lowercase()).collect();
+    if toks.is_empty() {
+        return None;
+    }
+    let mut circle: Option<bool> = None;
+    let mut size: Vec<String> = vec![];
+    let mut at: Option<Vec<String>> = None;
+    for t in toks {
+        if let Some(a) = at.as_mut() {
+            a.push(t);
+            continue;
+        }
+        match t.as_str() {
+            "circle" => circle = Some(true),
+            "ellipse" => circle = Some(false),
+            "at" => at = Some(vec![]),
+            "closest-side" | "farthest-side" | "closest-corner" | "farthest-corner" => size.push(t.clone()),
+            _ => {
+                if parse_len(&t, c).is_none() {
+                    return None;
+                }
+                size.push(t.clone());
+            }
+        }
+    }
+    let size = match size.as_slice() {
+        [] => RSize::FarthestCorner,
+        [k] if k == "closest-side" => RSize::ClosestSide,
+        [k] if k == "farthest-side" => RSize::FarthestSide,
+        [k] if k == "closest-corner" => RSize::ClosestCorner,
+        [k] if k == "farthest-corner" => RSize::FarthestCorner,
+        [a] => match parse_len(a, c)? {
+            Val::Px(x) => {
+                circle.get_or_insert(true);
+                RSize::Len(x, x)
+            }
+            _ => return None,
+        },
+        [a, b] => match (parse_len(a, c)?, parse_len(b, c)?) {
+            (Val::Px(x), Val::Px(y)) => RSize::Len(x, y),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let center = match at.as_deref() {
+        None => [(0.5, 0.0), (0.5, 0.0)],
+        Some([x]) => {
+            let x = pos_axis(x, c)?;
+            [x, (0.5, 0.0)]
+        }
+        Some([x, y]) => [pos_axis(x, c)?, pos_axis(y, c)?],
+        _ => return None,
+    };
+    Some(Radial { circle: circle.unwrap_or(false), size, at: center })
+}
+
+/// Первый `linear-gradient(...)` или `radial-gradient(...)` из значения `background-image` (или `background`).
+/// `cur` — цвет текста для `currentcolor`.
 pub fn parse(v: &str, c: &Ctx, cur: [u8; 4]) -> Option<Gradient> {
     let low = v.to_ascii_lowercase();
-    let at = low.find("linear-gradient(")?;
+    let lin = low.find("linear-gradient(");
+    let rad = low.find("radial-gradient(");
+    let (at, radial) = match (lin, rad) {
+        (Some(a), Some(b)) if b < a => (b, true),
+        (Some(a), _) => (a, false),
+        (None, Some(b)) => (b, true),
+        (None, None) => return None,
+    };
     if low[..at].ends_with("repeating-") {
         return None;
     }
-    let open = at + "linear-gradient".len();
+    let open = at + if radial { "radial-gradient".len() } else { "linear-gradient".len() };
     let mut depth = 0;
     let mut end = None;
     for (i, ch) in v[open..].char_indices() {
@@ -135,12 +237,24 @@ pub fn parse(v: &str, c: &Ctx, cur: [u8; 4]) -> Option<Gradient> {
     }
     let inner = &v[open + 1..end?];
     let mut parts = crate::css::split_top(inner, b',');
-    let dir = match parts.first().and_then(|p| direction(p)) {
-        Some(d) => {
-            parts.remove(0);
-            d
-        }
-        None => Dir::Angle(180.0),
+    let (dir, radial_info) = if radial {
+        let info = match parts.first().and_then(|p| radial_head(p, c)) {
+            Some(r) => {
+                parts.remove(0);
+                r
+            }
+            None => Radial { circle: false, size: RSize::FarthestCorner, at: [(0.5, 0.0), (0.5, 0.0)] },
+        };
+        (Dir::Angle(180.0), Some(info))
+    } else {
+        let dir = match parts.first().and_then(|p| direction(p)) {
+            Some(d) => {
+                parts.remove(0);
+                d
+            }
+            None => Dir::Angle(180.0),
+        };
+        (dir, None)
     };
     let mut stops = vec![];
     for part in parts {
@@ -163,7 +277,7 @@ pub fn parse(v: &str, c: &Ctx, cur: [u8; 4]) -> Option<Gradient> {
             stops.push((p, col));
         }
     }
-    (stops.len() >= 2).then_some(Gradient { dir, stops })
+    (stops.len() >= 2).then_some(Gradient { dir, stops, radial: radial_info })
 }
 
 #[cfg(test)]

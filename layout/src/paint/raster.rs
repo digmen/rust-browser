@@ -28,18 +28,6 @@ pub(super) fn inner_edge(r: Rect, rad: [f32; 4], b: [f32; 4]) -> (Rect, [f32; 4]
     (inner, rad.map(|v| (v - b[0]).max(0.0)))
 }
 
-/// Место картинки фона внутри коробки `r`: размер из `background-size` (нет — по самой картинке), сдвиг по `background-position`.
-fn place_rect(p: &crate::style::BgPlace, r: Rect, iw: u32, ih: u32) -> Rect {
-    let (iw, ih) = (iw.max(1) as f32, ih.max(1) as f32);
-    let (w, h) = match (p.w, p.h) {
-        (Some(w), Some(h)) => (w, h),
-        (Some(w), None) => (w, w * ih / iw),
-        (None, Some(h)) => (h * iw / ih, h),
-        (None, None) => (iw, ih),
-    };
-    Rect { x: r.x + p.x.0 * (r.w - w) + p.x.1, y: r.y + p.y.0 * (r.h - h) + p.y.1, w, h }
-}
-
 impl Canvas<'_> {
     /// Пиксели холста, которых касается прямоугольник (в пикселях холста) внутри обрезки `clip` (css-пиксели).
     pub(super) fn span(&self, x0: f32, y0: f32, x1: f32, y1: f32, clip: Rect) -> (i32, i32, i32, i32) {
@@ -246,13 +234,9 @@ impl Canvas<'_> {
             self.rrect(r, it.rad, 0xe5e5e5, it.a, clip);
         }
         if let Some(im) = it.src.as_ref().and_then(|u| imgs.get(u)) {
-            match it.place {
-                Some(p) => {
-                    let dst = place_rect(&p, r, im.w, im.h);
-                    self.image_fit(r, it.rad, dst, im, it.a, clip);
-                }
-                None => self.image(r, it.rad, im, it.a, clip),
-            }
+            // фон и картинка в <img> идут через одну функцию: размер, место, повтор и область внутри рамки
+            let p = it.place.unwrap_or(super::bgimg::COVER);
+            self.bg_image(r, it.rad, it.b, &p, im, it.a, clip);
         }
         if let Some(im) = &it.svg {
             self.image(r, [0.0; 4], im, it.a, clip);
