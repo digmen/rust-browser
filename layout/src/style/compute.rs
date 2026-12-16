@@ -239,6 +239,7 @@ fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env:
     s.italic = parent.italic;
     s.mono = parent.mono;
     s.fam = parent.fam;
+    s.helv = parent.helv;
     s.color = parent.color;
     s.nowrap = parent.nowrap;
     s.pre = parent.pre;
@@ -306,8 +307,9 @@ fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env:
     }
     if let Some(v) = kw(map, "font-family") {
         // берём первое известное семейство списка; неизвестные пропускаем (как браузер без веб-шрифта)
-        if let Some(f) = v.split(',').find_map(family_of) {
+        if let Some((f, n)) = v.split(',').find_map(|n| family_of(n).map(|f| (f, n))) {
             s.fam = f;
+            s.helv = n.trim().trim_matches(['\'', '"']).trim() == "sans-serif";
         }
         s.mono = s.fam == FAM_MONO;
     }

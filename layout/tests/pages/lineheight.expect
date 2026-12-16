@@ -1,5 +1,7 @@
-# line-height: normal у шрифта по умолчанию — как в Chrome на macOS: 18px при кегле 16 (сверено с Chrome 159)
+# line-height: normal при кегле 16, как в Chrome на macOS: sans-serif — 18px, названный Roboto — 19px (сверено с Chrome 159)
 px 500 17 cc0000
 px 500 18 0000cc
 px 500 35 0000cc
-px 500 36 ffffff
+px 500 36 00aa00
+px 500 54 00aa00
+px 500 55 ffffff

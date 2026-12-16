@@ -248,6 +248,8 @@ pub struct Style {
     pub mono: bool,
     /// системное семейство шрифта (`layout::FAM_*`), наследуется; 0 — основной шрифт
     pub fam: u8,
+    /// семейство не задано или это `sans-serif`: Chrome на macOS берёт Times/Helvetica (а названный `Roboto` — сам Roboto)
+    pub helv: bool,
     pub nowrap: bool,
     pub pre: bool,
     /// `word-break: break-all`: слово можно рвать в любом месте
@@ -349,6 +351,7 @@ impl Style {
             italic: false,
             mono: false,
             fam: 0,
+            helv: true,
             nowrap: false,
             pre: false,
             break_all: false,
@@ -393,7 +396,7 @@ impl Style {
         if self.line_height == LH_NORMAL {
             // line-height: normal = ascent + descent + lineGap шрифта семейства, каждое округляется, как в Chrome
             let fs = self.font_size;
-            if self.fam == crate::layout::FAM_DEFAULT {
+            if self.fam == crate::layout::FAM_DEFAULT && self.helv {
                 // шрифт по умолчанию и sans-serif Chrome на macOS меряет как Helvetica/Times: +15% к ascent
                 // (правило Blink; сверено с Chrome на 8–64px). Базовая линия от этого не сдвигается.
                 let h = (fs * 0.770).round() + (fs * 0.230).round();
