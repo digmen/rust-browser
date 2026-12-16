@@ -82,12 +82,7 @@ fn text_content(dom: &[Node], n: usize, out: &mut String) {
 /// Собрать фигуры svg-элемента n.
 pub fn collect(dom: &[Node], st: &[Style], n: usize) -> Option<Svg> {
     let root = &dom[n];
-    let vb = root
-        .attr("viewbox")
-        .map(nums)
-        .filter(|v| v.len() == 4 && v[2] > 0.0 && v[3] > 0.0)
-        .map(|v| [v[0], v[1], v[2], v[3]])
-        .unwrap_or([0.0, 0.0, px_attr(root, "width").unwrap_or(24.0), px_attr(root, "height").unwrap_or(24.0)]);
+    let vb = view_box(root);
     // fill, заданный у обёртки svg (так делает YouTube): ищем среди ближайших предков
     let mut inh_fill: Option<&str> = None;
     let mut p = root.parent;
@@ -122,6 +117,70 @@ pub fn collect(dom: &[Node], st: &[Style], n: usize) -> Option<Svg> {
     };
     walk(dom, st, n, start, &mut shapes);
     (!shapes.is_empty()).then_some(Svg { vb, shapes })
+}
+
+/// viewBox svg-элемента; без него — [0, 0, width, height] (24×24 по умолчанию).
+fn view_box(root: &Node) -> [f32; 4] {
+    root.attr("viewbox")
+        .map(nums)
+        .filter(|v| v.len() == 4 && v[2] > 0.0 && v[3] > 0.0)
+        .map(|v| [v[0], v[1], v[2], v[3]])
+        .unwrap_or([0.0, 0.0, px_attr(root, "width").unwrap_or(24.0), px_attr(root, "height").unwrap_or(24.0)])
+}
+
+/// Раскладка фигур внутри встроенных svg: каждому потомку-фигуре (и тексту) — коробка её контуров
+/// в координатах страницы, как getBoundingClientRect у Chrome. `rects` — коробки после раскладки самих svg.
+pub fn place_children(dom: &[Node], st: &[Style], rects: &mut [Option<crate::layout::Rect>]) {
+    for n in 0..dom.len() {
+        if dom[n].tag != "svg" {
+            continue;
+        }
+        let Some(r) = rects[n] else { continue };
+        let [vx, vy, vw, vh] = view_box(&dom[n]);
+        let k = (r.w / vw).min(r.h / vh);
+        // xMidYMid meet, как в закраске
+        let base = M([k, 0.0, 0.0, k, r.x + (r.w - vw * k) / 2.0 - vx * k, r.y + (r.h - vh * k) / 2.0 - vy * k]);
+        let mut boxes = vec![];
+        for &c in &dom[n].kids {
+            if dom[c].is_el() {
+                child_boxes(dom, st, c, base, &mut boxes);
+            }
+        }
+        for (c, b) in boxes {
+            rects[c] = Some(crate::layout::Rect { x: b[0], y: b[1], w: b[2], h: b[3] });
+        }
+    }
+}
+
+/// Коробка фигур элемента n и его потомков; m — перевод из координат пользователя в страницу.
+fn child_boxes(dom: &[Node], st: &[Style], n: usize, m: M, out: &mut Vec<(usize, [f32; 4])>) {
+    let nd = &dom[n];
+    if NOT_DRAWN.contains(&nd.tag.as_str()) || prop(nd, "display") == Some("none") {
+        return;
+    }
+    let me = nd.attr("transform").map_or(m, |t| m.mul(transform(t)));
+    let geo = if nd.tag == "text" { text_geometry(dom, st, n) } else { element_polys(nd) };
+    if !geo.is_empty() {
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for (p, _) in &geo {
+            for &q in p {
+                let (x, y) = me.ap(q);
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x);
+                y1 = y1.max(y);
+            }
+        }
+        out.push((n, [x0, y0, x1 - x0, y1 - y0]));
+    }
+    if nd.tag == "text" {
+        return;
+    }
+    for &k in &nd.kids {
+        if dom[k].is_el() {
+            child_boxes(dom, st, k, me, out);
+        }
+    }
 }
 
 /// Похожи ли байты на отдельный svg-файл (а не на растровую картинку).

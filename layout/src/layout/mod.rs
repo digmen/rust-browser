@@ -350,6 +350,7 @@ impl<'a> L<'a> {
             self.layout_abs(items, Rect { x: 0.0, y: 0.0, w: vw, h: vh });
         }
         self.apply_ellipsis();
+        crate::svg::place_children(self.dom, self.st, &mut self.rects);
     }
 
     fn is_text(&self, n: usize) -> bool {
