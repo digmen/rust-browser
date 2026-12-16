@@ -99,6 +99,8 @@ impl<'a> L<'a> {
         let nd = &self.dom[n];
         let num = |a: &str| nd.attr(a).and_then(|v| v.trim().trim_end_matches("px").parse::<f32>().ok());
         let fs = self.st[n].font_size;
+        // высота строки поля: line-height (normal — по метрикам шрифта, как в Chrome)
+        let lh = self.st[n].lh();
         match nd.tag.as_str() {
             "svg" => {
                 let vb = nd.attr("viewbox").and_then(|v| {
@@ -144,7 +146,7 @@ impl<'a> L<'a> {
             "input" => match nd.attr("type").unwrap_or("text") {
                 "checkbox" | "radio" => (13.0, 13.0),
                 "range" => (129.0, 16.0),
-                _ => (fs * 10.875, (fs * 1.15).round()),
+                _ => (fs * 10.875, lh),
             },
             "textarea" => (fs * 13.5, fs * 2.3),
             // ширина по самому длинному пункту плюс поле слева и место под стрелку справа
@@ -153,7 +155,7 @@ impl<'a> L<'a> {
                     .iter()
                     .map(|(t, _)| self.fonts.width(t, fs, false))
                     .fold(0.0f32, f32::max);
-                (widest + SELECT_ARROW + 4.0, (fs * 1.15).round() + 2.0)
+                (widest + SELECT_ARROW + 4.0, lh + 2.0)
             }
             _ => (0.0, 0.0),
         }
