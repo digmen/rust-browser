@@ -266,6 +266,8 @@ pub fn parse(s: &str) -> Vec<Node> {
         nodes[parent].kids.push(tid);
         i = e;
     }
+    insert_tbody(&mut nodes);
+    let mut nodes = preorder(nodes);
     for nd in nodes.iter_mut() {
         if let Some(v) = nd.attr("id") {
             nd.id = v.to_string();
@@ -275,6 +277,71 @@ pub fn parse(s: &str) -> Vec<Node> {
         }
     }
     nodes
+}
+
+/// Перенумерация узлов в порядке обхода в глубину: родитель всегда раньше своих детей
+/// (bloom_chain в css/matching.rs на этом держится). Исходный порядок разбора уже такой, а новые tbody — нет.
+fn preorder(nodes: Vec<Node>) -> Vec<Node> {
+    let mut order = vec![];
+    let mut stack = vec![0usize];
+    while let Some(i) = stack.pop() {
+        order.push(i);
+        for &k in nodes[i].kids.iter().rev() {
+            stack.push(k);
+        }
+    }
+    let mut newid = vec![0usize; nodes.len()];
+    for (ni, &oi) in order.iter().enumerate() {
+        newid[oi] = ni;
+    }
+    order
+        .iter()
+        .enumerate()
+        .map(|(ni, &oi)| {
+            let mut nd = nodes[oi].clone();
+            nd.parent = if ni == 0 { 0 } else { newid[nd.parent] };
+            nd.kids = nd.kids.iter().map(|&k| newid[k]).collect();
+            nd
+        })
+        .collect()
+}
+
+/// Как в браузере: строки tr, стоящие прямо в table, заворачиваются в неявный tbody.
+/// Подряд идущие tr попадают в один tbody; thead, tbody, tfoot и caption его закрывают.
+fn insert_tbody(nodes: &mut Vec<Node>) {
+    let tables: Vec<usize> = (0..nodes.len()).filter(|&i| nodes[i].tag == "table").collect();
+    for t in tables {
+        let kids = std::mem::take(&mut nodes[t].kids);
+        let mut out = vec![];
+        let mut open: Option<usize> = None;
+        for k in kids {
+            let tag = nodes[k].tag.clone();
+            if tag == "tr" {
+                let tb = match open {
+                    Some(x) => x,
+                    None => {
+                        let x = nodes.len();
+                        nodes.push(Node::new("tbody", t));
+                        out.push(x);
+                        open = Some(x);
+                        x
+                    }
+                };
+                nodes[k].parent = tb;
+                nodes[tb].kids.push(k);
+            } else if matches!(tag.as_str(), "thead" | "tbody" | "tfoot" | "caption" | "colgroup") {
+                open = None;
+                out.push(k);
+            } else if tag == "#text" && nodes[k].text.trim().is_empty() && open.is_some() {
+                let tb = open.unwrap();
+                nodes[k].parent = tb;
+                nodes[tb].kids.push(k);
+            } else {
+                out.push(k);
+            }
+        }
+        nodes[t].kids = out;
+    }
 }
 
 fn find_ci(h: &str, needle: &str) -> Option<usize> {
