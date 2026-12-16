@@ -8,7 +8,7 @@ export const SIZES = [100, 1000, 5000];
 export const REPS = [1, 100, 1000];
 export const BOMB = 100;
 
-// Скрипт страницы: для каждого вида чтения и числа вызовов — время performance.now() и счётчики __geoStat.
+// Скрипт страницы: для каждого вида чтения и числа вызовов — время по Date.now() (performance.now() в нашем движке во время скрипта стоит) и счётчики __geoStat.
 // Раскладочная бомба: стиль элемента меняется, затем читается offsetWidth (BOMB раз).
 function script(n) {
   return `<script>
@@ -24,9 +24,9 @@ function script(n) {
   };
   var out = { n: N, rows: [], bomb: null };
   function run(f, k) {
-    var s0 = st(), a = performance.now();
+    var s0 = st(), a = Date.now();
     for (var i = 0; i < k; i++) f(i);
-    var ms = performance.now() - a, s1 = st();
+    var ms = Date.now() - a, s1 = st();
     return { ms: Math.round(ms * 10) / 10, rb: s1.rb - s0.rb, ser: s1.ser - s0.ser, html: s1.html - s0.html };
   }
   for (var name in reads) for (var r = 0; r < REPS.length; r++) {
