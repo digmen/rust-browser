@@ -891,6 +891,7 @@ language/eval-code/direct/var-env-var-strict-caller-3.js
 language/eval-code/direct/var-env-var-strict-caller.js
 language/eval-code/direct/var-env-var-strict-source.js
 language/eval-code/indirect/always-non-strict.js
+language/eval-code/indirect/block-decl-strict.js
 language/eval-code/indirect/cptn-nrml-empty-block.js
 language/eval-code/indirect/cptn-nrml-empty-do-while.js
 language/eval-code/indirect/cptn-nrml-empty-empty.js
@@ -922,6 +923,8 @@ language/eval-code/indirect/parse-failure-5.js
 language/eval-code/indirect/parse-failure-6.js
 language/eval-code/indirect/super-call.js
 language/eval-code/indirect/super-prop.js
+language/eval-code/indirect/switch-case-decl-strict.js
+language/eval-code/indirect/switch-dflt-decl-strict.js
 language/eval-code/indirect/this-value-func.js
 language/eval-code/indirect/this-value-global.js
 language/eval-code/indirect/var-env-func-init-multi.js
@@ -11702,8 +11705,11 @@ language/function-code/S10.2.1_A5.2_T1.js
 language/function-code/S10.4.3_A1.js
 language/function-code/S10.4A1.1_T2.js
 language/function-code/S10.4_A1.1_T1.js
+language/function-code/block-decl-onlystrict.js
 language/function-code/eval-param-env-with-computed-key.js
 language/function-code/eval-param-env-with-prop-initializer.js
+language/function-code/switch-case-decl-onlystrict.js
+language/function-code/switch-dflt-decl-onlystrict.js
 language/future-reserved-words/_implements.js
 language/future-reserved-words/abstract.js
 language/future-reserved-words/boolean.js
@@ -11761,6 +11767,7 @@ language/future-reserved-words/yield-strict-escaped.js
 language/future-reserved-words/yield-strict.js
 language/global-code/S10.1.7_A1_T1.js
 language/global-code/S10.4.1_A1_T2.js
+language/global-code/block-decl-strict.js
 language/global-code/decl-func-dup.js
 language/global-code/decl-lex-deletion.js
 language/global-code/export.js
@@ -11779,6 +11786,8 @@ language/global-code/super-call-arrow.js
 language/global-code/super-call.js
 language/global-code/super-prop-arrow.js
 language/global-code/super-prop.js
+language/global-code/switch-case-decl-strict.js
+language/global-code/switch-dflt-decl-strict.js
 language/global-code/unscopables-ignored.js
 language/global-code/yield-non-strict.js
 language/global-code/yield-strict.js
