@@ -311,19 +311,24 @@ fn in_shape(sh: &ClipShape, x: f32, y: f32, w: f32, h: f32) -> bool {
     }
 }
 
-/// Размытие по Гауссу: три прохода box-blur по premultiplied-цвету (как в спецификации filter).
+/// Размытие по Гауссу (сигма в пикселях холста) по premultiplied-цвету: два разделимых прохода.
 fn blur(col: &mut [[f32; 4]], w: usize, h: usize, sigma: f32) {
-    let d = (sigma * 1.88 + 0.5).floor().max(1.0);
-    let r = ((d - 1.0) / 2.0).round() as usize;
-    if r == 0 {
+    if sigma < 0.3 {
         return;
     }
+    let r = (sigma * 3.0).ceil() as usize;
+    let mut k: Vec<f32> = (0..=2 * r)
+        .map(|i| {
+            let x = i as f32 - r as f32;
+            (-x * x / (2.0 * sigma * sigma)).exp()
+        })
+        .collect();
+    let sum: f32 = k.iter().sum();
+    k.iter_mut().for_each(|v| *v /= sum);
     let mut a: Vec<[f32; 4]> = col.iter().map(|c| [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]]).collect();
-    let mut b = a.clone();
-    for _ in 0..3 {
-        box_h(&a, &mut b, w, h, r);
-        box_v(&b, &mut a, w, h, r);
-    }
+    let mut b = vec![[0f32; 4]; w * h];
+    conv(&a, &mut b, w, h, &k, true);
+    conv(&b, &mut a, w, h, &k, false);
     for (c, p) in col.iter_mut().zip(a) {
         if p[3] > 0.0 {
             c[0] = (p[0] / p[3]).min(255.0);
@@ -336,36 +341,24 @@ fn blur(col: &mut [[f32; 4]], w: usize, h: usize, sigma: f32) {
     }
 }
 
-fn box_h(src: &[[f32; 4]], dst: &mut [[f32; 4]], w: usize, h: usize, r: usize) {
-    let k = (2 * r + 1) as f32;
+/// Свёртка с ядром `k` (нечётной длины) вдоль строк (`horiz`) или столбцов; за краем — прозрачность.
+fn conv(src: &[[f32; 4]], dst: &mut [[f32; 4]], w: usize, h: usize, k: &[f32], horiz: bool) {
+    let r = (k.len() / 2) as isize;
     for y in 0..h {
         for x in 0..w {
             let mut s = [0f32; 4];
-            for p in &src[y * w + x.saturating_sub(r)..=y * w + (x + r).min(w - 1)] {
+            for (j, kv) in k.iter().enumerate() {
+                let d = j as isize - r;
+                let (xx, yy) = if horiz { (x as isize + d, y as isize) } else { (x as isize, y as isize + d) };
+                if xx < 0 || yy < 0 || xx >= w as isize || yy >= h as isize {
+                    continue;
+                }
+                let p = src[yy as usize * w + xx as usize];
                 for c in 0..4 {
-                    s[c] += p[c];
+                    s[c] += p[c] * kv;
                 }
             }
-            for c in 0..4 {
-                dst[y * w + x][c] = s[c] / k;
-            }
-        }
-    }
-}
-
-fn box_v(src: &[[f32; 4]], dst: &mut [[f32; 4]], w: usize, h: usize, r: usize) {
-    let k = (2 * r + 1) as f32;
-    for x in 0..w {
-        for y in 0..h {
-            let mut s = [0f32; 4];
-            for yy in y.saturating_sub(r)..=(y + r).min(h - 1) {
-                for c in 0..4 {
-                    s[c] += src[yy * w + x][c];
-                }
-            }
-            for c in 0..4 {
-                dst[y * w + x][c] = s[c] / k;
-            }
+            dst[y * w + x] = s;
         }
     }
 }
