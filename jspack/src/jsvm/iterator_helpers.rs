@@ -357,6 +357,10 @@ impl VM {
         for (nm, n) in [("next", Nat::HelpNext(0)), ("return", Nat::HelpNext(1))] {
             let kid = self.ks(nm); self.nat_names.entry(n).or_insert(kid); self.define_own(&hp, kid, V::Nat(n), true);
         }
+        // %ArrayIteratorPrototype%.next — собственное свойство (прототип Array Iterator теперь отдельный)
+        let ap = self.itp[0].clone();
+        let kn = self.kk.next;
+        self.define_own(&ap, kn, V::Nat(Nat::ItNext), true);
         for (nm, n) in [("next", Nat::HelpNext(2)), ("return", Nat::HelpNext(3))] {
             let kid = self.ks(nm); self.nat_names.entry(n).or_insert(kid); self.define_own(&wp, kid, V::Nat(n), true);
         }
