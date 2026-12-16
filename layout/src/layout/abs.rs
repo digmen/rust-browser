@@ -3,6 +3,81 @@
 use super::*;
 
 impl<'a> L<'a> {
+    /// `position: sticky` при прокрутке в нуле: блок сдвигается внутри ближайшего прокручиваемого предка
+    /// (или окна), но не выходит за свой содержащий блок. Вызывается после раскладки всего документа.
+    pub(super) fn apply_sticky(&mut self) {
+        let st = self.st;
+        let dom = self.dom;
+        let placed = self.placed.clone();
+        for k in placed {
+            let s = &st[k];
+            if s.position != Pos::Sticky {
+                continue;
+            }
+            let Some(n) = self.rects[k] else { continue };
+            let parent = dom[k].parent;
+            if parent == k {
+                continue;
+            }
+            let Some(pr) = self.rects[parent] else { continue };
+            // ближайший прокручиваемый предок (overflow не visible)
+            let mut sc = None;
+            let mut a = parent;
+            loop {
+                if st[a].overflow_hidden {
+                    sc = Some(a);
+                    break;
+                }
+                let p = dom[a].parent;
+                if p == a {
+                    break;
+                }
+                a = p;
+            }
+            let sp = match sc {
+                Some(a) => {
+                    let Some(r) = self.rects[a] else { continue };
+                    let (_, _, _, b) = self.edges(a, r.w);
+                    [r.x + b[3], r.y + b[0], r.x + r.w - b[1], r.y + r.h - b[2]]
+                }
+                None => [0.0, 0.0, self.vw, self.vh],
+            };
+            let (_, _, pd, pb) = self.edges(parent, pr.w);
+            let cb = [pr.x + pb[3] + pd[3], pr.y + pb[0] + pd[0], pr.x + pr.w - pb[1] - pd[1], pr.y + pr.h - pb[2] - pd[2]];
+            let (sw, sh) = (sp[2] - sp[0], sp[3] - sp[1]);
+            let dy = sticky_axis(n.y, n.h, sp[1], sp[3], s.inset[0].resolve(Some(sh)), s.inset[2].resolve(Some(sh)), cb[1], cb[3]);
+            let dx = sticky_axis(n.x, n.w, sp[0], sp[2], s.inset[3].resolve(Some(sw)), s.inset[1].resolve(Some(sw)), cb[0], cb[2]);
+            if dx == 0.0 && dy == 0.0 {
+                continue;
+            }
+            // сдвигаем весь поддерев блока (его рамки и текст)
+            let in_sub = |mut j: usize| loop {
+                if j == k {
+                    return true;
+                }
+                let p = dom[j].parent;
+                if p == j {
+                    return false;
+                }
+                j = p;
+            };
+            for &j in &placed {
+                if in_sub(j) {
+                    if let Some(r) = &mut self.rects[j] {
+                        r.x += dx;
+                        r.y += dy;
+                    }
+                }
+            }
+            for t in self.texts.iter_mut() {
+                if in_sub(t.node) {
+                    t.x += dx;
+                    t.y += dy;
+                }
+            }
+        }
+    }
+
     pub(super) fn layout_abs(&mut self, items: Vec<(usize, f32, f32)>, cb: Rect) {
         let st = self.st;
         let mut seen = std::collections::HashSet::new();
@@ -59,4 +134,22 @@ impl<'a> L<'a> {
             }
         }
     }
+}
+
+/// Смещение липкого блока по одной оси: прижимает к границе прокрутки, не выходя за содержащий блок.
+fn sticky_axis(pos: f32, size: f32, lo: f32, hi: f32, start: Option<f32>, end: Option<f32>, cb0: f32, cb1: f32) -> f32 {
+    if let Some(t) = start {
+        let lim = lo + t;
+        if pos < lim {
+            return (lim - pos).min(cb1 - pos - size).max(0.0);
+        }
+        return 0.0;
+    }
+    if let Some(b) = end {
+        let lim = hi - b - size;
+        if pos > lim {
+            return (lim - pos).max(cb0 - pos);
+        }
+    }
+    0.0
 }

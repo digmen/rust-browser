@@ -307,8 +307,35 @@ impl<'a> L<'a> {
                 line_cross[0] = c;
             }
         }
+        // align-content: свободное место поперёк между строками (многострочный контейнер с известным размером)
+        let nl = lines.len();
+        let mut line_off = 0.0f32;
+        let mut line_gap = gc;
+        if let (Some(c), true) = (cross_avail, nl > 1) {
+            let free = c - (line_cross.iter().sum::<f32>() + gc * (nl - 1) as f32);
+            if free > 0.0 {
+                let n = nl as f32;
+                match s.align_content {
+                    0 => line_cross.iter_mut().for_each(|lc| *lc += free / n),
+                    2 => line_off = free,
+                    3 => line_off = free / 2.0,
+                    4 => line_gap += free / (n - 1.0),
+                    5 => {
+                        line_off = free / (2.0 * n);
+                        line_gap += free / n;
+                    }
+                    6 => {
+                        line_off = free / (n + 1.0);
+                        line_gap += free / (n + 1.0);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // wrap-reverse: поперечная ось перевёрнута, строки и выравнивание считаются от противоположного края
+        let csize = cross_avail.unwrap_or(line_cross.iter().sum::<f32>() + gc * (nl.max(1) - 1) as f32);
         // расстановка
-        let mut cpos = 0.0f32;
+        let mut cpos = line_off;
         let mut main_used_max = 0.0f32;
         for (li, &(l0, l1)) in lines.iter().enumerate() {
             let lc = line_cross[li];
@@ -391,15 +418,17 @@ impl<'a> L<'a> {
                 if s.reverse {
                     mp = total - main_pos - mainv;
                 }
+                let coff = if s.wrap_rev { lc - cross - ce - (coff - cb_) } else { coff };
+                let lt = if s.wrap_rev { csize - (cpos + lc) } else { cpos };
                 let (x, y, w, hf) = if row {
                     (
                         cx + mp,
-                        cy + cpos + coff,
+                        cy + lt + coff,
                         mainv,
                         if al == 0 && auto_cross && !cab && !cae { Some(cross) } else { None },
                     )
                 } else {
-                    (cx + cpos + coff, cy + mp, cross, Some(mainv))
+                    (cx + lt + coff, cy + mp, cross, Some(mainv))
                 };
                 if its[i].text {
                     if !self.measure {
@@ -409,7 +438,7 @@ impl<'a> L<'a> {
                     self.layout(k, x, y, w, hf, cw, ch);
                 }
             }
-            cpos += lc + gc;
+            cpos += lc + line_gap;
         }
         if row {
             line_cross.iter().sum::<f32>() + gc * (lines.len().max(1) - 1) as f32
