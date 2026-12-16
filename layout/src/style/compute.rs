@@ -432,6 +432,7 @@ fn layout_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c:
     }
     if let Some(v) = kw(map, "flex-wrap") {
         s.wrap = v.starts_with("wrap");
+        s.wrap_rev = v == "wrap-reverse";
     }
     if let Some(v) = map.get("flex-grow").and_then(|v| parse_num(v, &c)) {
         s.grow = v.max(0.0);
@@ -459,6 +460,7 @@ fn layout_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c:
     };
     s.justify = al(kw(map, "justify-content"), 0);
     s.align_items = al(kw(map, "align-items"), 0);
+    s.align_content = al(kw(map, "align-content"), 0);
     s.align_self = al(kw(map, "align-self"), 255);
     s.gap_row = match kw(map, "row-gap").as_deref() {
         Some("normal") | None => Val::Px(0.0),
