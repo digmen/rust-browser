@@ -146,6 +146,7 @@ fn boot_dom(vm: &mut VM, args: &Args) -> V {
     // мост геометрии (8A1): функция раскладки только в режиме окна; без неё bridge оставляет прежнее поведение
     if args.flag("--serve") { let kl = vm.ks("__layoutRect"); vm.set_prop(&g, kl, V::Nat(Nat::HostLayoutRect)); }
     if let Err(m) = vm.run_source(include_str!("geometry_bridge.js"), "geometry", false) { eprintln!("мост геометрии не поднялся: {}", m); }
+    if let Err(m) = vm.run_source(include_str!("dom_geometry.js"), "geometry8b", false) { eprintln!("геометрия JS не поднялась: {}", m); }
     h
 }
 

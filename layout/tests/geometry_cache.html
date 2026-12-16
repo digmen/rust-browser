@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>geocache</title>
+<style id="css">body { margin: 0; font: 10px monospace; } div { height: 10px; } .wide { width: 300px; } #byid { width: 70px; } #bord { width: 40px; padding: 2px; border: 3px solid; } .blk { display: block; } .inl { display: inline; } .hid { visibility: hidden; } .none { display: none; } #rel { position: relative; margin-left: 20px; }</style>
+</head>
+<body>
+<div id="box" style="width: 100px">a</div>
+<div id="parent"></div>
+<div id="gone" style="width: 40px">g</div>
+<div id="bord">b</div>
+<span id="blk" class="blk">s</span>
+<div id="inl" class="inl">i</div>
+<div id="hid" class="hid">h</div>
+<div class="none"><div id="deep">d</div></div>
+<div id="rel"><div id="child">c</div></div>
+<pre id="out"></pre>
+<script>
+// Кэш сериализации моста геометрии: после каждого изменения документа размер обязан обновиться,
+// а повторное чтение без изменений не должно сериализовать документ заново. Итог пишется в title.
+(function () {
+  var box = document.getElementById('box'), parent = document.getElementById('parent'), gone = document.getElementById('gone');
+  var fails = [], total = 0;
+  function eq(name, got, want) { total++; if (got !== want) fails.push(name + ': ' + got + ' вместо ' + want); }
+  function step(name, change, read, want) {
+    try { change(); eq(name, read(), want); } catch (e) { total++; fails.push(name + ': ' + e); }
+  }
+  var w = function () { return box.offsetWidth; };
+  step('начало', function () {}, w, 100);
+  // то, что задано таблицей стилей, а не атрибутом style
+  var $ = function (id) { return document.getElementById(id); };
+  eq('рамка из таблицы', $('bord').clientTop, 3);
+  eq('clientWidth без рамки', $('bord').clientWidth, 44);
+  eq('offsetWidth с рамкой', $('bord').offsetWidth, 50);
+  eq('блочный span', $('blk').clientWidth, 800);
+  eq('строчный div', $('inl').clientWidth, 0);
+  eq('hidden по стилю: коробка есть', $('hid').getBoundingClientRect().height, 10);
+  eq('hidden по стилю: виден без опции', $('hid').checkVisibility(), true);
+  eq('hidden по стилю: не виден с опцией', $('hid').checkVisibility({ visibilityProperty: true }), false);
+  eq('внутри display:none', $('deep').checkVisibility(), false);
+  eq('внутри display:none: offsetParent', $('deep').offsetParent, null);
+  eq('внутри display:none: коробок нет', $('deep').getClientRects().length, 0);
+  eq('offsetParent по position из таблицы', $('child').offsetParent, $('rel'));
+  eq('offsetLeft от него', $('child').offsetLeft, 0);
+  var top0 = $('child').getBoundingClientRect().top;
+  window.scrollY = 50;
+  eq('getBoundingClientRect после прокрутки', $('child').getBoundingClientRect().top, top0 - 50);
+  eq('offsetTop от прокрутки не меняется', $('rel').offsetTop, top0);
+  window.scrollY = 0;
+  step('style.width', function () { box.style.width = '120px'; }, w, 120);
+  step('setAttribute style', function () { box.setAttribute('style', 'width: 130px'); }, w, 130);
+  step('style.setProperty', function () { box.style.setProperty('width', '140px'); }, w, 140);
+  step('className', function () { box.removeAttribute('style'); box.className = 'wide'; }, w, 300);
+  step('classList.remove', function () { box.style.width = ''; box.removeAttribute('style'); box.classList.remove('wide'); }, w, 800);
+  step('id', function () { box.id = 'byid'; }, w, 70);
+  step('текст таблицы стилей', function () { document.getElementById('css').textContent = 'body { margin: 0; } div { height: 10px; } #byid { width: 90px; }'; }, w, 90);
+  step('hidden', function () { box.hidden = true; }, w, 0);
+  step('hidden снят', function () { box.hidden = false; }, w, 90);
+  step('innerHTML', function () { parent.innerHTML = '<div id="in" style="width: 55px">x</div>'; }, function () { return document.getElementById('in').offsetWidth; }, 55);
+  step('insertAdjacentHTML', function () { parent.insertAdjacentHTML('beforeend', '<div id="adj" style="width: 65px">y</div>'); }, function () { return document.getElementById('adj').offsetWidth; }, 65);
+  step('appendChild', function () { var d = document.createElement('div'); d.id = 'made'; d.style.width = '75px'; parent.appendChild(d); }, function () { return document.getElementById('made').offsetWidth; }, 75);
+  step('высота после добавления', function () { parent.style.height = 'auto'; }, function () { return parent.offsetHeight; }, 30);
+  step('characterData', function () { parent.style.height = 'auto'; box.textContent = 'z'; box.firstChild.data = 'zz'; }, w, 90);
+  step('remove', function () { gone.remove(); }, function () { return gone.offsetWidth; }, 0);
+  step('вернули', function () { document.body.appendChild(gone); }, function () { return gone.offsetWidth; }, 40);
+  step('clientWidth страницы', function () {}, function () { return document.documentElement.clientWidth; }, 800);
+  step('clientHeight страницы', function () {}, function () { return document.documentElement.clientHeight; }, 600);
+  var s = window.__geoStat;
+  if (s) {
+    box.offsetWidth;
+    var before = s.ser;
+    for (var i = 0; i < 200; i++) { box.offsetWidth; box.getBoundingClientRect(); }
+    eq('повторные чтения не сериализуют', s.ser - before, 0);
+    before = s.ser;
+    box.style.width = '91px'; box.offsetWidth; box.offsetHeight; box.getBoundingClientRect();
+    eq('одно изменение — одна сериализация', s.ser - before, 1);
+  } else {
+    total++; fails.push('нет __geoStat: мост не включён');
+  }
+  document.title = 'GEOCACHE ' + JSON.stringify({ total: total, fails: fails });
+})();
+</script>
+</body>
+</html>

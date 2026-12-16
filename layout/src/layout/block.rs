@@ -85,6 +85,24 @@ impl<'a> L<'a> {
         (!self.inline_level(c)).then_some(c)
     }
 
+    /// Дети, чьи верхние поля выходят через верх блока: все пустые блоки в начале и первый непустой за ними.
+    fn top_chain(&self, k: usize) -> Vec<usize> {
+        let mut out = vec![];
+        for c in self.kids(k) {
+            if self.blank(c) || (!self.is_text(c) && (self.st[c].out_of_flow() || self.st[c].float != 0)) {
+                continue;
+            }
+            if self.inline_level(c) {
+                break;
+            }
+            out.push(c);
+            if !self.self_collapsing(c) {
+                break;
+            }
+        }
+        out
+    }
+
     /// Блок пуст: ни высоты, ни рамки, ни отступа, ни содержимого. Его верхнее и нижнее поля схлопываются друг с другом.
     fn self_collapsing(&self, k: usize) -> bool {
         let s = &self.st[k];
@@ -104,10 +122,10 @@ impl<'a> L<'a> {
         if self.self_collapsing(k) {
             return col(own[0], own[2]);
         }
-        match self.collapses_top(k).then(|| self.edge_block(k, false)).flatten() {
-            Some(c) => col(own[0], self.margin_top(c, cw)),
-            None => own[0],
+        if !self.collapses_top(k) {
+            return own[0];
         }
+        self.top_chain(k).into_iter().fold(own[0], |m, c| col(m, self.margin_top(c, cw)))
     }
 
     /// Итоговое нижнее поле блока вместе с полем последнего ребёнка.
@@ -183,7 +201,8 @@ impl<'a> L<'a> {
                 continue;
             }
             let mt = if first_out { 0.0 } else { self.margin_top(k, cw) };
-            first_out = false;
+            // пустой блок в начале не отменяет выхода поля следующего за ним
+            first_out = first_out && self.self_collapsing(k);
             let (ex, ew) = eff!(y + col(pend, mt));
             let top = y + col(pend, mt);
             let (w, ml) = self.block_w(k, ew);

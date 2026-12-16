@@ -119,11 +119,13 @@ pub(super) fn serve(vm: &mut VM, h: &V) {
 }
 
 // Запрос раскладки окну (мост геометрии, этап 8A1). Движок пишет «LAYOUT <байт>» и html документа,
-// окно отвечает строками «<номер элемента> x y w h» или «<номер элемента> none» и строкой «END».
+// окно отвечает строками «<номер элемента>» и 11 чисел (x y w h, рамки верх-право-низ-лево, отступы снизу и справа,
+// биты признаков — см. layout::paint::scene::GeoNode) и строкой «END».
 // Вне --serve окна нет: None, и страница получает прежний ответ.
 pub(super) static LAYOUT_RUNS: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
-pub(super) fn layout_request(html: &str) -> Option<FxHashMap<u32, Option<[f64; 4]>>> {
+pub(super) type GeoBox = [f64; 11];
+pub(super) fn layout_request(html: &str) -> Option<FxHashMap<u32, GeoBox>> {
     use std::io::Write;
     if !SERVING.load(std::sync::atomic::Ordering::Relaxed) {
         return None;
@@ -135,7 +137,7 @@ pub(super) fn layout_request(html: &str) -> Option<FxHashMap<u32, Option<[f64; 4
         }
     }
     let stdin = std::io::stdin();
-    let mut map: FxHashMap<u32, Option<[f64; 4]>> = FxHashMap::default();
+    let mut map: FxHashMap<u32, GeoBox> = FxHashMap::default();
     loop {
         let mut raw = String::new();
         if stdin.read_line(&mut raw).unwrap_or(0) == 0 {
@@ -148,13 +150,9 @@ pub(super) fn layout_request(html: &str) -> Option<FxHashMap<u32, Option<[f64; 4
         let Some(id) = p.first().and_then(|x| x.parse::<u32>().ok()) else {
             continue;
         };
-        if p.get(1) == Some(&"none") {
-            map.insert(id, None);
-            continue;
-        }
         let v: Vec<f64> = p.iter().skip(1).filter_map(|x| x.parse().ok()).collect();
-        if v.len() == 4 {
-            map.insert(id, Some([v[0], v[1], v[2], v[3]]));
+        if let Ok(b) = GeoBox::try_from(v) {
+            map.insert(id, b);
         }
     }
     let n = LAYOUT_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
