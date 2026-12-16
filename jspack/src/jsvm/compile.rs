@@ -252,9 +252,8 @@ impl Comp {
             }
             Value::Array(xs) => for x in xs { self.hoist(x, fd); },
             Value::Deferred(d) => {
-                // в строгом коде имена функций блоков не var-объявляются: такой оператор разворачиваем
-                let force = self.eval_lvl == self.fs.len() || (self.f().strict && !d.summary().fnl.is_empty());
-                if !force { let names = d.summary().hoist.clone(); for n in &names { self.declare(n); } }
+                // в строгом коде имена функций блоков не var-объявляются: пропускаем их по сводке, не разворачивая оператор
+                if self.eval_lvl != self.fs.len() { let strict = self.f().strict; let names = d.summary().hoist.clone(); for (n, is_fn) in &names { if !(strict && *is_fn) { self.declare(n); } } }
                 else { let t = v.force(); let mut tmp = Vec::new(); self.hoist(&t, &mut tmp); }
             }
             _ => {}

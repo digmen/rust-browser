@@ -50,7 +50,7 @@ pub enum Value { #[default] Null, Bool(bool), Number(Number), String(Str), Array
 #[derive(Default, Debug)]
 pub struct Summ {
     pub fnl: Vec<String>, pub blk: Vec<(String, u32)>, pub lex: Vec<(String, bool)>,
-    pub flags: u8, pub flags_arrow: u8, pub hoist: Vec<String>,
+    pub flags: u8, pub flags_arrow: u8, pub hoist: Vec<(String, bool)>,
 }
 pub trait Lazy: Send + Sync {
     fn force(&self) -> Value;

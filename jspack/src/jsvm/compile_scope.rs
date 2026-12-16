@@ -57,15 +57,16 @@ fn scan_walk(v: &Value, d: &mut Decls) {
         _ => {}
     }
 }
-// порядок объявлений, который сделает hoist (вне eval): имена функций, классов, переменных и параметров catch
-fn hoist_log(v: &Value, out: &mut Vec<String>) {
+// порядок объявлений, который сделает hoist (вне eval): имена функций, классов, переменных и параметров catch.
+// `true` — имя объявления функции: в строгом коде hoist такие имена не var-объявляет
+fn hoist_log(v: &Value, out: &mut Vec<(String, bool)>) {
     match v {
         Value::Object(m) => {
             let t = ty(v);
-            if is_fn(t) { if t == "FunctionDeclaration" { if let Some(n) = m.get("id").and_then(|i| i.get("name")).and_then(|n| n.as_str()) { out.push(n.to_string()); } } return; }
-            if t == "ClassDeclaration" { if let Some(n) = m.get("id").and_then(|i| i.get("name")).and_then(|n| n.as_str()) { out.push(n.to_string()); } }
-            if t == "VariableDeclarator" { let mut ns = Vec::new(); pat_names(&m["id"], &mut ns); out.extend(ns.into_iter().map(String::from)); }
-            if t == "CatchClause" && !m["param"].is_null() { let mut ns = Vec::new(); pat_names(&m["param"], &mut ns); out.extend(ns.into_iter().map(String::from)); }
+            if is_fn(t) { if t == "FunctionDeclaration" { if let Some(n) = m.get("id").and_then(|i| i.get("name")).and_then(|n| n.as_str()) { out.push((n.to_string(), true)); } } return; }
+            if t == "ClassDeclaration" { if let Some(n) = m.get("id").and_then(|i| i.get("name")).and_then(|n| n.as_str()) { out.push((n.to_string(), false)); } }
+            if t == "VariableDeclarator" { let mut ns = Vec::new(); pat_names(&m["id"], &mut ns); out.extend(ns.into_iter().map(|n| (String::from(n), false))); }
+            if t == "CatchClause" && !m["param"].is_null() { let mut ns = Vec::new(); pat_names(&m["param"], &mut ns); out.extend(ns.into_iter().map(|n| (String::from(n), false))); }
             for x in m.values() { hoist_log(x, out); }
         }
         Value::Array(xs) => for x in xs { hoist_log(x, out); },
