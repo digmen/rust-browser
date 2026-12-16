@@ -15,11 +15,14 @@ type TGrid = (Vec<usize>, Vec<(usize, usize, usize)>, Vec<Vec<TCell>>, usize);
 /// Ячейка с rowspan: её высота и выравнивание решаются на последней из её строк.
 struct TSpan {
     c: usize,
+    first: usize,
     last: usize,
     top: f32,
     x: f32,
     w: f32,
-    h: f32,
+    // высота ячейки в рамке (для роста строк) и высота её содержимого с полями (для выравнивания)
+    hc: f32,
+    lhc: f32,
     rs: usize,
     re: usize,
     ts: usize,
@@ -102,12 +105,36 @@ impl<'a> L<'a> {
     }
 
     /// Нижняя и верхняя границы ширины каждой колонки по всем ячейкам.
-    fn col_bounds(&mut self, cells: &[Vec<TCell>], ncols: usize, sp: f32, cw: Option<f32>) -> (Vec<f32>, Vec<f32>) {
+    /// Колонка с заданной шириной (has) не растёт сверх неё; в table-layout: fixed ширины берутся из первой строки.
+    fn col_bounds(
+        &mut self,
+        cells: &[Vec<TCell>],
+        ncols: usize,
+        sp: f32,
+        cw: Option<f32>,
+        fixed: bool,
+    ) -> (Vec<f32>, Vec<f32>, Vec<bool>) {
         let mut lo = vec![0.0f32; ncols];
         let mut hi = vec![0.0f32; ncols];
-        for row in cells {
+        let mut has = vec![false; ncols];
+        for (ri, row) in cells.iter().enumerate() {
+            if fixed && ri > 0 {
+                break;
+            }
             for &(c, col, span, _) in row {
-                let pref = self.spec_w(c, cw).unwrap_or(0.0);
+                let spec = self.spec_w(c, cw);
+                if fixed {
+                    if let (Some(p), 1) = (spec, span) {
+                        has[col] = true;
+                        lo[col] = lo[col].max(p);
+                        hi[col] = lo[col];
+                    }
+                    continue;
+                }
+                let pref = spec.unwrap_or(0.0);
+                if spec.is_some() && span == 1 {
+                    has[col] = true;
+                }
                 let mn = self.intrinsic(c, false).max(pref);
                 let mx = self.intrinsic(c, true).max(mn);
                 if span == 1 {
@@ -131,7 +158,7 @@ impl<'a> L<'a> {
                 }
             }
         }
-        (lo, hi)
+        (lo, hi, has)
     }
 
     /// Ширина таблицы без её собственных полей: сумма колонок и промежутков.
@@ -141,7 +168,7 @@ impl<'a> L<'a> {
         if ncols == 0 {
             return 0.0;
         }
-        let (lo, hi) = self.col_bounds(&cells, ncols, sp, None);
+        let (lo, hi, _) = self.col_bounds(&cells, ncols, sp, None, false);
         let cols = if maxc { hi } else { lo };
         cols.iter().sum::<f32>() + sp * (ncols + 1) as f32
     }
@@ -169,9 +196,12 @@ impl<'a> L<'a> {
     }
 
     /// Раскладка таблицы: колонки общие для всех строк, высота строки — по самой высокой ячейке.
+    /// Промежутки между строками (границы) — border-spacing, а при border-collapse — половины общих рамок.
     /// Возвращает высоту содержимого таблицы (без её полей).
     pub(super) fn table(&mut self, n: usize, cx: f32, cy: f32, cw: f32, ch: Option<f32>) -> f32 {
         let sp = self.table_spacing(n);
+        let collapse = self.st[n].collapse;
+        let fixed = self.st[n].table_fixed;
         let (trs, groups, cells, ncols) = self.table_grid(n);
         let mut y = cy;
         // подпись стоит над таблицей, во всю её ширину
@@ -180,25 +210,67 @@ impl<'a> L<'a> {
         if let Some(&cap) = caps.first() {
             y += self.layout(cap, cx, y, cw, None, cw, ch);
         }
+        self.table_w = 0.0;
         if trs.is_empty() {
             return (y - cy).max(0.0);
         }
-        y += sp;
-        let (lo, hi) = self.col_bounds(&cells, ncols, sp, Some(cw));
+        let nrows = trs.len();
+        // рамки каждой ячейки по сторонам: top, right, bottom, left
+        let bd: Vec<Vec<[f32; 4]>> = cells
+            .iter()
+            .map(|row| row.iter().map(|&(c, ..)| self.edges(c, cw).3).collect())
+            .collect();
+        // границы между строками: при border-collapse — самая толстая рамка на стыке, иначе spacing
+        let mut bound = vec![sp; nrows + 1];
+        if collapse {
+            let mut btop = vec![0.0f32; nrows];
+            let mut bbot = vec![0.0f32; nrows];
+            for (ri, row) in cells.iter().enumerate() {
+                for (j, &(_, _, _, rspan)) in row.iter().enumerate() {
+                    let b = bd[ri][j];
+                    btop[ri] = btop[ri].max(b[0]);
+                    let last = (ri + rspan - 1).min(nrows - 1);
+                    bbot[last] = bbot[last].max(b[2]);
+                }
+            }
+            bound[0] = btop[0];
+            for k in 1..nrows {
+                bound[k] = bbot[k - 1].max(btop[k]);
+            }
+            bound[nrows] = bbot[nrows - 1];
+        }
+        let half = |k: usize| if collapse { bound[k] / 2.0 } else { 0.0 };
+        let (lo, hi, has) = self.col_bounds(&cells, ncols, sp, Some(cw), fixed);
         let avail = (cw - sp * (ncols + 1) as f32).max(0.0);
         let sl: f32 = lo.iter().sum();
         let sh: f32 = hi.iter().sum();
         let widths: Vec<f32> = if avail <= sl {
             lo.clone()
         } else if avail >= sh {
-            // лишнее место делится пропорционально максимальным ширинам колонок
+            // лишнее место идёт колонкам без заданной ширины пропорционально их максимуму (поровну, если их максимумы нулевые)
             let extra = avail - sh;
-            hi.iter()
-                .map(|&h| {
-                    let share = if sh > 0.0 { extra * h / sh } else { extra / ncols as f32 };
-                    h + share
-                })
-                .collect()
+            let nauto = has.iter().filter(|&&f| !f).count();
+            if nauto > 0 {
+                let ah: f32 = (0..ncols).filter(|&i| !has[i]).map(|i| hi[i]).sum();
+                (0..ncols)
+                    .map(|i| {
+                        if has[i] {
+                            hi[i]
+                        } else if ah > 0.0 {
+                            hi[i] + extra * hi[i] / ah
+                        } else {
+                            hi[i] + extra / nauto as f32
+                        }
+                    })
+                    .collect()
+            } else {
+                hi.iter()
+                    .map(|&h| {
+                        let share = if sh > 0.0 { extra * h / sh } else { extra / ncols as f32 };
+                        h + share
+                    })
+                    .collect()
+            }
         } else {
             let t = (avail - sl) / (sh - sl);
             lo.iter().zip(hi.iter()).map(|(&a, &b)| a + (b - a) * t).collect()
@@ -210,13 +282,15 @@ impl<'a> L<'a> {
             acc += w + sp;
         }
         let total = acc;
+        self.table_w = total;
         let mut spans: Vec<TSpan> = vec![];
+        y += bound[0];
         // верх каждой группы строк; сама группа (thead/tbody/tfoot) кладётся в раскладку раньше строк, чтобы её фон был под ними
         let mut gtop = vec![0.0f32; groups.len()];
         for (ri, &tr) in trs.iter().enumerate() {
             for (gi, &(g, first, _)) in groups.iter().enumerate() {
                 if first == ri {
-                    gtop[gi] = y;
+                    gtop[gi] = y - half(ri);
                     if !self.measure {
                         self.placed.push(g);
                     }
@@ -225,40 +299,46 @@ impl<'a> L<'a> {
             let mut boxes = vec![];
             // высота строки не меньше height у tr (пустые строки-распорки, style="height:5px")
             let mut rowh = self.spec_h(tr, cw, ch).unwrap_or(0.0);
-            for &(c, col, span, rspan) in &cells[ri] {
+            for (j, &(c, col, span, rspan)) in cells[ri].iter().enumerate() {
                 let x = cx + xs[col];
                 let w: f32 = widths[col..col + span].iter().sum::<f32>() + sp * (span - 1) as f32;
+                // рамки своей ячейки при collapse уходят в её раскладку: содержимое встаёт ровно на y
+                let [bt, _, bb, _] = bd[ri][j];
+                let (bt, bb) = if collapse { (bt, bb) } else { (0.0, 0.0) };
                 let (rs, ts) = (self.placed.len(), self.texts.len());
-                let h = self.layout(c, x, y, w, None, cw, ch);
+                let h = self.layout(c, x, y - bt, w, None, cw, ch);
                 let (re, te) = (self.placed.len(), self.texts.len());
+                let hc = h - bt - bb;
+                let lhc = self.last_lh - bt - bb;
                 if rspan > 1 {
                     // ячейка тянется на несколько строк: высоту и выравнивание решим на её последней строке
                     let last = (ri + rspan - 1).min(trs.len() - 1);
                     let valign = self.valign_of(c, tr);
-                    spans.push(TSpan { c, last, top: y, x, w, h, rs, re, ts, te, valign });
+                    spans.push(TSpan { c, first: ri, last, top: y, x, w, hc, lhc, rs, re, ts, te, valign });
                 } else {
-                    rowh = rowh.max(h);
-                    boxes.push((c, rs, re, ts, te, x, w, h, self.valign_of(c, tr)));
+                    rowh = rowh.max(hc);
+                    boxes.push((c, rs, re, ts, te, x, w, lhc, self.valign_of(c, tr)));
                 }
             }
             // если ячейки с rowspan, что кончаются в этой строке, не влезают в свои строки, строка растёт
             for s in spans.iter().filter(|s| s.last == ri) {
                 let have = y + rowh - s.top;
-                if s.h > have {
-                    rowh += s.h - have;
+                if s.hc > have {
+                    rowh += s.hc - have;
                 }
             }
-            for (c, rs, re, ts, te, x, w, h, va) in boxes {
+            for (c, rs, re, ts, te, x, w, lhc, va) in boxes {
+                let free = rowh - lhc;
                 let dy = match va {
                     1 | 4 => 0.0,
-                    3 => rowh - h,
-                    _ => (rowh - h) / 2.0,
+                    3 => free,
+                    _ => free / 2.0,
                 };
                 if dy > 0.0 {
                     self.shift_cell(rs, re, ts, te, dy);
                 }
                 if !self.measure {
-                    self.rects[c] = Some(Rect { x, y, w, h: rowh });
+                    self.rects[c] = Some(Rect { x, y: y - half(ri), w, h: rowh + half(ri) + half(ri + 1) });
                 }
             }
             // rowspan, которые закончились в этой строке: высота на все их строки, выравнивание внутри
@@ -266,27 +346,33 @@ impl<'a> L<'a> {
             spans = rest;
             for s in fin {
                 let span_h = y + rowh - s.top;
+                let free = span_h - s.lhc;
                 let dy = match s.valign {
                     1 | 4 => 0.0,
-                    3 => span_h - s.h,
-                    _ => (span_h - s.h) / 2.0,
+                    3 => free,
+                    _ => free / 2.0,
                 };
                 if dy > 0.0 {
                     self.shift_cell(s.rs, s.re, s.ts, s.te, dy);
                 }
                 if !self.measure {
-                    self.rects[s.c] = Some(Rect { x: s.x, y: s.top, w: s.w, h: span_h });
+                    self.rects[s.c] = Some(Rect {
+                        x: s.x,
+                        y: s.top - half(s.first),
+                        w: s.w,
+                        h: span_h + half(s.first) + half(ri + 1),
+                    });
                 }
             }
             if !self.measure {
-                self.rects[tr] = Some(Rect { x: cx, y, w: total, h: rowh });
+                self.rects[tr] = Some(Rect { x: cx, y: y - half(ri), w: total, h: rowh + half(ri) + half(ri + 1) });
                 self.placed.push(tr);
             }
-            y += rowh + sp;
+            y += rowh + bound[ri + 1];
             // группа закончилась этой строкой: её прямоугольник — от первой её строки до низа последней
             for (gi, &(g, first, cnt)) in groups.iter().enumerate() {
                 if first + cnt == ri + 1 && !self.measure {
-                    let h = (y - sp - gtop[gi]).max(0.0);
+                    let h = (y - bound[ri + 1] + half(ri + 1) - gtop[gi]).max(0.0);
                     self.rects[g] = Some(Rect { x: cx, y: gtop[gi], w: total, h });
                 }
             }

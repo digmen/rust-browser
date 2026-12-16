@@ -480,6 +480,7 @@ fn layout_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c:
         .and_then(|v| parse_len(&v, c))
         .and_then(|v| v.resolve(Some(0.0)));
     s.collapse = kw(map, "border-collapse").as_deref() == Some("collapse");
+    s.table_fixed = kw(map, "table-layout").as_deref() == Some("fixed");
     grid_props(map, parent, s, c);
     s.order = map.get("order").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
 }

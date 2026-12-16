@@ -208,6 +208,8 @@ pub struct Style {
     pub spacing: Option<f32>,
     /// border-collapse: collapse — между ячейками нет промежутков
     pub collapse: bool,
+    /// table-layout: fixed — ширины колонок из первой строки, содержимое их не меняет
+    pub table_fixed: bool,
     pub order: i32,
     pub font_size: f32,
     pub line_height: f32,
@@ -301,6 +303,7 @@ impl Style {
             valign: 0,
             spacing: None,
             collapse: false,
+            table_fixed: false,
             order: 0,
             font_size: 16.0,
             line_height: LH_NORMAL,

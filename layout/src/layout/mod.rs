@@ -281,6 +281,9 @@ pub struct L<'a> {
     abs: Vec<Vec<(usize, f32, f32)>>,
     fixed: Vec<(usize, f32, f32)>,
     pub layouts: usize,
+    // таблица: итоговая ширина содержимого (колонки и промежутки) и высота содержимого последней раскладки (с полями)
+    table_w: f32,
+    last_lh: f32,
     // высота содержимого блока, внутри которого идёт строка: для height: 100% у строчных блоков (картинок)
     run_ch: Option<f32>,
 }
@@ -332,6 +335,8 @@ impl<'a> L<'a> {
             abs: vec![],
             fixed: vec![],
             layouts: 0,
+            table_w: 0.0,
+            last_lh: 0.0,
             run_ch: None,
         }
     }
@@ -497,6 +502,12 @@ impl<'a> L<'a> {
         if hf.is_none() {
             h = self.clamp_h(n, h, cbw, cbh);
         }
+        // таблица не уже своего содержимого: колонки с заданной шириной не сжимаются, рамка растёт
+        let mut w = w;
+        if s.display == Disp::Table {
+            w = w.max(self.table_w + (w - cw));
+        }
+        self.last_lh = content_h + pbv;
         if !self.measure {
             self.rects[n] = Some(Rect { x, y, w, h });
             self.placed.push(n);
