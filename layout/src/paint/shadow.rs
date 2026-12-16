@@ -28,6 +28,10 @@ impl Canvas<'_> {
             return;
         }
         let sigma = sh.blur / 2.0 * sc;
+        if srad.iter().any(|&v| v > 0.0) {
+            self.rounded_blur(body, srad, (r, rad), c, alpha, sigma, clip);
+            return;
+        }
         let k = 1.0 / (sigma * std::f32::consts::SQRT_2);
         let (x0, y0, x1, y1) = (body.x * sc, body.y * sc, (body.x + body.w) * sc, (body.y + body.h) * sc);
         let reach = 3.0 * sigma;
@@ -47,6 +51,73 @@ impl Canvas<'_> {
                     continue;
                 }
                 let a = a * (1.0 - hole.cov(x as f32 + 0.5, py)) * alpha;
+                if a > 0.001 {
+                    put(&mut self.buf[(y * self.w + x) as usize], c, a.min(1.0));
+                }
+            }
+        }
+    }
+
+    /// Размытая тень скруглённой коробки: форма (со скруглениями) растрируется в маску, маска размывается гауссом
+    /// по обеим осям, внутри самой коробки тень не рисуется. `sigma` уже в пикселях холста.
+    fn rounded_blur(&mut self, body: Rect, srad: [f32; 4], hole: (Rect, [f32; 4]), c: u32, alpha: f32, sigma: f32, clip: Rect) {
+        let sc = self.sc;
+        let reach = (3.0 * sigma).ceil();
+        let (x0, y0, x1, y1) = (body.x * sc, body.y * sc, (body.x + body.w) * sc, (body.y + body.h) * sc);
+        let (mx0, my0) = ((x0 - reach).floor() as i32, (y0 - reach).floor() as i32);
+        let mw = ((x1 + reach).ceil() as i32 - mx0).max(0) as usize;
+        let mh = ((y1 + reach).ceil() as i32 - my0).max(0) as usize;
+        if mw == 0 || mh == 0 {
+            return;
+        }
+        let shape = Shape::new(body, srad, sc);
+        let mut m = vec![0f32; mw * mh];
+        for j in 0..mh {
+            let py = my0 as f32 + j as f32 + 0.5;
+            for i in 0..mw {
+                m[j * mw + i] = shape.cov(mx0 as f32 + i as f32 + 0.5, py);
+            }
+        }
+        // гауссово ядро с обрезкой на 3 сигмы; нормируем, чтобы сумма покрытия не терялась
+        let n = reach as i32;
+        let mut ker: Vec<f32> = (-n..=n).map(|i| (-((i * i) as f32) / (2.0 * sigma * sigma)).exp()).collect();
+        let ks: f32 = ker.iter().sum();
+        ker.iter_mut().for_each(|v| *v /= ks);
+        let mut t = vec![0f32; mw * mh];
+        for j in 0..mh {
+            for i in 0..mw {
+                let mut s = 0.0;
+                for (k, kv) in ker.iter().enumerate() {
+                    let ii = i as i32 + k as i32 - n;
+                    if ii >= 0 && (ii as usize) < mw {
+                        s += kv * m[j * mw + ii as usize];
+                    }
+                }
+                t[j * mw + i] = s;
+            }
+        }
+        let mut b = vec![0f32; mw * mh];
+        for j in 0..mh {
+            for i in 0..mw {
+                let mut s = 0.0;
+                for (k, kv) in ker.iter().enumerate() {
+                    let jj = j as i32 + k as i32 - n;
+                    if jj >= 0 && (jj as usize) < mh {
+                        s += kv * t[jj as usize * mw + i];
+                    }
+                }
+                b[j * mw + i] = s;
+            }
+        }
+        let (ix0, ix1, iy0, iy1) = self.span(x0 - reach, y0 - reach, x1 + reach, y1 + reach, clip);
+        let hole_shape = Shape::new(hole.0, hole.1, sc);
+        for y in iy0..iy1 {
+            for x in ix0..ix1 {
+                let (i, j) = (x - mx0, y - my0);
+                if i < 0 || j < 0 || i as usize >= mw || j as usize >= mh {
+                    continue;
+                }
+                let a = b[j as usize * mw + i as usize] * (1.0 - hole_shape.cov(x as f32 + 0.5, y as f32 + 0.5)) * alpha;
                 if a > 0.001 {
                     put(&mut self.buf[(y * self.w + x) as usize], c, a.min(1.0));
                 }
