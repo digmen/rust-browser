@@ -570,7 +570,7 @@ impl<'a> L<'a> {
         let old = self.measure;
         self.measure = true;
         let p = self.dom[k].parent;
-        let h = self.inline_run(p, &[k], 0.0, 0.0, w, 0);
+        let h = self.inline_run(p, &[k], 0.0, 0.0, w, 0, &[]);
         self.measure = old;
         h
     }
