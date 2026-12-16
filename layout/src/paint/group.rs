@@ -64,36 +64,89 @@ fn group_of(sc: &Scene, op: Op) -> usize {
     }
 }
 
-/// Непосредственный потомок `scope`, в который входит группа `g` (или `None`, если `g` вне `scope`).
-fn child_of(sc: &Scene, g: usize, scope: usize) -> Option<usize> {
-    let mut c = g;
-    while c != NO_GROUP {
-        let p = sc.groups[c].parent;
-        if p == scope {
-            return Some(c);
+/// Что рисовать в области: сам элемент или вложенную группу (на месте её первого элемента).
+#[derive(Clone, Copy)]
+enum Entry {
+    Op(Op),
+    Child(usize),
+}
+
+/// Списки для каждой группы (номер + 1) и корня (0): один проход по элементам, без перебора всех на каждую группу.
+fn lists(sc: &Scene) -> Vec<Vec<Entry>> {
+    let at = |g: usize| if g == NO_GROUP { 0 } else { g + 1 };
+    let mut out = vec![vec![]; sc.groups.len() + 1];
+    let mut seen = vec![false; sc.groups.len()];
+    for op in merged_ops(sc) {
+        let g = group_of(sc, op);
+        let mut c = g;
+        while c != NO_GROUP && !seen[c] {
+            seen[c] = true;
+            let p = sc.groups[c].parent;
+            out[at(p)].push(Entry::Child(c));
+            c = p;
         }
-        c = p;
+        out[at(g)].push(Entry::Op(op));
     }
-    None
+    out
 }
 
 /// Нарисовать элементы области `scope` на `cv`; `org` — экранная позиция начала холста (css-пиксели).
-fn run(cv: &mut Canvas, cx: &mut Ctx, ops: &[Op], scope: usize, org: (f32, f32)) {
-    let sc = cx.sc;
-    let mut done = vec![false; sc.groups.len()];
-    for &op in ops {
-        let g = group_of(sc, op);
-        if g != scope {
-            let Some(child) = child_of(sc, g, scope) else { continue };
-            if !done[child] {
-                done[child] = true;
-                render_group(cv, cx, ops, child, org);
-            }
+fn run(cv: &mut Canvas, cx: &mut Ctx, ls: &[Vec<Entry>], scope: usize, org: (f32, f32)) {
+    for &e in &ls[if scope == NO_GROUP { 0 } else { scope + 1 }] {
+        match e {
+            Entry::Child(c) => render_group(cv, cx, ls, c, org),
+            Entry::Op(Op::I(k)) => draw_item_at(cv, cx, k, org),
+            Entry::Op(Op::T(k)) => draw_text_at(cv, cx, k, org),
+        }
+    }
+}
+
+/// Только скругление (без прозрачности, filter и clip-path): содержимое рисуется прямо в родителя с обычной
+/// прямоугольной обрезкой, а в четырёх углах подложка возвращается по маске. Холст на всю коробку не нужен,
+/// и тень самой коробки не обрезается.
+fn round_corners(cv: &mut Canvas, cx: &mut Ctx, ls: &[Vec<Entry>], grp: &Group, g: usize, rad: [f32; 4], org: (f32, f32)) {
+    let sc = cv.sc;
+    let dy = if grp.fixed { 0.0 } else { cx.scroll };
+    let r = grp.r;
+    let m = r.w.min(r.h) / 2.0;
+    let px = |x: f32| (x - org.0) * sc;
+    let py = |y: f32| (y - dy - org.1) * sc;
+    // середина коробки делит углы, чтобы один пиксель не поправить дважды
+    let (mx, my) = (px(r.x + r.w / 2.0).round() as i32, py(r.y + r.h / 2.0).round() as i32);
+    let mut saved: Vec<(usize, i32, i32, u32)> = vec![];
+    for (k, v) in rad.iter().enumerate() {
+        let v = v.max(0.0).min(m);
+        if v <= 0.0 {
             continue;
         }
-        match op {
-            Op::I(k) => draw_item_at(cv, cx, k, org),
-            Op::T(k) => draw_text_at(cv, cx, k, org),
+        let right = k == 1 || k == 2;
+        let bottom = k >= 2;
+        let x = if right { r.x + r.w - v } else { r.x };
+        let y = if bottom { r.y + r.h - v } else { r.y };
+        let (mut x0, mut x1) = (px(x).floor() as i32, px(x + v).ceil() as i32);
+        let (mut y0, mut y1) = (py(y).floor() as i32, py(y + v).ceil() as i32);
+        if right {
+            x0 = x0.max(mx);
+        } else {
+            x1 = x1.min(mx);
+        }
+        if bottom {
+            y0 = y0.max(my);
+        } else {
+            y1 = y1.min(my);
+        }
+        for qy in y0.max(0)..y1.min(cv.h) {
+            for qx in x0.max(0)..x1.min(cv.w) {
+                let di = (qy * cv.w + qx) as usize;
+                saved.push((di, qx, qy, cv.buf[di]));
+            }
+        }
+    }
+    run(cv, cx, ls, g, org);
+    for (di, qx, qy, under) in saved {
+        let m = coverage(grp, org.0, org.1, sc, qx as usize, qy as usize, dy);
+        if m < 1.0 {
+            cv.buf[di] = blend(cv.buf[di], under, 1.0 - m);
         }
     }
 }
@@ -146,6 +199,19 @@ fn coverage(g: &Group, ox: f32, oy: f32, sc: f32, px: usize, py: usize, dy: f32)
         if x + step < r.x || x > r.x + r.w || y + step < r.y || y > r.y + r.h {
             return 0.0;
         }
+        // пиксель целиком внутри коробки и вне квадратов углов
+        if let Some(rad) = &g.round {
+            let m = r.w.min(r.h) / 2.0;
+            let [tl, tr, br, bl] = rad.map(|v| v.max(0.0).min(m));
+            let (x1, y1, rx, ry) = (x + step, y + step, r.x + r.w, r.y + r.h);
+            let corner = (x < r.x + tl && y < r.y + tl)
+                || (x1 > rx - tr && y < r.y + tr)
+                || (x1 > rx - br && y1 > ry - br)
+                || (x < r.x + bl && y1 > ry - bl);
+            if x >= r.x && y >= r.y && x1 <= rx && y1 <= ry && !corner {
+                return 1.0;
+            }
+        }
     }
     // почти весь пиксель внутри: без 16 проб
     if probe(0.0, 0.0) && probe(1.0, 0.0) && probe(0.0, 1.0) && probe(1.0, 1.0) && probe(0.5, 0.5) {
@@ -165,7 +231,7 @@ fn coverage(g: &Group, ox: f32, oy: f32, sc: f32, px: usize, py: usize, dy: f32)
 /// Нарисовать группу `g` на холст `cv`.
 /// Без filter: дети рисуются один раз поверх копии подложки, затем подложка смешивается с копией по
 /// opacity × маска (то же, что композитинг группы). С blur/grayscale: два прохода (чёрный и белый фон).
-fn render_group(cv: &mut Canvas, cx: &mut Ctx, ops: &[Op], g: usize, org: (f32, f32)) {
+fn render_group(cv: &mut Canvas, cx: &mut Ctx, ls: &[Vec<Entry>], g: usize, org: (f32, f32)) {
     let grp = cx.sc.groups[g].clone();
     if grp.opacity <= 0.0 {
         return;
@@ -174,6 +240,12 @@ fn render_group(cv: &mut Canvas, cx: &mut Ctx, ops: &[Op], g: usize, org: (f32, 
     let dy = if grp.fixed { 0.0 } else { cx.scroll };
     let fpass = (grp.filter.blur > 0.0 || grp.filter.gray > 0.0) && !cx.in_filter;
     let margin = if fpass && grp.filter.blur > 0.0 { 3.0 * grp.filter.blur } else { 0.0 };
+    if let Some(rad) = grp.round {
+        if grp.clip.is_none() && !fpass && grp.opacity >= 1.0 {
+            round_corners(cv, cx, ls, &grp, g, rad, org);
+            return;
+        }
+    }
     let e = grp.ext;
     let (mut x0, mut x1) = (e.x - margin, e.x + e.w + margin);
     let (mut y0, mut y1) = (e.y - margin, e.y + e.h + margin);
@@ -198,14 +270,14 @@ fn render_group(cv: &mut Canvas, cx: &mut Ctx, ops: &[Op], g: usize, org: (f32, 
     let need = gw * gh * if fpass { 24 } else { 4 };
     if cx.depth >= MAX_DEPTH || cx.used + need > MAX_BYTES {
         // лимит: дети рисуются прямо в родителя (без прозрачности группы)
-        run(cv, cx, ops, g, org);
+        run(cv, cx, ls, g, org);
         return;
     }
     cx.used += need;
     cx.depth += 1;
     let masked = grp.clip.is_some() || grp.round.is_some();
     if fpass {
-        render_filtered(cv, cx, ops, &grp, g, child, (gx0, gy0, gw, gh), dy, masked);
+        render_filtered(cv, cx, ls, &grp, g, child, (gx0, gy0, gw, gh), dy, masked);
     } else {
         let w = cv.w as usize;
         let base = gy0 as usize * w + gx0 as usize;
@@ -217,7 +289,7 @@ fn render_group(cv: &mut Canvas, cx: &mut Ctx, ops: &[Op], g: usize, org: (f32, 
         }
         {
             let mut c = Canvas { buf: &mut buf[..], w: gw as i32, h: gh as i32, sc };
-            run(&mut c, cx, ops, g, child);
+            run(&mut c, cx, ls, g, child);
         }
         for py in 0..gh {
             for px in 0..gw {
@@ -240,7 +312,7 @@ fn render_group(cv: &mut Canvas, cx: &mut Ctx, ops: &[Op], g: usize, org: (f32, 
 fn render_filtered(
     cv: &mut Canvas,
     cx: &mut Ctx,
-    ops: &[Op],
+    ls: &[Vec<Entry>],
     grp: &Group,
     g: usize,
     child: (f32, f32),
@@ -256,11 +328,11 @@ fn render_filtered(
     let mut p1 = vec![0xffffffu32; gw * gh];
     {
         let mut c = Canvas { buf: &mut p0[..], w: gw as i32, h: gh as i32, sc };
-        run(&mut c, cx, ops, g, child);
+        run(&mut c, cx, ls, g, child);
     }
     {
         let mut c = Canvas { buf: &mut p1[..], w: gw as i32, h: gh as i32, sc };
-        run(&mut c, cx, ops, g, child);
+        run(&mut c, cx, ls, g, child);
     }
     cx.in_filter = prev;
     // цвет и альфа: на чёрном p0 = a·C, на белом p1 = a·C + (1 − a)·255
@@ -467,8 +539,8 @@ pub fn paint_grouped(
     cache: &mut Glyphs,
     imgs: &Images,
 ) -> (usize, usize) {
-    let ops = merged_ops(sc);
+    let ls = lists(sc);
     let mut cx = Ctx { sc, scroll, fr, fb, ex, imgs, cache, nb: 0, ng: 0, used: 0, depth: 0, in_filter: false };
-    run(cv, &mut cx, &ops, NO_GROUP, (0.0, 0.0));
+    run(cv, &mut cx, &ls, NO_GROUP, (0.0, 0.0));
     (cx.nb, cx.ng)
 }
