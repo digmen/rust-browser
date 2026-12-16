@@ -3,7 +3,7 @@
 use super::compute::compute;
 use super::hints::presentation_hints;
 use super::shorthands::expand;
-use super::vars::subst;
+use super::vars::{own_layer, subst, VarScope};
 use super::Style;
 use crate::css::{Dom, Env, Sheet};
 use crate::html::Node;
@@ -39,6 +39,9 @@ pub fn compute_all(dom: &[Node], sheet: &Sheet, env: &Env) -> Vec<Style> {
     let mut cand = vec![];
     let chain = d.bloom_chain();
     let root = Style::initial();
+    // диагностика (RB_MEMSTAT): сколько элементов с собственными переменными и сколько записей в их слоях
+    let stat = std::env::var_os("RB_MEMSTAT").is_some();
+    let (mut n_own, mut n_stored) = (0usize, 0usize);
     for e in 0..dom.len() {
         let nd = &dom[e];
         if !nd.is_el() {
@@ -82,35 +85,23 @@ pub fn compute_all(dom: &[Node], sheet: &Sheet, env: &Env) -> Vec<Style> {
                 (x.name.as_str(), x.value.as_str())
             }
         };
-        // 1) переменные
-        let mut custom = parent.custom.clone();
-        let mut own = false;
+        // 1) переменные: собственные объявления элемента — слоем поверх карты предка (без копии всей карты)
+        let mut raw: HashMap<String, String> = HashMap::new();
         for h in &hits {
             let (n, v) = decl(h);
-            if let Some(_) = n.strip_prefix("--") {
-                Rc::make_mut(&mut custom).insert(n.to_string(), v.to_string());
-                own = true;
+            if n.starts_with("--") {
+                raw.insert(n.to_string(), v.to_string());
             }
         }
-        if own {
-            let snapshot = (*custom).clone();
-            let keys: Vec<String> =
-                hits.iter().map(|h| decl(h).0).filter(|n| n.starts_with("--")).map(String::from).collect();
-            let m = Rc::make_mut(&mut custom);
-            for k in keys {
-                if let Some(v) = snapshot.get(&k) {
-                    if v.contains("var(") {
-                        match subst(v, &snapshot, 0) {
-                            Some(x) => {
-                                m.insert(k, x);
-                            }
-                            None => {
-                                m.remove(&k);
-                            }
-                        }
-                    }
-                }
+        let mut custom: Rc<VarScope> = parent.custom.clone();
+        if !raw.is_empty() {
+            // значения с var() раскрываются по сырым объявлениям этого элемента и карте предка (как раньше по снимку)
+            let own_map = own_layer(&raw, &custom);
+            if stat {
+                n_own += 1;
+                n_stored += own_map.len();
             }
+            custom = Rc::new(VarScope::child(custom, own_map));
         }
         // 2) обычные свойства
         let mut map: HashMap<String, String> = HashMap::new();
@@ -120,7 +111,7 @@ pub fn compute_all(dom: &[Node], sheet: &Sheet, env: &Env) -> Vec<Style> {
             if n.starts_with("--") {
                 continue;
             }
-            let Some(v) = subst(v, &custom, 0) else { continue };
+            let Some(v) = subst(v, &*custom, 0) else { continue };
             buf.clear();
             expand(n, &v, &mut buf);
             for (k, x) in buf.drain(..) {
@@ -153,6 +144,9 @@ pub fn compute_all(dom: &[Node], sheet: &Sheet, env: &Env) -> Vec<Style> {
         }
         let st = compute(&map, parent, custom, env, nd);
         out.push(st);
+    }
+    if stat {
+        eprintln!("RB_CASCADE узлов={} с_своими_переменными={} записей_в_слоях={}", dom.len(), n_own, n_stored);
     }
     out
 }

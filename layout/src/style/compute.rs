@@ -3,6 +3,7 @@
 use super::shorthands::{border_width_of, SIDES};
 use super::grid::{self, GridDef, Place};
 use super::values::{parse_color, parse_len, parse_num, Ctx};
+use super::vars::VarScope;
 use super::*;
 use crate::css::Env;
 use crate::html::Node;
@@ -177,7 +178,7 @@ fn grid_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c: &
 pub(super) fn compute(
     map: &HashMap<String, String>,
     parent: &Style,
-    custom: Rc<HashMap<String, String>>,
+    custom: Rc<VarScope>,
     env: &Env,
     nd: &Node,
 ) -> Style {

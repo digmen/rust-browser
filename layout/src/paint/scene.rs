@@ -225,13 +225,16 @@ pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
     }
     let env = css::Env { vw, vh, dpr };
     let dom_full = style::with_pseudo(&p.dom, sheet);
+    crate::memtrace::mark("сцена: дерево с псевдоэлементами");
     let t_ps = t0.elapsed();
     let dom: &[crate::html::Node] = &dom_full;
     let st: Vec<Style> = style::compute_all(dom, sheet, &env);
+    crate::memtrace::mark("сцена: стили вычислены");
     let t_st = t0.elapsed();
     let mut l = L::new(dom, &st, fonts, vw, vh);
     l.base = p.url.clone();
     l.run();
+    crate::memtrace::mark("сцена: раскладка");
     let t_l = t0.elapsed();
     let n = dom.len();
     let big = Rect { x: -1e6, y: -1e6, w: 2e6, h: 2e6 };
@@ -472,6 +475,7 @@ pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
     if std::env::var("SCENE_DBG").is_ok() {
         eprintln!("  фазы: псевдо {:.1} каскад {:.1} раскладка {:.1} сцена {:.1} мс", t_ps.as_secs_f64()*1e3, (t_st-t_ps).as_secs_f64()*1e3, (t_l-t_st).as_secs_f64()*1e3, (t0.elapsed()-t_l).as_secs_f64()*1e3);
     }
+    crate::memtrace::mark("сцена: коробки и текст готовы");
     Scene { items, texts, h, canvas: root_bg, hits, ids, scrollers, sticky }
 }
 

@@ -349,6 +349,7 @@ pub fn build(f: &Facts) -> Value {
         },
         "js_errors": f.js_errors,
         "net": f.net,
+        "memstat": if crate::memstat::on() { crate::memstat::section(f.page) } else { serde_json::Value::Null },
     })
 }
 

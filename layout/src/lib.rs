@@ -3,6 +3,7 @@ pub mod css;
 pub mod fontreg;
 pub mod html;
 pub mod layout;
+pub mod memtrace;
 pub mod paint;
 pub mod snapshot;
 pub mod style;
@@ -85,6 +86,7 @@ pub fn load(rep: &str, cssdir: Option<&str>) -> Page {
 
 /// Таблица стилей в порядке документа: <link rel=stylesheet> → файл, <style> → текст.
 pub fn sheet(p: &Page, env: &css::Env) -> (css::Sheet, usize) {
+    memtrace::mark("таблица стилей: начало разбора");
     let mut sheet = css::Sheet::default();
     sheet.add_css(UA, env, 0);
     let mut ncss = 0usize;
@@ -119,6 +121,7 @@ pub fn sheet(p: &Page, env: &css::Env) -> (css::Sheet, usize) {
         }
     }
     declare_faces(&sheet, &p.url);
+    memtrace::mark("таблица стилей: разобрана");
     (sheet, ncss)
 }
 

@@ -29,6 +29,7 @@ mod geometry;
 mod images;
 mod input;
 mod loadbar;
+mod memstat;
 mod overlay;
 mod protocol;
 mod report_json;
@@ -42,6 +43,9 @@ mod url;
 mod webfonts;
 
 use std::path::PathBuf;
+
+#[global_allocator]
+static GLOBAL: memstat::Counting = memstat::Counting;
 use std::sync::atomic::{AtomicU32, Ordering};
 use winit::event_loop::EventLoop;
 
@@ -90,6 +94,7 @@ fn fail(msg: &str) {
 }
 
 fn main() {
+    memstat::init();
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(|s| s.as_str()) == Some("--test") {
         match args.get(2) {
