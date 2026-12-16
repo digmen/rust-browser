@@ -267,6 +267,7 @@ pub fn parse(s: &str) -> Vec<Node> {
         i = e;
     }
     insert_tbody(&mut nodes);
+    let mut nodes = preorder(nodes);
     for nd in nodes.iter_mut() {
         if let Some(v) = nd.attr("id") {
             nd.id = v.to_string();
@@ -276,6 +277,33 @@ pub fn parse(s: &str) -> Vec<Node> {
         }
     }
     nodes
+}
+
+/// Перенумерация узлов в порядке обхода в глубину: родитель всегда раньше своих детей
+/// (bloom_chain в css/matching.rs на этом держится). Исходный порядок разбора уже такой, а новые tbody — нет.
+fn preorder(nodes: Vec<Node>) -> Vec<Node> {
+    let mut order = vec![];
+    let mut stack = vec![0usize];
+    while let Some(i) = stack.pop() {
+        order.push(i);
+        for &k in nodes[i].kids.iter().rev() {
+            stack.push(k);
+        }
+    }
+    let mut newid = vec![0usize; nodes.len()];
+    for (ni, &oi) in order.iter().enumerate() {
+        newid[oi] = ni;
+    }
+    order
+        .iter()
+        .enumerate()
+        .map(|(ni, &oi)| {
+            let mut nd = nodes[oi].clone();
+            nd.parent = if ni == 0 { 0 } else { newid[nd.parent] };
+            nd.kids = nd.kids.iter().map(|&k| newid[k]).collect();
+            nd
+        })
+        .collect()
 }
 
 /// Как в браузере: строки tr, стоящие прямо в table, заворачиваются в неявный tbody.
