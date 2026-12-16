@@ -74,7 +74,7 @@ fn kw(map: &HashMap<String, String>, k: &str) -> Option<String> {
     map.get(k).map(|s| s.trim().to_ascii_lowercase())
 }
 
-/// Размер и место фонового рисунка из `background-size` и `background-position` (px и em; проценты размера — по картинке).
+/// Размер, место и повтор фонового рисунка из `background-size`, `background-position`, `background-repeat`.
 fn bg_place(map: &HashMap<String, String>, fs: f32) -> BgPlace {
     let len = |t: &str| -> Option<f32> {
         if let Some(v) = t.strip_suffix("px") {
@@ -84,9 +84,20 @@ fn bg_place(map: &HashMap<String, String>, fs: f32) -> BgPlace {
         }
     };
     let size = kw(map, "background-size").unwrap_or_default();
-    let mut sz = size.split_ascii_whitespace();
-    let w = sz.next().and_then(|t| len(t));
-    let h = sz.next().and_then(|t| len(t));
+    let sized = |t: Option<&str>| -> BgSize {
+        match t {
+            None | Some("auto") => BgSize::Auto,
+            Some("cover") => BgSize::Cover,
+            Some("contain") => BgSize::Contain,
+            Some(t) => match t.strip_suffix('%').and_then(|p| p.parse::<f32>().ok()) {
+                Some(p) => BgSize::Pct(p / 100.0),
+                None => len(t).map_or(BgSize::Auto, BgSize::Px),
+            },
+        }
+    };
+    let sz: Vec<&str> = size.split_ascii_whitespace().collect();
+    let w = sized(sz.first().copied());
+    let h = sized(sz.get(1).copied());
     let pos = kw(map, "background-position").unwrap_or_default();
     let toks: Vec<&str> = pos.split_ascii_whitespace().collect();
     // ось: (доля свободного места, сдвиг в px)
@@ -108,7 +119,26 @@ fn bg_place(map: &HashMap<String, String>, fs: f32) -> BgPlace {
         [a, b, ..] if matches!(*a, "top" | "bottom") || matches!(*b, "left" | "right") => (*b, *a),
         [a, b, ..] => (*a, *b),
     };
-    BgPlace { w, h, x: axis(hx), y: axis(vy) }
+    // повтор: по одному слову на ось; `repeat-x` и `repeat-y` — пара со вторым `no-repeat`
+    let rep = kw(map, "background-repeat").unwrap_or_default();
+    let mode = |t: &str| -> Option<u8> {
+        match t {
+            "repeat" => Some(1),
+            "no-repeat" => Some(0),
+            "space" => Some(2),
+            "round" => Some(3),
+            _ => None,
+        }
+    };
+    let rt: Vec<&str> = rep.split_ascii_whitespace().collect();
+    let rep = match rt.as_slice() {
+        ["repeat-x"] => [1, 0],
+        ["repeat-y"] => [0, 1],
+        [a] => mode(*a).map_or([1, 1], |m| [m, m]),
+        [a, b, ..] => [mode(*a).unwrap_or(1), mode(*b).unwrap_or(1)],
+        _ => [1, 1],
+    };
+    BgPlace { w, h, x: axis(hx), y: axis(vy), rep }
 }
 
 /// Свойства сетки: шаблон контейнера и положение элемента.
@@ -496,22 +526,15 @@ fn paint_props(map: &HashMap<String, String>, s: &mut Style, c: &Ctx) {
             s.bg = col;
         }
     }
-    // картинка фона на всю коробку: cover, 100% или no-repeat (плитки и спрайты не трогаем)
-    let bg_size = kw(map, "background-size").unwrap_or_default();
-    let fills = bg_size.starts_with("cover") || bg_size.starts_with("contain") || bg_size.starts_with("100%");
-    s.bg_place = None;
-    if fills || kw(map, "background-repeat").map_or(false, |r| r.starts_with("no-repeat")) {
-        s.bg_url = map.get("background-image").and_then(|v| css_url(v));
-        // значок (например, стрелка у внешней ссылки) не растягиваем на всю коробку: кладём по размеру и месту
-        let fs = s.font_size;
-        s.bg_place = (!fills).then(|| bg_place(map, fs));
-    }
+    // картинка фона: размер, место и повтор считаем при рисовании (см. paint/bgimg.rs)
+    s.bg_url = map.get("background-image").and_then(|v| css_url(v));
+    s.bg_place = s.bg_url.as_ref().map(|_| bg_place(map, s.font_size));
     s.mask_url = ["mask-image", "-webkit-mask-image", "mask", "-webkit-mask"]
         .iter()
         .find_map(|k| map.get(*k).and_then(|v| css_url(v)));
     if let Some(v) = map.get("background-image").filter(|g| g.contains("gradient(")) {
         s.bg_grad = super::gradient::parse(v, &c, s.color);
-        // градиенты, которых мы не разбираем (радиальные, повторяющиеся): берём первый цвет, чтобы плашка не пропала
+        // градиенты, которых мы не разбираем (конические, повторяющиеся): берём первый цвет, чтобы плашка не пропала
         if s.bg_grad.is_none() && s.bg[3] == 0 {
             if let Some(col) = first_color(v, s.color) {
                 s.bg = col;

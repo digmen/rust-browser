@@ -17,7 +17,7 @@ mod values;
 mod vars;
 
 pub use cascade::{compute_all, INHERITED};
-pub use gradient::{Dir, Gradient};
+pub use gradient::{Dir, Gradient, RSize, Radial};
 pub use grid::{GridDef, Place, Sz, Track, TrackItem};
 pub use shadow::Shadow;
 pub use pseudo::expand as with_pseudo;
@@ -166,14 +166,26 @@ pub const LIST_UPPER_ALPHA: u8 = 6;
 pub const LIST_LOWER_ROMAN: u8 = 7;
 pub const LIST_UPPER_ROMAN: u8 = 8;
 
-/// Размер и место фонового рисунка (`background-size` и `background-position` при `no-repeat`).
-/// Размеры в css-пикселях, `None` — по самой картинке. Место: по каждой оси (доля свободного места, сдвиг в px).
+/// Размер плитки фона по одной оси: по картинке, px, доля коробки, `cover`, `contain`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BgSize {
+    Auto,
+    Px(f32),
+    /// доля (0.5 = 50%) от области фона по этой оси
+    Pct(f32),
+    Cover,
+    Contain,
+}
+
+/// Размер, место и повтор фонового рисунка. Место по каждой оси: (доля свободного места, сдвиг в px).
+/// Повтор по осям: 0 — нет, 1 — плиткой, 2 — с промежутками (space), 3 — растянуто на целое число плиток (round).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BgPlace {
-    pub w: Option<f32>,
-    pub h: Option<f32>,
+    pub w: BgSize,
+    pub h: BgSize,
     pub x: (f32, f32),
     pub y: (f32, f32),
+    pub rep: [u8; 2],
 }
 
 #[derive(Clone)]
@@ -246,7 +258,7 @@ pub struct Style {
     pub mask_url: Option<String>,
     /// цвет рамки по сторонам: верх, право, низ, лево
     pub border_colors: [[u8; 4]; 4],
-    /// линейный градиент поверх `bg`
+    /// линейный или радиальный градиент поверх `bg`
     pub bg_grad: Option<Gradient>,
     pub radius: [f32; 4],
     pub aspect: Option<f32>,
