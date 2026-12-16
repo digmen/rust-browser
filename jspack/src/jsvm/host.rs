@@ -30,6 +30,8 @@ pub(super) struct Host {
     pub(super) mods: Mods,
     // мост геометрии (8A1): хэш html, по которому посчитана раскладка, и прямоугольники элементов
     pub(super) geo_key: Option<u64>,
+    /// номер сериализации документа, для которой уже проверен кэш раскладки
+    pub(super) geo_serial: u64,
     pub(super) geo: FxHashMap<u32, Option<[f64; 4]>>,
 }
 
@@ -145,7 +147,7 @@ impl VM {
     }
     // раскладка окна для одного элемента (мост геометрии, синхронно). Кэш — до смены html документа
     // (хэш html — версия DOM): пока DOM не менялся, раскладку у окна не просим.
-    pub(super) fn layout_rect(&mut self, jid: &V, html: &V) -> V {
+    pub(super) fn layout_rect(&mut self, jid: &V, html: &V, serial: &V) -> V {
         use std::hash::{Hash, Hasher};
         let id = match jid {
             V::F(x) => *x as u32,
@@ -154,16 +156,24 @@ impl VM {
         if !matches!(html, V::S(_)) {
             return V::N;
         }
-        let s = self.to_str(html).to_string();
-        let mut hs = std::collections::hash_map::DefaultHasher::new();
-        s.hash(&mut hs);
-        let key = hs.finish();
-        if self.host.geo_key != Some(key) {
-            let Some(map) = super::serve::layout_request(&s) else {
-                return V::N;
-            };
-            self.host.geo = map;
-            self.host.geo_key = Some(key);
+        // тот же номер сериализации — тот же html: не копируем и не хэшируем весь документ на каждый вызов
+        let serial = match serial {
+            V::F(x) => *x as u64,
+            _ => 0,
+        };
+        if serial == 0 || self.host.geo_serial != serial {
+            let s = self.to_str(html).to_string();
+            let mut hs = std::collections::hash_map::DefaultHasher::new();
+            s.hash(&mut hs);
+            let key = hs.finish();
+            if self.host.geo_key != Some(key) {
+                let Some(map) = super::serve::layout_request(&s) else {
+                    return V::N;
+                };
+                self.host.geo = map;
+                self.host.geo_key = Some(key);
+            }
+            self.host.geo_serial = serial;
         }
         match self.host.geo.get(&id) {
             None => V::N,
@@ -398,7 +408,7 @@ impl VM {
                 }
             }
             // мост геометрии (8A1): (номер элемента, html документа) → [x, y, w, h, top, left, right, bottom], нули без коробки, null неизвестен
-            Nat::HostLayoutRect => self.layout_rect(&a(0), &a(1)),
+            Nat::HostLayoutRect => self.layout_rect(&a(0), &a(1), &a(2)),
             _ => {
                 let _ = this;
                 self.throw_err(1, "host")

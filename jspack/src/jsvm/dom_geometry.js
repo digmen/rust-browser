@@ -9,7 +9,7 @@
     if (!el || el.nodeType !== 1) return null;
     const g = __rbGeo(el);
     if (g[0] < 0) return null;
-    return __layoutRect(g[0], g[1]);
+    return __layoutRect(g[0], g[1], g[2]);
   }
   function css(el, name) {
     const v = getComputedStyle(el).getPropertyValue(name);

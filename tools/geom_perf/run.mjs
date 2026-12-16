@@ -71,9 +71,9 @@ function table(dirOurs, dirChrome) {
     const o = load(dirOurs, n), c = existsSync(join(dirChrome, `perf_${n}.result.json`)) ? load(dirChrome, n) : null;
     o.rows.forEach((row, i) => {
       const cr = c ? c.rows[i] : null;
-      lines.push(`| ${n} | ${row.read} | ${row.calls} | ${row.ms} | ${cr ? cr.ms : '—'} | ${row.rb} | ${row.html} |`);
+      lines.push(`| ${n} | ${row.read} | ${row.calls} | ${row.ms} | ${cr ? cr.ms : '—'} | ${row.ser} | ${row.html} |`);
     });
-    lines.push(`| ${n} | бомба (стиль + offsetWidth) | ${o.bomb ? 100 : 0} | ${o.bomb.ms} | ${c ? c.bomb.ms : '—'} | ${o.bomb.rb} | ${o.bomb.html} |`);
+    lines.push(`| ${n} | бомба (стиль + offsetWidth) | ${o.bomb ? 100 : 0} | ${o.bomb.ms} | ${c ? c.bomb.ms : '—'} | ${o.bomb.ser} | ${o.bomb.html} |`);
   }
   console.log(lines.join('\n'));
 }

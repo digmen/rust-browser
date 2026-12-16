@@ -144,8 +144,22 @@ function serializeJ(n) {
   if (n[S.name] === 'template') s += serializeKids(n.content); else for (const c of kidsOf(n)) s += serializeJ(c);
   return s + '</' + n[S.name] + '>';
 }
-// мост геометрии (8A1): html документа и номер элемента в нём; serializeJ назначает номера data-jid
-Object.defineProperty(G, '__rbGeo', { configurable: true, value: function (el) { jidEls.length = 0; const html = serializeJ(document.documentElement); return [jidEls.indexOf(el), html]; } });
+// мост геометрии (8A1): html документа, номер элемента в нём и номер этой сериализации; serializeJ назначает номера data-jid.
+// Сериализация стоит дорого, поэтому повторяется только когда изменилось то, что в неё попадает: сам документ
+// (docVersion), поле с фокусом, каретка в нём или наведение мыши.
+let geo = null;
+Object.defineProperty(G, '__rbGeo', { configurable: true, value: function (el) {
+  const f = focused(); let caret = '';
+  if (editable(f)) { const c = caretOf(f); caret = c.a + ' ' + c.f; }
+  if (!geo || geo.doc !== docVersion || geo.focus !== f || geo.caret !== caret || geo.hover !== hoverSet) {
+    const doc = docVersion;
+    jidEls.length = 0;
+    const html = serializeJ(document.documentElement);
+    geo = { doc, focus: f, caret, hover: hoverSet, html, ids: new Map(jidEls.map((n, i) => [n, i])), serial: geo ? geo.serial + 1 : 1 };
+  }
+  const id = geo.ids.get(el);
+  return [id === undefined ? -1 : id, geo.html, geo.serial];
+} });
 host.frame = function () { jidEls.length = 0; return JSON.stringify({ url: PAGE.url, title: document.title, nav: navLog.splice(0), html: serializeJ(document.documentElement) }); };
 // отладка: выполнить выражение на живой странице (команда eval)
 host.eval = function (src) { try { return String(Function(src)()); } catch (e) { return 'ошибка: ' + e; } };

@@ -47,16 +47,16 @@ TreeBuilder.prototype = {
     if (!this.ctx && !this.body) { if (/^[\t\n\f\r ]*$/.test(t)) { if (this.head && this.stack.indexOf(this.head) >= 0) this.appendText(t); return; } this.ensureBody(); }
     this.appendText(t);
   },
-  appendText(t) { const p = this.cur(); const k = p[S.kids]; const last = k[k.length - 1]; if (last && last[S.type] === 3) { last[S.data] += t; return; } const n = Object.create(Text.prototype); n[S.type] = 3; n[S.parent] = null; n[S.doc] = this.doc; n[S.data] = t; this.append(n); },
+  appendText(t) { const p = this.cur(); const k = p[S.kids]; const last = k[k.length - 1]; if (last && last[S.type] === 3) { last[S.data] += t; bump(); return; } const n = Object.create(Text.prototype); n[S.type] = 3; n[S.parent] = null; n[S.doc] = this.doc; n[S.data] = t; this.append(n); },
   comment(t) { const n = Object.create(Comment.prototype); n[S.type] = 8; n[S.parent] = null; n[S.doc] = this.doc; n[S.data] = t; if (!this.ctx && !this.html) { insertNodes(this.doc, [n], null, true); return; } this.append(n); },
   start(name, attrs, selfClose) {
     const top = this.stack[this.stack.length - 1];
     const inForeign = top && top[S.ns] && top[S.ns] !== HTML_NS && !(top[S.ns] === SVG_NS && (top[S.name] === 'foreignObject' || top[S.name] === 'desc' || top[S.name] === 'title'));
     const al = []; for (let i = 0; i < attrs.length; i += 2) al.push({ n: attrs[i], v: attrs[i + 1], ns: null });
     if (!this.ctx) {
-      if (name === 'html') { if (!this.html) { this.ensureHtml(); for (const a of al) this.html[S.attrs].push(a); } else for (const a of al) if (attrIdx(this.html, a.n) < 0) this.html[S.attrs].push(a); return null; }
+      if (name === 'html') { bump(); if (!this.html) { this.ensureHtml(); for (const a of al) this.html[S.attrs].push(a); } else for (const a of al) if (attrIdx(this.html, a.n) < 0) this.html[S.attrs].push(a); return null; }
       if (name === 'head') { if (!this.head) { this.ensureHtml(); this.head = createElement(this.doc, 'head', HTML_NS, null, al); this.append(this.head, this.html); this.stack = [this.html, this.head]; } return null; }
-      if (name === 'body') { if (!this.body) { this.ensureHead(); this.body = createElement(this.doc, 'body', HTML_NS, null, al); this.append(this.body, this.html); this.stack = [this.html, this.body]; } else for (const a of al) if (attrIdx(this.body, a.n) < 0) this.body[S.attrs].push(a); return null; }
+      if (name === 'body') { bump(); if (!this.body) { this.ensureHead(); this.body = createElement(this.doc, 'body', HTML_NS, null, al); this.append(this.body, this.html); this.stack = [this.html, this.body]; } else for (const a of al) if (attrIdx(this.body, a.n) < 0) this.body[S.attrs].push(a); return null; }
       if (!this.body) { if (headEls.has(name)) { this.ensureHead(); if (this.stack.indexOf(this.head) < 0) this.stack.push(this.head); } else this.ensureBody(); }
     }
     let ns = HTML_NS;
@@ -105,6 +105,7 @@ function parseFragment(html, ctx) {
   let out = b.frag[S.kids].slice();
   if (ctx && ctx[S.ns] && ctx[S.ns] !== HTML_NS) out = kidsOf(out[0]).slice();
   for (const x of out) { if (x[S.parent]) x[S.parent][S.kids].splice(x[S.parent][S.kids].indexOf(x), 1); x[S.parent] = null; }
+  bump();
   return out;
 }
 

@@ -15,7 +15,7 @@ function script(n) {
 (function () {
   var N = ${n}, REPS = [${REPS.join(',')}], BOMB = ${BOMB};
   var els = document.querySelectorAll('.n'), t = els[N >> 1];
-  var st = function () { return window.__geoStat ? { rb: __geoStat.rb, html: __geoStat.html } : { rb: 0, html: 0 }; };
+  var st = function () { var s = window.__geoStat; return s ? { rb: s.rb, ser: s.ser === undefined ? s.rb : s.ser, html: s.html } : { rb: 0, ser: 0, html: 0 }; };
   var reads = {
     bcr: function () { t.getBoundingClientRect(); },
     offW: function () { t.offsetWidth; },
@@ -27,7 +27,7 @@ function script(n) {
     var s0 = st(), a = performance.now();
     for (var i = 0; i < k; i++) f(i);
     var ms = performance.now() - a, s1 = st();
-    return { ms: Math.round(ms * 10) / 10, rb: s1.rb - s0.rb, html: s1.html - s0.html };
+    return { ms: Math.round(ms * 10) / 10, rb: s1.rb - s0.rb, ser: s1.ser - s0.ser, html: s1.html - s0.html };
   }
   for (var name in reads) for (var r = 0; r < REPS.length; r++) {
     var res = run(reads[name], REPS[r]);

@@ -194,8 +194,8 @@ G.Image.prototype = HTMLImageElement.prototype;
 const formish = { get form() { return this.closest('form'); }, get labels() { return mkList(NodeList, []); }, get validity() { return { valid: true, valueMissing: false, typeMismatch: false, patternMismatch: false, tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false, customError: false }; },
   get validationMessage() { return ''; }, get willValidate() { return true; }, checkValidity() { return true; }, reportValidity() { return true; }, setCustomValidity() {} };
 const HTMLInputElement = htmlClass('HTMLInputElement', ['input'], mix(formish, {
-  get value() { return this[S.val] !== undefined ? this[S.val] : (attrGet(this, 'value') || ''); }, set value(v) { this[S.val] = v == null ? '' : String(v); this._ca = this._cf = undefined; },
-  get checked() { return this._ck !== undefined ? this._ck : attrIdx(this, 'checked') >= 0; }, set checked(v) { this._ck = !!v; },
+  get value() { return this[S.val] !== undefined ? this[S.val] : (attrGet(this, 'value') || ''); }, set value(v) { this[S.val] = v == null ? '' : String(v); this._ca = this._cf = undefined; bump(); },
+  get checked() { return this._ck !== undefined ? this._ck : attrIdx(this, 'checked') >= 0; }, set checked(v) { this._ck = !!v; bump(); },
   get type() { const t = (attrGet(this, 'type') || '').toLowerCase(); return /^(hidden|text|search|tel|url|email|password|date|month|week|time|datetime-local|number|range|color|checkbox|radio|file|submit|image|reset|button)$/.test(t) ? t : 'text'; }, set type(v) { attrSet(this, 'type', v); },
   get defaultValue() { return attrGet(this, 'value') || ''; }, set defaultValue(v) { attrSet(this, 'value', v); },
   get valueAsNumber() { return parseFloat(this.value); }, select() { setCaret(this, 0, this.value.length); }, setSelectionRange(s, e) { setCaret(this, s, e); }, get selectionStart() { return caretOf(this).s; }, get selectionEnd() { return caretOf(this).e; }, get selectionDirection() { const c = caretOf(this); return c.f < c.a ? 'backward' : c.f > c.a ? 'forward' : 'none'; }, get files() { return null; },
@@ -203,7 +203,7 @@ const HTMLInputElement = htmlClass('HTMLInputElement', ['input'], mix(formish, {
 reflect(HTMLInputElement.prototype, ['name', 'placeholder', 'autocomplete', 'accept', 'alt', 'max', 'min', 'step', 'pattern', 'dirName', 'formAction', ['defaultValueAttr', 'value']]);
 reflect(HTMLInputElement.prototype, ['disabled', 'required', 'readOnly', 'multiple', ['defaultChecked', 'checked'], 'indeterminateAttr'], 'bool');
 reflect(HTMLInputElement.prototype, [['maxLength', 'maxlength'], ['minLength', 'minlength'], 'size'], 'int');
-htmlClass('HTMLTextAreaElement', ['textarea'], mix(formish, { get value() { return this[S.val] !== undefined ? this[S.val] : textOf(this); }, set value(v) { this[S.val] = String(v); }, get type() { return 'textarea'; }, select() {}, setSelectionRange() {} }));
+htmlClass('HTMLTextAreaElement', ['textarea'], mix(formish, { get value() { return this[S.val] !== undefined ? this[S.val] : textOf(this); }, set value(v) { this[S.val] = String(v); bump(); }, get type() { return 'textarea'; }, select() {}, setSelectionRange() {} }));
 reflect(G.HTMLTextAreaElement.prototype, ['name', 'placeholder', 'wrap', 'autocomplete']); reflect(G.HTMLTextAreaElement.prototype, ['disabled', 'required', 'readOnly'], 'bool');
 htmlClass('HTMLButtonElement', ['button'], mix(formish, { get type() { const t = (attrGet(this, 'type') || '').toLowerCase(); return t === 'button' || t === 'reset' ? t : 'submit'; }, set type(v) { attrSet(this, 'type', v); } }));
 reflect(G.HTMLButtonElement.prototype, ['name', 'value', 'formAction']); reflect(G.HTMLButtonElement.prototype, ['disabled'], 'bool');
@@ -215,7 +215,7 @@ htmlClass('HTMLSelectElement', ['select'], mix(formish, {
 }));
 reflect(G.HTMLSelectElement.prototype, ['name']); reflect(G.HTMLSelectElement.prototype, ['disabled', 'multiple', 'required'], 'bool');
 htmlClass('HTMLOptionElement', ['option'], { get value() { const v = attrGet(this, 'value'); return v === null ? textOf(this).trim() : v; }, set value(v) { attrSet(this, 'value', v); }, get text() { return textOf(this); }, set text(v) { this.textContent = v; },
-  get selected() { return this._sel !== undefined ? this._sel : attrIdx(this, 'selected') >= 0; }, set selected(v) { this._sel = !!v; }, get index() { const s = this.closest('select'); return s ? Array.from(s.querySelectorAll('option')).indexOf(this) : 0; } });
+  get selected() { return this._sel !== undefined ? this._sel : attrIdx(this, 'selected') >= 0; }, set selected(v) { this._sel = !!v; bump(); }, get index() { const s = this.closest('select'); return s ? Array.from(s.querySelectorAll('option')).indexOf(this) : 0; } });
 reflect(G.HTMLOptionElement.prototype, ['label']); reflect(G.HTMLOptionElement.prototype, ['disabled', ['defaultSelected', 'selected']], 'bool');
 G.Option = setName(function Option(text, value, ds, sel) { const o = document.createElement('option'); if (text !== undefined) o.text = text; if (value !== undefined) o.value = value; if (ds) o.defaultSelected = true; if (sel) o.selected = true; return o; }, 'Option');
 G.Option.prototype = G.HTMLOptionElement.prototype;

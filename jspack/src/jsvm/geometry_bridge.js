@@ -3,15 +3,16 @@
 // без них остаётся прежнее поведение dom.js.
 (function () {
   if (typeof __rbGeo !== 'function' || typeof __layoutRect !== 'function') return;
-  // счётчики для замера (tools/geom_perf): rb — сколько раз сериализован документ (вызов __rbGeo),
+  // счётчики для замера (tools/geom_perf): rb — сколько раз спрошена геометрия, ser — сколько раз сериализован документ,
   // html — сколько раз html сменился с прошлого вызова (столько раз окно строит раскладку заново)
-  const stat = { rb: 0, html: 0 };
+  const stat = { rb: 0, ser: 0, html: 0 };
   let lastHtml = null;
   const rbGeo = __rbGeo;
   Object.defineProperty(globalThis, '__geoStat', { configurable: true, value: stat });
   Object.defineProperty(globalThis, '__rbGeo', { configurable: true, value: function (el) {
     const g = rbGeo(el);
     stat.rb++;
+    stat.ser = g[2];
     if (g[1] !== lastHtml) { stat.html++; lastHtml = g[1]; }
     return g;
   } });
@@ -24,7 +25,7 @@
   }
   Element.prototype.getBoundingClientRect = function getBoundingClientRect() {
     const g = __rbGeo(this);
-    const r = g[0] < 0 ? null : __layoutRect(g[0], g[1]);
+    const r = g[0] < 0 ? null : __layoutRect(g[0], g[1], g[2]);
     return r === null ? old.call(this) : rectOf(r);
   };
 })();
