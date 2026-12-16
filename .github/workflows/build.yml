@@ -240,6 +240,26 @@ jobs:
           echo "engine-linux=${{ needs.engine-linux.result }} t262=${{ needs.t262.result }}"
           exit 1
 
+  # Веб-стандарты (срез WPT): сводка по разделам и ворота против jspack/tests/wpt/baseline.json (раздел упал > 0.5 п.п. — красный).
+  wpt:
+    if: inputs.scope != 'layout' && inputs.scope != 'fast'
+    needs: jsvm-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: jsvm-linux
+          path: jspack/target/release
+      - run: chmod +x jspack/target/release/jsvm
+      - name: WPT в jsvm
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JSVM: ${{ github.workspace }}/jspack/target/release/jsvm
+        run: |
+          bash jspack/tests/wpt/fetch.sh
+          python3 -I jspack/tests/wpt/run.py --gate
+
   # Полный старый прогон test262 (один процесс), модули ES и сверка отложенных операторов — только ночью и по кнопке full=true.
   # Печать и артефакты; ворот нет (ворота — шарды выше).
   t262-full:
