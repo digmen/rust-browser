@@ -393,6 +393,12 @@ impl Style {
         if self.line_height == LH_NORMAL {
             // line-height: normal = ascent + descent + lineGap шрифта семейства, каждое округляется, как в Chrome
             let fs = self.font_size;
+            if self.fam == crate::layout::FAM_DEFAULT {
+                // шрифт по умолчанию и sans-serif Chrome на macOS меряет как Helvetica/Times: +15% к ascent
+                // (правило Blink; сверено с Chrome на 8–64px). Базовая линия от этого не сдвигается.
+                let h = (fs * 0.770).round() + (fs * 0.230).round();
+                return h + (h * 0.15 + 0.5).floor();
+            }
             let (a, d, g) = normal_metrics(self.fam);
             (fs * a).round() + (fs * d).round() + (fs * g).round()
         } else if self.line_height < 0.0 {
