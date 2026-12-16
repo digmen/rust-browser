@@ -62,21 +62,23 @@ pub(super) fn lines(dom: &[Node], st: &[Style], l: &L, env: &Env, out: &mut Deco
         }
         let p = dom[t.node].parent;
         let fs = s.font_size;
-        let thick = (fs * 0.073).round().max(1.0);
-        // базовая линия там же, где её ставит рисование текста
-        let base = t.y + (t.h - fs * 1.117) / 2.0 + fs * 0.905;
+        // толщина и положение линий — как в Chrome (замерено на Arial 10–48px)
+        let thick = (fs / 10.0).floor().max(1.0);
+        let base = s.baseline_for_paint(t.y, t.h);
+        let asc = s.ascent_descent().0;
+        let text_top = base - asc;
         let mut put = |top: f32| {
             let r = Rect { x: l.texts[at].x, y: top, w: right - l.texts[at].x, h: thick };
             out.items.push((env.layer[p], t.node, flat(r, s.color, 0.0, env, p)));
         };
         if s.deco & 1 != 0 {
-            put((base + fs * 0.106).round());
+            put(base + (fs / 20.0).ceil().max(1.0));
         }
         if s.deco & 2 != 0 {
-            put((base - fs * 0.905).round());
+            put(text_top - thick);
         }
         if s.deco & 4 != 0 {
-            put((base - fs * 0.258 - thick / 2.0).round());
+            put(text_top + (2.0 * asc / 3.0 - fs / 20.0).round());
         }
     }
 }
@@ -139,12 +141,12 @@ fn ordinal(dom: &[Node], li: usize) -> i64 {
 /// Маркеры пунктов `li` (вынесены наружу, слева от коробки): кружок, квадрат или номер.
 pub(super) fn markers(dom: &[Node], st: &[Style], l: &L, fonts: &Fonts, env: &Env, base_key: usize, out: &mut Decor) {
     // первая строка каждого пункта: самый ранний текст, у которого ближайший пункт-предок — этот пункт
-    let mut first: std::collections::HashMap<usize, (f32, f32)> = std::collections::HashMap::new();
+    let mut first: std::collections::HashMap<usize, (f32, f32, usize)> = std::collections::HashMap::new();
     for t in &l.texts {
         let mut a = dom[t.node].parent;
         loop {
             if dom[a].tag == "li" {
-                first.entry(a).or_insert((t.y, t.h));
+                first.entry(a).or_insert((t.y, t.h, t.node));
                 break;
             }
             if dom[a].parent == a {
@@ -159,16 +161,19 @@ pub(super) fn markers(dom: &[Node], st: &[Style], l: &L, fonts: &Fonts, env: &En
             continue;
         }
         let Some(r) = l.rects[i] else { continue };
-        let fs = s.font_size;
-        let lh = s.lh();
-        let (ly, lhh) = first.get(&i).copied().unwrap_or((r.y + s.border[0], lh));
+        // строка пункта: первый текст, а в пустом пункте — где он стоял бы
+        let (ly, lhh, base) = match first.get(&i) {
+            Some(&(y, h, node)) => (y, h, st[node].baseline_for_paint(y, h)),
+            None => (r.y + s.border[0], s.lh(), (r.y + s.border[0] + s.above_below().0).round()),
+        };
         match s.list {
             LIST_DISC | LIST_CIRCLE | LIST_SQUARE => {
-                // размеры пули — как в Blink: ширина от ascent шрифта, правый край на 7px левее пункта
-                let asc = (fs * 0.9053).round();
-                let bw = (((asc * 2.0 / 3.0).floor() + 1.0) / 2.0).floor();
-                let top = ly + (lhh - lh) / 2.0 + (3.0 * (asc - (asc * 2.0 / 3.0).floor()) / 2.0).floor();
-                let rect = Rect { x: r.x - 7.0 - bw, y: top, w: bw, h: bw };
+                // размеры и место пули — как в Chrome: всё считается от ascent шрифта
+                let asc = s.ascent_descent().0;
+                let off = (asc * 2.0 / 3.0).floor();
+                let bw = ((off + 1.0) / 2.0).floor();
+                let top = base - asc + (3.0 * (asc - off) / 2.0).floor();
+                let rect = Rect { x: r.x - 7.0 - off, y: top, w: bw, h: bw };
                 let mut it = flat(rect, s.color, if s.list == LIST_CIRCLE { 1.0 } else { 0.0 }, env, i);
                 if s.list != LIST_SQUARE {
                     it.rad = [bw / 2.0; 4];

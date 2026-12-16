@@ -420,6 +420,11 @@ impl Style {
         let (a, d, _) = normal_metrics(self.fam);
         base - self.lh() / 2.0 - fs * (a - d) / 2.0
     }
+    /// Базовая линия (целый пиксель) текста, нарисованного с `y` и высотой `h`: обратное к `paint_top_for_baseline`.
+    pub fn baseline_for_paint(&self, y: f32, h: f32) -> f32 {
+        let (a, d, _) = normal_metrics(self.fam);
+        (y + h / 2.0 + self.font_size * (a - d) / 2.0).round()
+    }
     pub fn out_of_flow(&self) -> bool {
         matches!(self.position, Pos::Absolute | Pos::Fixed)
     }
