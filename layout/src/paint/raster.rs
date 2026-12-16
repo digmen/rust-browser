@@ -1,7 +1,7 @@
 //! Холст: заливка скруглённых прямоугольников, рамки, картинки и обход сцены по слоям.
 
 use super::cover::{corner_cov, put, Shape};
-use super::image::{Images, Img};
+use super::image::{sample, Images, Img};
 use super::scene::{rgb, Item, Scene};
 use crate::layout::{face_font, resolve_face, Extra, Rect};
 use crate::style::xform::{apply, invert, mul, Mat};
@@ -181,15 +181,15 @@ impl Canvas<'_> {
         let (ix0, ix1, iy0, iy1) = self.span(x0, y0, x1, y1, clip);
         for y in iy0..iy1 {
             let fy = y as f32 + 0.5;
-            let sy = (((fy - y0 + oy) / k) as u32).min(im.h - 1);
+            let sy = (fy - y0 + oy) / k;
             for x in ix0..ix1 {
                 let fx = x as f32 + 0.5;
                 let a = alpha * corner_cov(fx, fy, x0, y0, x1, y1, &rad);
-                let sx = (((fx - x0 + ox) / k) as u32).min(im.w - 1);
-                let i = (sy * im.w + sx) as usize;
-                let a = a * im.al[i] as f32 / 255.0;
+                let sx = (fx - x0 + ox) / k;
+                let (c, ai) = sample(im, sx, sy);
+                let a = a * ai;
                 if a > 0.0 {
-                    put(&mut self.buf[(y * self.w + x) as usize], im.px[i], a);
+                    put(&mut self.buf[(y * self.w + x) as usize], c, a);
                 }
             }
         }
@@ -206,15 +206,15 @@ impl Canvas<'_> {
         let (ix0, ix1, iy0, iy1) = self.span(x0.max(dx0), y0.max(dy0), x1.min(dx0 + dw), y1.min(dy0 + dh), clip);
         for y in iy0..iy1 {
             let fy = y as f32 + 0.5;
-            let sy = (((fy - dy0) / dh * im.h as f32) as u32).min(im.h - 1);
+            let sy = (fy - dy0) / dh * im.h as f32;
             for x in ix0..ix1 {
                 let fx = x as f32 + 0.5;
                 let a = alpha * corner_cov(fx, fy, x0, y0, x1, y1, &rad);
-                let sx = (((fx - dx0) / dw * im.w as f32) as u32).min(im.w - 1);
-                let i = (sy * im.w + sx) as usize;
-                let a = a * im.al[i] as f32 / 255.0;
+                let sx = (fx - dx0) / dw * im.w as f32;
+                let (c, ai) = sample(im, sx, sy);
+                let a = a * ai;
                 if a > 0.0 {
-                    put(&mut self.buf[(y * self.w + x) as usize], im.px[i], a);
+                    put(&mut self.buf[(y * self.w + x) as usize], c, a);
                 }
             }
         }

@@ -14,6 +14,40 @@ pub struct Img {
 }
 pub type Images = HashMap<String, Img>;
 
+/// Цвет и непрозрачность картинки в точке `(sx, sy)` (в пикселях картинки, центр пикселя — `i + 0.5`).
+/// Билинейно, как Chrome при растягивании: четыре соседних пикселя, взвешенные их непрозрачностью, края зажаты.
+pub(super) fn sample(im: &Img, sx: f32, sy: f32) -> (u32, f32) {
+    let (w, h) = (im.w as i64, im.h as i64);
+    let (fx, fy) = (sx - 0.5, sy - 0.5);
+    let (x0, y0) = (fx.floor(), fy.floor());
+    let (tx, ty) = (fx - x0, fy - y0);
+    let (x0, y0) = (x0 as i64, y0 as i64);
+    let (mut r, mut g, mut b, mut wa, mut wt) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    for (dy, wy) in [(0i64, 1.0 - ty), (1, ty)] {
+        for (dx, wx) in [(0i64, 1.0 - tx), (1, tx)] {
+            let w_ = wx * wy;
+            if w_ <= 0.0 {
+                continue;
+            }
+            let x = (x0 + dx).clamp(0, w - 1) as usize;
+            let y = (y0 + dy).clamp(0, h - 1) as usize;
+            let i = y * im.w as usize + x;
+            let a = im.al[i] as f32 / 255.0 * w_;
+            let p = im.px[i];
+            r += ((p >> 16) & 255) as f32 * a;
+            g += ((p >> 8) & 255) as f32 * a;
+            b += (p & 255) as f32 * a;
+            wa += a;
+            wt += w_;
+        }
+    }
+    if wa <= 0.0 {
+        return (0, 0.0);
+    }
+    let c = ((r / wa).round() as u32) << 16 | ((g / wa).round() as u32) << 8 | (b / wa).round() as u32;
+    (c, wa / wt)
+}
+
 /// Полный адрес картинки: `src` относительно адреса страницы `base`.
 /// Понимает `data:`, `http(s)://`, `//хост/…`, `/путь`, `путь`, `../путь`.
 pub fn resolve(base: &str, src: &str) -> Option<String> {
