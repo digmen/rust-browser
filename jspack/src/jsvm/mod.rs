@@ -23,7 +23,7 @@ mod prescan; mod lazy;
 mod ins; mod astutil; mod loopfn;
 mod compile; mod compile_scope; mod compile_class; mod compile_stmt; mod compile_expr;
 mod install;
-mod value; mod convert; mod arith; mod bigint; mod vm; mod object; mod iter; mod array; mod json;
+mod value; mod convert; mod arith; mod bigint; mod vm; mod object; mod iter; mod iterator_helpers; mod array; mod json;
 mod nat; mod native; mod setup; mod strings; mod collections; mod exec; mod regex; mod regexp_proto;
 mod direct_eval;
 mod dispose;

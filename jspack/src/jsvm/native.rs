@@ -86,6 +86,7 @@ impl VM {
         if matches!(n, PromiseCtor | PThen | PCatch | PFinally | PResolveS | PRejectS | PAll(_) | PWithResolvers | PTry | PFn(_) | QueueMicro | SetTimer(_) | ClearTimer | PerfNow | IdleLeft) { return self.async_native(n, this, args, nt); }
         if matches!(n, HostParse | HostExec | HostExecModule | HostImportMap | HostFetch | HostFetchAsync | HostConstruct | HostSetProto | HostLayoutRect | Eval) { return self.host_native(n, this, args); }
         if matches!(n, GenNext(_) | AsyncStep(_) | AgStep(_) | AgRet(_)) { return self.gen_native(n, this, args); }
+        if matches!(n, IterCtor | IterM(_) | IterF(_) | IterAcc(_) | HelpNext(_)) { return self.iter_native(n, this, args, nt); }
         if matches!(n, ProxyCtor | ProxyRevocable | ProxyRevoke) { return self.proxy_native(n, args, nt); }
         if let GSlot(s, i) = n { return self.slot_get(s, i); }
         if let Disp(c) = n { return self.disp_native(c, this, args, nt); }

@@ -26,4 +26,5 @@ pub(super) enum Nat {
     GenNext(u8), AsyncStep(bool), AgStep(bool), AgRet(bool), StrRaw, ProxyCtor, ProxyRevocable, ProxyRevoke,
     // DisposableStack, AsyncDisposableStack, SuppressedError, Error.isError (dispose.rs)
     Disp(u8),
+    IterCtor, IterM(u8), IterF(u8), IterAcc(u8), HelpNext(u8),
 }
