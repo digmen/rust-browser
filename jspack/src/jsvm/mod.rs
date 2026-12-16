@@ -26,6 +26,7 @@ mod install;
 mod value; mod convert; mod arith; mod bigint; mod vm; mod object; mod iter; mod array; mod json;
 mod nat; mod native; mod setup; mod strings; mod collections; mod exec; mod regex; mod regexp_proto;
 mod direct_eval;
+mod dispose;
 mod proxy; mod cycles; mod async_loop; mod typed; mod date; mod generators;
 mod html; mod host; mod session; mod serve; mod cli; mod modes; mod modules;
 

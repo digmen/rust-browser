@@ -165,6 +165,7 @@ impl VM {
         ];
         g.extend(errs);
         self.setup_typed(&mut g);
+        self.setup_dispose(&mut g);
         let kn = self.kk.name;
         for (k, v) in &g { if let V::O(o) = v { let isf = matches!(o.borrow().kind, Kind::Fn(_)); if isf && !o.borrow().props.pos(kn).is_some() { self.define_own(v, kn, V::S(k.as_str().into()), true); } } }
         let glob = self.global.clone();
