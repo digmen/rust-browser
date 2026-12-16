@@ -18,9 +18,9 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: 'all | layout (только macOS) | engine (только Linux: движок и test262)'
+        description: 'all | layout (только macOS) | fast (macOS: только окно и вёрстка, для помощников) | engine (только Linux: движок и test262)'
         type: choice
-        options: [all, layout, engine]
+        options: [all, layout, fast, engine]
         default: all
       full:
         description: 'Гонять полный test262 и fat-LTO'
@@ -40,7 +40,7 @@ concurrency:
 jobs:
   # Единственная сборка движка JS на Linux: остальные job берут готовый jsvm артефактом.
   jsvm-build:
-    if: inputs.scope != 'layout'
+    if: inputs.scope != 'layout' && inputs.scope != 'fast'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -64,7 +64,7 @@ jobs:
 
   # Движок JS на Linux: тесты против эталона node (машина стартует быстрее macOS).
   engine-linux:
-    if: inputs.scope != 'layout'
+    if: inputs.scope != 'layout' && inputs.scope != 'fast'
     needs: jsvm-build
     runs-on: ubuntu-latest
     steps:
@@ -161,7 +161,7 @@ jobs:
   # test262 на 8 шардах. Интерфейс бегуна (помощник 1A): run.sh --shard i/n, строки «путь<TAB>PASS|FAIL|TIMEOUT|PANIC|SKIP».
   # Пока в ветке нет --shard в run.py, шард честно пропускается с пометкой (иначе 8 шардов гнали бы весь набор).
   t262:
-    if: inputs.scope != 'layout'
+    if: inputs.scope != 'layout' && inputs.scope != 'fast'
     needs: jsvm-build
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -206,7 +206,7 @@ jobs:
   # Сводка: собирает результаты шардов и тестов движка, печатает таблицу и баннер, красный при регрессии.
   gate:
     needs: [engine-linux, t262]
-    if: ${{ !cancelled() && inputs.scope != 'layout' }}
+    if: ${{ !cancelled() && inputs.scope != 'layout' && inputs.scope != 'fast' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -308,7 +308,7 @@ jobs:
   # Лёгкие проверки измерителей этапа 5 (Ubuntu, без сборки Rust; не входят в ворота gate).
   # Шаг, которого нет в ветке, пропускается: в логе строка «ПРОПУСК: нет файла …», в Summary outcome = skipped.
   accept-selftest:
-    if: inputs.scope != 'layout' && inputs.scope != 'engine'
+    if: inputs.scope != 'layout' && inputs.scope != 'engine' && inputs.scope != 'fast'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -344,7 +344,7 @@ jobs:
 
   # Проверка сервера сетевого стенда (tools/nettest/srv.py). Без файла — пропуск с явной строкой.
   nettest-sanity:
-    if: inputs.scope != 'layout' && inputs.scope != 'engine'
+    if: inputs.scope != 'layout' && inputs.scope != 'engine' && inputs.scope != 'fast'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -377,7 +377,7 @@ jobs:
 
   # Тесты крейта net (в том числе replay). Без net/tests/replay.rs в ветке — пропуск и без установки Rust.
   net-replay:
-    if: inputs.scope != 'layout' && inputs.scope != 'engine'
+    if: inputs.scope != 'layout' && inputs.scope != 'engine' && inputs.scope != 'fast'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -422,6 +422,7 @@ jobs:
         run: echo "CARGO_PROFILE_RELEASE_LTO=${{ (github.ref == 'refs/heads/main' || github.event_name == 'schedule' || inputs.full == true) && 'fat' || 'off' }}" >> "$GITHUB_ENV"
 
       - name: Сборка движка JS (jsvm)
+        if: inputs.scope != 'fast'
         working-directory: jspack
         run: cargo build --release
 
@@ -436,11 +437,13 @@ jobs:
 
       # Тесты декодирования кодировок страниц (net/src/charset.rs): только свои тесты, остальные тесты net не трогаем
       - name: Тесты кодировок (net)
+        if: inputs.scope != 'fast'
         working-directory: net
         run: "cargo test --release charset::"
 
       # Запись и воспроизведение сети (net/src/replay.rs): модульные тесты и тесты на локальном сервере (net/tests/replay.rs)
       - name: Тесты записи и воспроизведения (net)
+        if: inputs.scope != 'fast'
         working-directory: net
         run: |
           cargo test --release --lib replay::
@@ -452,6 +455,7 @@ jobs:
       # Движок пока проходит не все тесты, поэтому проверяем «не хуже достигнутого»: планка в ci/baseline.json
       # (запасные значения 101 тест полностью и 1738 строк эталона, пока файла нет). Планку поднимать по мере починки.
       - name: Тесты движка JS против эталона node
+        if: inputs.scope != 'fast'
         env:
           TMO: 1800   # до 30 минут на тест, чтобы тесты не падали по времени
         run: |
