@@ -403,7 +403,7 @@ impl<'a> L<'a> {
                 };
                 if its[i].text {
                     if !self.measure {
-                        self.inline_run(n, &[k], x, y, w, 0);
+                        self.inline_run(n, &[k], x, y, w, 0, &[]);
                     }
                 } else {
                     self.layout(k, x, y, w, hf, cw, ch);

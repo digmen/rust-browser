@@ -257,6 +257,8 @@ pub struct Style {
     pub xform: Option<Rc<xform::XForm>>,
     pub z: i32,
     pub float: u8,
+    /// очистка: 1 — слева, 2 — справа, 3 — с обеих сторон, 0 — нет
+    pub clear: u8,
     /// сетка контейнера (`display: grid`); `None` — шаблона нет, одна неявная колонка
     pub grid: Option<Rc<GridDef>>,
     /// положение элемента в сетке родителя
@@ -336,6 +338,7 @@ impl Style {
             xform: None,
             z: 0,
             float: 0,
+            clear: 0,
             grid: None,
             grid_col: Place::default(),
             grid_row: Place::default(),

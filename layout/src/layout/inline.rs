@@ -307,7 +307,17 @@ impl<'a> L<'a> {
         out.push(Pc::Atom { node: k, w, h, m });
     }
 
-    pub(super) fn inline_run(&mut self, blk: usize, items: &[usize], cx: f32, cy: f32, cw: f32, clamp: u32) -> f32 {
+    /// Строки текста на высоте cy в блоке шириной cw; `fl` — плавающие, каждая строка сужается по своей высоте.
+    pub(super) fn inline_run(
+        &mut self,
+        blk: usize,
+        items: &[usize],
+        cx: f32,
+        cy: f32,
+        cw: f32,
+        clamp: u32,
+        fl: &[super::block::Flo],
+    ) -> f32 {
         let rch = self.run_ch;
         let st = self.st;
         let mut pcs = vec![];
@@ -334,15 +344,22 @@ impl<'a> L<'a> {
             Pc::Br => 0.0,
         };
         // разбивка на строки: (начало, конец, ширина)
-        let mut lines: Vec<(usize, usize, f32)> = vec![];
+        // (начало, конец, ширина, сдвиг слева от плавающих, доступная ширина)
+        let mut lines: Vec<(usize, usize, f32, f32, f32)> = vec![];
+        let span = |n: usize| {
+            let (l, r) = super::block::float_span(fl, cy + n as f32 * strut, cx, cw);
+            (l - cx, (r - l).max(20.0))
+        };
         let (mut start, mut x) = (0usize, 0.0f32);
+        let (mut off, mut cwl) = span(0);
         let nowrap = st[blk].nowrap;
         let mut i = 0;
         while i < pcs.len() {
             let mut w = pw(&pcs[i]);
             match &pcs[i] {
                 Pc::Br => {
-                    lines.push((start, i + 1, x));
+                    lines.push((start, i + 1, x, off, cwl));
+                    (off, cwl) = span(lines.len());
                     start = i + 1;
                     x = 0.0;
                     i += 1;
@@ -356,9 +373,9 @@ impl<'a> L<'a> {
             }
             let breakable = !nowrap && matches!(pcs[i], Pc::Word { .. } | Pc::Atom { .. });
             let mut split = false;
-            if breakable && x > 0.0 && x + w > cw + 0.01 {
+            if breakable && x > 0.0 && x + w > cwl + 0.01 {
                 // break-all: сначала заполняем остаток строки началом слова
-                if let Some(w2) = self.split_word(&mut pcs, i, cw - x, false) {
+                if let Some(w2) = self.split_word(&mut pcs, i, cwl - x, false) {
                     w = w2;
                     split = true;
                 } else {
@@ -368,14 +385,15 @@ impl<'a> L<'a> {
                     {
                         lw -= sw;
                     }
-                    lines.push((start, i, lw));
+                    lines.push((start, i, lw, off, cwl));
+                    (off, cwl) = span(lines.len());
                     start = i;
                     x = 0.0;
                 }
             }
             // слово шире целой строки: рвём, если разрешено
-            if breakable && !split && x == 0.0 && w > cw + 0.01 {
-                if let Some(w2) = self.split_word(&mut pcs, i, cw, true) {
+            if breakable && !split && x == 0.0 && w > cwl + 0.01 {
+                if let Some(w2) = self.split_word(&mut pcs, i, cwl, true) {
                     w = w2;
                 }
             }
@@ -387,7 +405,7 @@ impl<'a> L<'a> {
             if let Some(Pc::Space { w: sw }) = pcs.last() {
                 lw -= sw;
             }
-            lines.push((start, pcs.len(), lw));
+            lines.push((start, pcs.len(), lw, off, cwl));
         }
         if clamp > 0 && lines.len() > clamp as usize {
             lines.truncate(clamp as usize);
@@ -395,7 +413,7 @@ impl<'a> L<'a> {
         // арабский абзац: порядок слов в строке справа налево (концевой перенос строки не трогаем)
         let rtl = para_rtl(&pcs);
         if rtl {
-            for &(a, b, _) in &lines {
+            for &(a, b, ..) in &lines {
                 let end = if b > a && matches!(pcs[b - 1], Pc::Br) { b - 1 } else { b };
                 pcs[a..end].reverse();
                 for p in &mut pcs[a..end] {
@@ -412,7 +430,7 @@ impl<'a> L<'a> {
         let mut boxes: HashMap<usize, (f32, f32, f32, f32)> = HashMap::new();
         let mut open: Vec<usize> = vec![];
         let align = st[blk].text_align;
-        for &(a, b, lw) in &lines {
+        for &(a, b, lw, off, aw) in &lines {
             let mut lh = strut;
             for p in &pcs[a..b] {
                 match p {
@@ -422,10 +440,11 @@ impl<'a> L<'a> {
                 }
             }
             let mut x = cx
+                + off
                 + match align {
-                    1 | 3 => ((cw - lw) / 2.0).max(0.0),
-                    2 => (cw - lw).max(0.0),
-                    0 if rtl => (cw - lw).max(0.0),
+                    1 | 3 => ((aw - lw) / 2.0).max(0.0),
+                    2 => (aw - lw).max(0.0),
+                    0 if rtl => (aw - lw).max(0.0),
                     _ => 0.0,
                 };
             // text-align: justify — растягиваем межсловные пробелы, кроме последней строки и строки с переносом
@@ -434,7 +453,7 @@ impl<'a> L<'a> {
                 match (pcs[a..b].iter().position(is_word), pcs[a..b].iter().rposition(is_word)) {
                     (Some(f), Some(l)) if l > f => {
                         let n = pcs[a + f..a + l].iter().filter(|p| matches!(p, Pc::Space { .. })).count();
-                        if n > 0 { ((cw - lw) / n as f32).max(0.0) } else { 0.0 }
+                        if n > 0 { ((aw - lw) / n as f32).max(0.0) } else { 0.0 }
                     }
                     _ => 0.0,
                 }

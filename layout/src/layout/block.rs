@@ -2,6 +2,35 @@
 
 use super::*;
 
+/// Плавающий блок в контексте: нижняя граница и внешний край поля (левый край для правых, правый — для левых).
+#[derive(Clone, Copy)]
+pub(super) struct Flo {
+    pub left: bool,
+    pub top: f32,
+    pub bot: f32,
+    pub edge: f32,
+}
+
+/// Левый и правый край строки или блока на высоте y с учётом плавающих, которые там стоят.
+pub(super) fn float_span(fl: &[Flo], y: f32, cx: f32, cw: f32) -> (f32, f32) {
+    let (mut l, mut r) = (cx, cx + cw);
+    for f in fl {
+        if f.top <= y && y < f.bot {
+            if f.left {
+                l = l.max(f.edge);
+            } else {
+                r = r.min(f.edge);
+            }
+        }
+    }
+    (l, r)
+}
+
+/// Нижняя граница самого низкого плавающего, которого очищает clear (1 — слева, 2 — справа, 3 — с обеих сторон).
+fn clear_y(fl: &[Flo], clear: u8) -> f32 {
+    fl.iter().filter(|f| if f.left { clear & 1 != 0 } else { clear & 2 != 0 }).fold(f32::MIN, |c, f| c.max(f.bot))
+}
+
 impl<'a> L<'a> {
     pub(super) fn block_w(&mut self, k: usize, cw: f32) -> (f32, f32) {
         let (m, ma, ..) = self.edges(k, cw);
@@ -151,15 +180,8 @@ impl<'a> L<'a> {
         // поле первого ребёнка уже учтено в поле самого блока (схлопнулось наружу)
         let mut first_out = self.collapses_top(n);
         let bottom_out = self.collapses_bottom(n) && self.edge_block(n, true).is_some();
-        // плавающие: ширина и нижняя граница слева и справа; текст и блоки рядом сужаются
-        let (mut lw, mut lb, mut rw, mut rb) = (0.0f32, f32::MIN, 0.0f32, f32::MIN);
-        macro_rules! eff {
-            ($y:expr) => {{
-                let l = if $y < lb { lw } else { 0.0 };
-                let r = if $y < rb { rw } else { 0.0 };
-                (cx + l, (cw - l - r).max(20.0))
-            }};
-        }
+        // плавающие этого контекста: свои и вышедшие из вложенных блоков без своего контекста
+        let mut fl: Vec<Flo> = vec![];
         for k in kids {
             if !self.is_text(k) && st[k].out_of_flow() {
                 self.push_abs(k, cx, y + pend.max(0.0));
@@ -170,9 +192,8 @@ impl<'a> L<'a> {
                 continue;
             }
             if !run.is_empty() {
-                let (ex, ew) = eff!(y + pend.max(0.0));
                 self.run_ch = ch;
-                let h = self.inline_run(n, &run, ex, y + pend.max(0.0), ew, clamp);
+                let h = self.inline_run(n, &run, cx, y + pend.max(0.0), cw, clamp, &fl);
                 if h > 0.0 {
                     y += pend.max(0.0) + h;
                     pend = 0.0;
@@ -183,30 +204,34 @@ impl<'a> L<'a> {
             let (m, ..) = self.edges(k, cw);
             if st[k].float != 0 && st[k].display != Disp::None {
                 let top = y + pend.max(0.0);
-                let (ex, ew) = eff!(top);
+                let (l, r) = float_span(&fl, top, cx, cw);
+                let ew = (r - l).max(20.0);
                 let (w, _) = self.block_w(k, ew);
                 let w = w.min(ew);
                 let total = w + m[1] + m[3];
-                let ra = rw_active(rw, rb, top);
-                let x = if st[k].float == 1 { ex + m[3] } else { cx + cw - ra - total + m[3] };
+                let left = st[k].float == 1;
+                let x = if left { l + m[3] } else { r - total + m[3] };
                 let h = self.layout(k, x, top + m[0], w, None, ew, ch);
                 let bottom = top + m[0] + h + m[2];
-                if st[k].float == 1 {
-                    lw = (if top < lb { lw } else { 0.0 }) + total;
-                    lb = bottom;
-                } else {
-                    rw = ra + total;
-                    rb = bottom;
-                }
+                let edge = if left { x - m[3] + total } else { x - m[3] };
+                fl.push(Flo { left, top, bot: bottom, edge });
                 continue;
             }
             let mt = if first_out { 0.0 } else { self.margin_top(k, cw) };
             // пустой блок в начале не отменяет выхода поля следующего за ним
             first_out = first_out && self.self_collapsing(k);
-            let (ex, ew) = eff!(y + col(pend, mt));
-            let top = y + col(pend, mt);
+            let mut top = y + col(pend, mt);
+            // очистка: верх блока опускается ниже нужных плавающих
+            let clr = clear_y(&fl, st[k].clear);
+            if clr > top {
+                top = clr;
+            }
+            let (l, r) = float_span(&fl, top, cx, cw);
+            let ew = (r - l).max(20.0);
             let (w, ml) = self.block_w(k, ew);
-            let h = self.layout(k, ex + ml, top, w, None, ew, ch);
+            self.esc.clear();
+            let h = self.layout(k, l + ml, top, w, None, ew, ch);
+            fl.extend(self.esc.drain(..));
             if self.self_collapsing(k) {
                 // пустой блок: его поля слились в одно и слились с соседними, в потоке места он не занимает
                 pend = col(pend, mt);
@@ -216,16 +241,23 @@ impl<'a> L<'a> {
             }
         }
         if !run.is_empty() {
-            let (ex, ew) = eff!(y + pend.max(0.0));
             self.run_ch = ch;
-            let h = self.inline_run(n, &run, ex, y + pend.max(0.0), ew, clamp);
+            let h = self.inline_run(n, &run, cx, y + pend.max(0.0), cw, clamp, &fl);
             if h > 0.0 {
                 y += pend.max(0.0) + h;
                 pend = 0.0;
             }
         }
         // нижнее поле последнего ребёнка, схлопнувшееся с полем самого блока, в его высоту не входит
-        let end = (y + if bottom_out { 0.0 } else { pend.max(0.0) }).max(lb).max(rb);
+        let mut end = y + if bottom_out { 0.0 } else { pend.max(0.0) };
+        // плавающие не растят обычный блок, но растят блок с собственным контекста (overflow, float, …)
+        let bfc = self.bfc(n);
+        if bfc {
+            for f in &fl {
+                end = end.max(f.bot);
+            }
+        }
+        self.esc = if bfc { vec![] } else { fl };
         (end - cy).max(0.0)
     }
 }

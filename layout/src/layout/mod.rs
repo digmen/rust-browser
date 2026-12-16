@@ -283,6 +283,8 @@ pub struct L<'a> {
     pub layouts: usize,
     // высота содержимого блока, внутри которого идёт строка: для height: 100% у строчных блоков (картинок)
     run_ch: Option<f32>,
+    // плавающие, вышедшие из последнего разложенного блока без собственного контекста
+    esc: Vec<block::Flo>,
 }
 
 enum Pc {
@@ -294,13 +296,6 @@ enum Pc {
     Br,
 }
 
-fn rw_active(w: f32, b: f32, y: f32) -> f32 {
-    if y < b {
-        w
-    } else {
-        0.0
-    }
-}
 fn col(a: f32, b: f32) -> f32 {
     if a >= 0.0 && b >= 0.0 {
         a.max(b)
@@ -333,6 +328,7 @@ impl<'a> L<'a> {
             fixed: vec![],
             layouts: 0,
             run_ch: None,
+            esc: vec![],
         }
     }
 

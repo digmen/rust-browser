@@ -611,4 +611,12 @@ fn paint_props(map: &HashMap<String, String>, s: &mut Style, c: &Ctx) {
             _ => 0,
         };
     }
+    if let Some(v) = kw(map, "clear") {
+        s.clear = match v.as_str() {
+            "left" => 1,
+            "right" => 2,
+            "both" => 3,
+            _ => 0,
+        };
+    }
 }
