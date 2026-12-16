@@ -31,6 +31,9 @@ const RETRIES: usize = 2;
 const PER_HOST: usize = 6;
 /// Дольше этого не ждём по Retry-After: лучше показать 429, чем висеть.
 const MAX_WAIT: Duration = Duration::from_secs(5);
+/// Сколько молчания сервера терпим на одном чтении: без этого оборванная посреди тела картинка
+/// держит страницу до общего предела в две минуты. В тестах короче, чтобы не ждать.
+const READ_STALL: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 30 });
 
 #[derive(Clone, Debug)]
 pub struct Resp { pub status: u16, pub url: String, pub headers: Vec<(String, String)>, pub body: Vec<u8> }
@@ -54,6 +57,7 @@ fn agent() -> &'static ureq::Agent {
         .timeout_resolve(Some(Duration::from_secs(8)))
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_per_read(Some(READ_STALL))
         .timeout_global(Some(Duration::from_secs(120)))
         .build().into())
 }
@@ -327,9 +331,11 @@ fn send_once(method: &str, url: &str, headers: &[(String, String)], body: Option
     let headers: Vec<(String, String)> = res.headers().iter().map(|(k, v)| (k.as_str().to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect();
     let mut buf = Vec::new();
     res.body_mut().with_config().limit(MAX_BODY).reader().read_to_end(&mut buf).map_err(|e| {
-        // ureq прячет свою ошибку (лимит, остановка тела) внутри io::Error — достаём её обратно
+        // ureq прячет свою ошибку (лимит, остановка тела, тайм-аут) внутри io::Error — достаём её обратно;
+        // тайм-аут важно узнать: иначе он сойдёт за обрыв и замолчавший сервер будет спрошен ещё дважды
         match e.get_ref().and_then(|i| i.downcast_ref::<ureq::Error>()) {
             Some(ureq::Error::BodyExceedsLimit(n)) => ureq::Error::BodyExceedsLimit(*n),
+            Some(ureq::Error::Timeout(t)) => ureq::Error::Timeout(*t),
             _ => ureq::Error::Io(e),
         }
     })?;
@@ -510,6 +516,30 @@ mod tests {
         assert_eq!(get(&format!("{base}/slow")).unwrap().text(), "after-wait");
         assert_eq!(get(&format!("{base}/busy")).unwrap().status, 429);
         assert_eq!(get(&format!("{base}/enc")).unwrap().text(), "gzip-offered");
+        let _ = get(&format!("{base}/stop"));
+        h.join().unwrap();
+    }
+
+    #[test]
+    fn stalled_body_times_out_once_and_is_not_retried() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        let (base, h) = serve(|req, s, _| {
+            if req.starts_with("GET /stall ") {
+                ASKED.fetch_add(1, Ordering::SeqCst);
+                // заголовки и начало тела пришли, дальше тишина
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\nconnection: close\r\n\r\nabc");
+                std::thread::sleep(Duration::from_secs(5));
+            } else {
+                ok(s, "x");
+            }
+            true
+        });
+        let t = std::time::Instant::now();
+        let e = request_checked("GET", &format!("{base}/stall"), &[], None).unwrap_err();
+        assert!(t.elapsed() < Duration::from_millis(4500), "ждали {:?}", t.elapsed());
+        assert!(e.contains("слишком долго"), "{e}");
+        assert_eq!(ASKED.load(Ordering::SeqCst), 1, "замолчавший сервер спрошен повторно");
         let _ = get(&format!("{base}/stop"));
         h.join().unwrap();
     }
