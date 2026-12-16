@@ -96,6 +96,37 @@ impl Comp {
             {"type":"TryStatement","block":{"type":"BlockStatement","body":[lp]},"handler":null,"finalizer":fin}]})
     }
     // объявления функций в блоке создаются при входе в блок и пишутся в одноимённую var-переменную функции
+    // Annex B.3.2: имена функций блока (привязка блока, инициализируется при входе, без мёртвой зоны)
+    pub(super) fn block_fn_decls(xs: &[Value]) -> Vec<(String, bool)> {
+        let mut out = Vec::new();
+        for d in xs { if ty(d) == "FunctionDeclaration" { if let Some(n) = d["id"]["name"].as_str() { out.push((n.to_string(), false)); } } }
+        out
+    }
+    // Annex B.3.2: копия в var-переменную делается, если она не конфликтует с лексическими именами объемлющих блоков и с параметрами
+    pub(super) fn annex_copies(&mut self, xs: &[Value]) {
+        if self.f().strict { return; }
+        let lvl = self.fs.len() - 1;
+        for d in xs {
+            if ty(d) != "FunctionDeclaration" { continue; }
+            let Some(n) = d["id"]["name"].as_str() else { continue };
+            let n = n.to_string();
+            let id = self.name(&n);
+            let blocked = self.pnames.get(&lvl).map_or(false, |p| p.contains(&n)) || self.active.iter().any(|&(l, i)| l == lvl && i == id);
+            // не нашлось var-объявления (eval): копия уходит в глобальный объект, как и запись по имени
+            let tgt = if blocked { None } else { Some(self.resolve(&n).unwrap_or((u32::MAX, id))) };
+            self.acopy.push((lvl, n, tgt));
+        }
+    }
+    // вход в блок функций: копии, затем привязки функций и их создание; возвращает метку для выхода
+    pub(super) fn block_fn_enter(&mut self, xs: &[Value]) -> (usize, Guard) {
+        let mk = self.acopy.len();
+        self.annex_copies(xs);
+        let fnd = Comp::block_fn_decls(xs);
+        let g = self.enter_block_x(&fnd, false, false, false, true);
+        self.block_fns(xs);
+        (mk, g)
+    }
+    pub(super) fn block_fn_leave(&mut self, mk: usize, g: Guard) { self.acopy.truncate(mk); self.leave_block(g, false); }
     pub(super) fn block_fns(&mut self, xs: &[Value]) {
         for d in xs {
             if ty(d) != "FunctionDeclaration" { continue; }
@@ -134,17 +165,19 @@ impl Comp {
                 let xs = s["body"].as_array().unwrap();
                 let ds = lex_decls(xs);
                 let g = self.enter_block(&ds, if ds.is_empty() { false } else { any_closure(&s["body"]) }, true, false);
-                self.block_fns(xs);
+                let (mk, g2) = self.block_fn_enter(xs);
                 for x in xs { self.stmt(x); }
+                self.block_fn_leave(mk, g2);
                 self.leave_block(g, false);
             }
             "IfStatement" => {
                 let (le, lx) = (self.label(), self.label());
                 self.expr(&s["test"]); self.e(Op::JF, le);
-                if ty(&s["consequent"]) == "FunctionDeclaration" { self.block_fns(std::slice::from_ref(&s["consequent"])); }
+                let mc = if ty(&s["consequent"]) == "FunctionDeclaration" { Some(self.block_fn_enter(std::slice::from_ref(&s["consequent"]))) } else { None };
                 self.stmt(&s["consequent"]);
+                if let Some((mk, g)) = mc { self.block_fn_leave(mk, g); }
                 if s["alternate"].is_null() { self.place(le); }
-                else { self.e(Op::Jmp, lx); self.place(le); if ty(&s["alternate"]) == "FunctionDeclaration" { self.block_fns(std::slice::from_ref(&s["alternate"])); } self.stmt(&s["alternate"]); }
+                else { self.e(Op::Jmp, lx); self.place(le); let ma = if ty(&s["alternate"]) == "FunctionDeclaration" { Some(self.block_fn_enter(std::slice::from_ref(&s["alternate"]))) } else { None }; self.stmt(&s["alternate"]); if let Some((mk, g)) = ma { self.block_fn_leave(mk, g); } }
                 self.place(lx);
             }
             "ForStatement" | "WhileStatement" => {
@@ -196,8 +229,9 @@ impl Comp {
                 let all: Vec<Value> = cases.iter().flat_map(|c| c["consequent"].as_array().unwrap().iter().cloned()).collect();
                 let ds = lex_decls(&all);
                 let g = self.enter_block(&ds, !ds.is_empty() && any_closure(&s["cases"]), true, false);
-                self.block_fns(&all);
+                let (mk, g2) = self.block_fn_enter(&all);
                 for (c, &l) in cases.iter().zip(&ls) { self.place(l); for x in c["consequent"].as_array().unwrap() { self.stmt(x); } }
+                self.block_fn_leave(mk, g2);
                 self.leave_block(g, false);
                 self.f().loops.pop(); self.place(lx);
             }
@@ -282,7 +316,14 @@ impl Comp {
                 self.withs.push((lvl, t)); self.stmt(&s["body"]); self.withs.pop();
             }
             "ClassDeclaration" => { self.class(s); let n = s["id"]["name"].as_str().unwrap_or(" ").to_string(); self.declaring = true; self.store(&n, false); self.declaring = false; self.tdz_done(&[&n]); }
-            "FunctionDeclaration" | "EmptyStatement" | "DebuggerStatement" => {}
+            // Annex B.3.2: при вычислении объявления функции блока её значение копируется в var-переменную (если копия разрешена)
+            "FunctionDeclaration" => {
+                let lvl = self.fs.len() - 1;
+                let n = s["id"]["name"].as_str().unwrap_or("").to_string();
+                let tgt = self.acopy.iter().rev().find(|e| e.0 == lvl && e.1 == n).and_then(|e| e.2);
+                if let Some((d, x)) = tgt { self.load(&n); if d == u32::MAX { self.f().code.push(Ins { op: Op::GSet, a: x, b: 0 }); } else if d == 0 { self.e(Op::Store, x); } else { self.e(Op::StoreUp, d << 16 | x); } }
+            }
+            "EmptyStatement" | "DebuggerStatement" => {}
             _ => self.bad(s, false),
         }
     }
