@@ -1,0 +1,10 @@
+# Срез web-platform-tests для прогона в jsvm (см. README.md рядом).
+# Первая строка «sha <коммит>» — закреплённый коммит WPT; смена коммита — отдельным коммитом с пересчётом baseline.json.
+# Остальные строки — каталоги от корня WPT. Скачиваются все файлы каталога (и .headers-файлы тоже).
+sha 230cc17f7f7dc630d2a5558044d3b9c558d084b7
+resources
+common
+dom
+url
+encoding
+html/webappapis/timers

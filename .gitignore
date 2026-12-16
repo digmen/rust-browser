@@ -19,3 +19,5 @@ jspack/tests/t262/test262/
 jspack/tests/t262/fails.txt
 jspack/tests/t262/results/
 jspack/tests/t262/fails_mod.txt
+jspack/tests/wpt/tree/
+jspack/tests/wpt/results/

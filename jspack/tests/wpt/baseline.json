@@ -1,0 +1,72 @@
+{
+ "_about": "База прогона run.py на коммите WPT из wpt_dirs.txt. Проценты: sub_pct по подтестам, whole_pct по файлам целиком. Ворота: падение > 0.5 п.п. по разделу = красный. Пересчитывать отдельным коммитом.",
+ "sha": "230cc17f7f7dc630d2a5558044d3b9c558d084b7",
+ "jsvm": "сборка главной ветки, коммит a710760",
+ "time": "2026-12-17 00:30:13",
+ "harness": {
+  "resources/testharness.js": "7a108d7cfa98ac413ddb38f82fd509fb2037dfcc25ccf466567520cbb6bdf1fa",
+  "resources/testharnessreport.js": "e9c2654243651fa4bdcd292d47605b956782d94d0ecf262cefcf2f192dc5b7e3"
+ },
+ "sections": {
+  "dom": {
+   "files": 9,
+   "whole_pct": 66.67,
+   "sub_pct": 83.8
+  },
+  "dom/abort": {
+   "files": 6,
+   "whole_pct": 50.0,
+   "sub_pct": 91.89
+  },
+  "dom/collections": {
+   "files": 11,
+   "whole_pct": 9.09,
+   "sub_pct": 18.18
+  },
+  "dom/events": {
+   "files": 174,
+   "whole_pct": 20.69,
+   "sub_pct": 50.72
+  },
+  "dom/lists": {
+   "files": 5,
+   "whole_pct": 60.0,
+   "sub_pct": 96.83
+  },
+  "dom/nodes": {
+   "files": 338,
+   "whole_pct": 26.33,
+   "sub_pct": 51.97
+  },
+  "dom/observable": {
+   "files": 26,
+   "whole_pct": 0.0,
+   "sub_pct": 0.0
+  },
+  "dom/ranges": {
+   "files": 68,
+   "whole_pct": 8.82,
+   "sub_pct": 32.43
+  },
+  "dom/traversal": {
+   "files": 17,
+   "whole_pct": 0.0,
+   "sub_pct": 44.92
+  },
+  "encoding": {
+   "files": 160,
+   "whole_pct": 6.25,
+   "sub_pct": 0.28
+  },
+  "html/webappapis": {
+   "files": 18,
+   "whole_pct": 61.11,
+   "sub_pct": 69.23
+  },
+  "url": {
+   "files": 35,
+   "whole_pct": 20.0,
+   "sub_pct": 15.1
+  }
+ }
+}
