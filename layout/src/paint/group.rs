@@ -2,13 +2,17 @@
 //! отдельном холсте размером с коробку, затем целиком накладывается на холст родителя (как в браузере).
 //! Альфа содержимого берётся из двух проходов: на чёрном и на белом фоне.
 
-use super::cover::put;
+use super::cover::{blend, put};
 use super::image::Images;
 use super::raster::{Canvas, Glyphs};
 use super::scene::{Group, Scene, NO_GROUP};
 use crate::layout::{face_font, resolve_face, Extra};
 use crate::style::effects::ClipShape;
 use ab_glyph::FontVec;
+
+/// Суммарный объём временных холстов групп и глубина вложенности; сверх них дети рисуются прямо в родителя.
+const MAX_BYTES: usize = 64 << 20;
+const MAX_DEPTH: usize = 6;
 
 #[derive(Clone, Copy)]
 enum Op {
@@ -26,6 +30,11 @@ struct Ctx<'a, 'b> {
     cache: &'b mut Glyphs,
     nb: usize,
     ng: usize,
+    /// байт во временных холстах сейчас
+    used: usize,
+    depth: usize,
+    /// внутри прохода filter: вложенные filter-группы не удваиваем
+    in_filter: bool,
 }
 
 /// Порядок отрисовки как в `paint_with`: по слоям, внутри слоя сначала коробки, потом текст.
@@ -126,7 +135,36 @@ fn draw_text_at(cv: &mut Canvas, cx: &mut Ctx, k: usize, org: (f32, f32)) {
     cx.ng += cv.text_ex(t, dy, main, cx.ex.fallback.as_ref(), cx.ex.emoji.as_ref(), face, cx.cache);
 }
 
-/// Нарисовать группу `g` на холст `cv`: два прохода (чёрный и белый фон), фильтры, маска, наложение.
+/// Покрытие пикселя (px, py) холста группы маской clip-path/скругления, 0..1. (ox, oy) — экранная позиция холста.
+fn coverage(g: &Group, ox: f32, oy: f32, sc: f32, px: usize, py: usize, dy: f32) -> f32 {
+    let step = 1.0 / sc;
+    let x = ox + px as f32 / sc;
+    let y = oy + py as f32 / sc + dy;
+    let probe = |fx: f32, fy: f32| inside(g, x + fx * step, y + fy * step);
+    if g.clip.is_none() {
+        let r = g.r;
+        if x + step < r.x || x > r.x + r.w || y + step < r.y || y > r.y + r.h {
+            return 0.0;
+        }
+    }
+    // почти весь пиксель внутри: без 16 проб
+    if probe(0.0, 0.0) && probe(1.0, 0.0) && probe(0.0, 1.0) && probe(1.0, 1.0) && probe(0.5, 0.5) {
+        return 1.0;
+    }
+    let mut hit = 0;
+    for sj in 0..4 {
+        for si in 0..4 {
+            if probe((si as f32 + 0.5) / 4.0, (sj as f32 + 0.5) / 4.0) {
+                hit += 1;
+            }
+        }
+    }
+    hit as f32 / 16.0
+}
+
+/// Нарисовать группу `g` на холст `cv`.
+/// Без filter: дети рисуются один раз поверх копии подложки, затем подложка смешивается с копией по
+/// opacity × маска (то же, что композитинг группы). С blur/grayscale: два прохода (чёрный и белый фон).
 fn render_group(cv: &mut Canvas, cx: &mut Ctx, ops: &[Op], g: usize, org: (f32, f32)) {
     let grp = cx.sc.groups[g].clone();
     if grp.opacity <= 0.0 {
@@ -134,20 +172,86 @@ fn render_group(cv: &mut Canvas, cx: &mut Ctx, ops: &[Op], g: usize, org: (f32, 
     }
     let sc = cv.sc;
     let dy = if grp.fixed { 0.0 } else { cx.scroll };
-    let margin = if grp.filter.blur > 0.0 { 3.0 * grp.filter.blur } else { 0.0 };
+    let fpass = (grp.filter.blur > 0.0 || grp.filter.gray > 0.0) && !cx.in_filter;
+    let margin = if fpass && grp.filter.blur > 0.0 { 3.0 * grp.filter.blur } else { 0.0 };
     let e = grp.ext;
-    let (x0, x1) = (e.x - margin, e.x + e.w + margin);
-    let (y0, y1) = (e.y - margin - dy, e.y + e.h + margin - dy);
+    let (mut x0, mut x1) = (e.x - margin, e.x + e.w + margin);
+    let (mut y0, mut y1) = (e.y - margin, e.y + e.h + margin);
+    if grp.round.is_some() {
+        // содержимое скруглённого overflow обрезано рамкой: холст не шире неё
+        let r = grp.r;
+        x0 = x0.max(r.x - margin);
+        x1 = x1.min(r.x + r.w + margin);
+        y0 = y0.max(r.y - margin);
+        y1 = y1.min(r.y + r.h + margin);
+    }
     // границы холста в пикселях родительского холста, обрезанные по нему
     let gx0 = ((x0 - org.0) * sc).floor().max(0.0) as i32;
-    let gy0 = ((y0 - org.1) * sc).floor().max(0.0) as i32;
+    let gy0 = ((y0 - dy - org.1) * sc).floor().max(0.0) as i32;
     let gx1 = (((x1 - org.0) * sc).ceil() as i32).min(cv.w);
-    let gy1 = (((y1 - org.1) * sc).ceil() as i32).min(cv.h);
+    let gy1 = (((y1 - dy - org.1) * sc).ceil() as i32).min(cv.h);
     if gx1 <= gx0 || gy1 <= gy0 {
         return;
     }
     let (gw, gh) = ((gx1 - gx0) as usize, (gy1 - gy0) as usize);
     let child = (org.0 + gx0 as f32 / sc, org.1 + gy0 as f32 / sc);
+    let need = gw * gh * if fpass { 24 } else { 4 };
+    if cx.depth >= MAX_DEPTH || cx.used + need > MAX_BYTES {
+        // лимит: дети рисуются прямо в родителя (без прозрачности группы)
+        run(cv, cx, ops, g, org);
+        return;
+    }
+    cx.used += need;
+    cx.depth += 1;
+    let masked = grp.clip.is_some() || grp.round.is_some();
+    if fpass {
+        render_filtered(cv, cx, ops, &grp, g, child, (gx0, gy0, gw, gh), dy, masked);
+    } else {
+        let w = cv.w as usize;
+        let base = gy0 as usize * w + gx0 as usize;
+        // подложка: копия пикселей родителя под холстом группы
+        let mut buf = vec![0u32; gw * gh];
+        for y in 0..gh {
+            let src = base + y * w;
+            buf[y * gw..(y + 1) * gw].copy_from_slice(&cv.buf[src..src + gw]);
+        }
+        {
+            let mut c = Canvas { buf: &mut buf[..], w: gw as i32, h: gh as i32, sc };
+            run(&mut c, cx, ops, g, child);
+        }
+        for py in 0..gh {
+            for px in 0..gw {
+                let m = if masked { coverage(&grp, child.0, child.1, sc, px, py, dy) } else { 1.0 };
+                let a = grp.opacity * m;
+                if a <= 0.0 {
+                    continue;
+                }
+                let di = base + py * w + px;
+                cv.buf[di] = blend(cv.buf[di], buf[py * gw + px], a);
+            }
+        }
+    }
+    cx.depth -= 1;
+    cx.used -= need;
+}
+
+/// Группа с blur/grayscale: содержимое на чёрном и белом фоне, из них альфа и цвет, потом фильтры и наложение.
+#[allow(clippy::too_many_arguments)]
+fn render_filtered(
+    cv: &mut Canvas,
+    cx: &mut Ctx,
+    ops: &[Op],
+    grp: &Group,
+    g: usize,
+    child: (f32, f32),
+    area: (i32, i32, usize, usize),
+    dy: f32,
+    masked: bool,
+) {
+    let (gx0, gy0, gw, gh) = area;
+    let sc = cv.sc;
+    let prev = cx.in_filter;
+    cx.in_filter = true;
     let mut p0 = vec![0u32; gw * gh];
     let mut p1 = vec![0xffffffu32; gw * gh];
     {
@@ -158,6 +262,7 @@ fn render_group(cv: &mut Canvas, cx: &mut Ctx, ops: &[Op], g: usize, org: (f32, 
         let mut c = Canvas { buf: &mut p1[..], w: gw as i32, h: gh as i32, sc };
         run(&mut c, cx, ops, g, child);
     }
+    cx.in_filter = prev;
     // цвет и альфа: на чёрном p0 = a·C, на белом p1 = a·C + (1 − a)·255
     let n = gw * gh;
     let mut col = vec![[0f32; 4]; n];
@@ -171,6 +276,8 @@ fn render_group(cv: &mut Canvas, cx: &mut Ctx, ops: &[Op], g: usize, org: (f32, 
         let ch = |v: u32, sh: u32| (((v >> sh) & 255) as f32 / alpha).min(255.0);
         col[k] = [ch(a, 16), ch(a, 8), ch(a, 0), alpha];
     }
+    drop(p0);
+    drop(p1);
     if grp.filter.gray > 0.0 {
         for c in col.iter_mut() {
             let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -182,27 +289,13 @@ fn render_group(cv: &mut Canvas, cx: &mut Ctx, ops: &[Op], g: usize, org: (f32, 
     if grp.filter.blur > 0.0 {
         blur(&mut col, gw, gh, grp.filter.blur * sc);
     }
-    let masked = grp.clip.is_some() || grp.round.is_some();
     for py in 0..gh {
         for px in 0..gw {
             let c = col[py * gw + px];
             if c[3] <= 0.0 {
                 continue;
             }
-            let mut m = 1.0;
-            if masked {
-                let mut hit = 0;
-                for sj in 0..4 {
-                    for si in 0..4 {
-                        let sx = child.0 + (px as f32 + (si as f32 + 0.5) / 4.0) / sc;
-                        let sy = child.1 + (py as f32 + (sj as f32 + 0.5) / 4.0) / sc + dy;
-                        if inside(&grp, sx, sy) {
-                            hit += 1;
-                        }
-                    }
-                }
-                m = hit as f32 / 16.0;
-            }
+            let m = if masked { coverage(grp, child.0, child.1, sc, px, py, dy) } else { 1.0 };
             let a = (c[3] * m * grp.opacity).min(1.0);
             if a <= 0.0 {
                 continue;
@@ -375,7 +468,7 @@ pub fn paint_grouped(
     imgs: &Images,
 ) -> (usize, usize) {
     let ops = merged_ops(sc);
-    let mut cx = Ctx { sc, scroll, fr, fb, ex, imgs, cache, nb: 0, ng: 0 };
+    let mut cx = Ctx { sc, scroll, fr, fb, ex, imgs, cache, nb: 0, ng: 0, used: 0, depth: 0, in_filter: false };
     run(cv, &mut cx, &ops, NO_GROUP, (0.0, 0.0));
     (cx.nb, cx.ng)
 }
