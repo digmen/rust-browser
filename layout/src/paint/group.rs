@@ -539,6 +539,16 @@ pub fn paint_grouped(
     cache: &mut Glyphs,
     imgs: &Images,
 ) -> (usize, usize) {
+    // временная диагностика скорости: какие группы есть на странице
+    if std::env::var_os("RB_GROUPDBG").is_some() {
+        for g in &sc.groups {
+            eprintln!(
+                "группа: прозрачность {:.2} filter {}/{} clip {} скругление {} коробка {:.0}x{:.0} содержимое {:.0}x{:.0}",
+                g.opacity, g.filter.blur, g.filter.gray, g.clip.is_some(), g.round.is_some(), g.r.w, g.r.h, g.ext.w, g.ext.h
+            );
+        }
+        eprintln!("группы: всего {}, коробок {}, текстов {}", sc.groups.len(), sc.items.len(), sc.texts.len());
+    }
     let ls = lists(sc);
     let mut cx = Ctx { sc, scroll, fr, fb, ex, imgs, cache, nb: 0, ng: 0, used: 0, depth: 0, in_filter: false };
     run(cv, &mut cx, &ls, NO_GROUP, (0.0, 0.0));
