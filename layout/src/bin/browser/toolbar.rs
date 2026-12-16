@@ -155,6 +155,7 @@ pub fn draw(cv: &mut Canvas, st: &State, addr: &mut AddressBar, url: &str, width
         cv.rrect(r, [0.0; 4], SELECTION, 1.0, clip);
     }
     let text = Txt {
+        ls: 0.0,
         r: Rect { x: x0, y: f.y, w: width_of(&*faces, usize::MAX) + 4.0, h: f.h },
         t: shown.clone(),
         fs: FONT,
@@ -175,6 +176,7 @@ pub fn draw(cv: &mut Canvas, st: &State, addr: &mut AddressBar, url: &str, width
     }
     if let Some(h) = hint {
         let t = Txt {
+            ls: 0.0,
             r: Rect { x: f.x + f.w - PAD - hint_w + 12.0, y: f.y, w: hint_w, h: f.h },
             t: h.to_string(),
             fs: HINT_FONT,

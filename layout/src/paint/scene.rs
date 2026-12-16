@@ -72,6 +72,8 @@ pub struct Txt {
     pub a: f32,
     pub clip: Rect,
     pub fixed: bool,
+    /// `letter-spacing` в px (после каждой буквы)
+    pub ls: f32,
 }
 /// Блок с прокруткой (`overflow-y: auto | scroll`) на сцене: коробка (координаты страницы, а для `fixed` — окна),
 /// предел прокрутки и прокрутка, с которой построена сцена.
@@ -482,6 +484,7 @@ pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
             layer[p],
             k,
             Txt {
+                ls: s.letter_spacing,
                 r: tr.0,
                 t: t.text.clone(),
                 fs: tr.1,

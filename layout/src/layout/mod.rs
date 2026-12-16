@@ -7,6 +7,70 @@
 mod abs;
 mod block;
 mod ellipsis;
+/// Кернинг пар букв, как у браузера: таблица GPOS (фича `kern`), если в ней пары нет — старая таблица `kern`.
+/// Без кернинга слова шире, чем в Chrome, и сдвиг копится по строке. Значения кешируются по паре глифов.
+pub(crate) mod kern {
+    use ab_glyph::{Font, FontVec, GlyphId};
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use ttf_parser::gpos::{PairAdjustment, PositioningSubtable};
+    use ttf_parser::{GlyphId as TGlyph, Tag};
+
+    thread_local! {
+        /// (адрес данных шрифта, левый глиф, правый глиф) -> кернинг в единицах шрифта
+        static CACHE: RefCell<HashMap<(usize, u16, u16), i32>> = RefCell::new(HashMap::new());
+    }
+
+    /// Кернинг пары `a`, `b` в единицах шрифта (отрицательный — буквы сближаются).
+    pub(crate) fn kern_units(f: &FontVec, a: GlyphId, b: GlyphId) -> i32 {
+        let key = (f.as_slice().as_ptr() as usize, a.0, b.0);
+        if let Some(v) = CACHE.with(|c| c.borrow().get(&key).copied()) {
+            return v;
+        }
+        let v = gpos_pair(f.as_slice(), a.0, b.0).unwrap_or_else(|| f.kern_unscaled(a, b) as i32);
+        CACHE.with(|c| c.borrow_mut().insert(key, v));
+        v
+    }
+
+    /// Кернинг из GPOS. `None` — таблицы нет или пара в ней не встречается.
+    fn gpos_pair(data: &[u8], a: u16, b: u16) -> Option<i32> {
+        let face = ttf_parser::Face::parse(data, 0).ok()?;
+        let table = face.tables().gpos.as_ref()?;
+        let feature = table.features.find(Tag::from_bytes(b"kern"))?;
+        for i in 0..feature.lookup_indices.len() {
+            let Some(li) = feature.lookup_indices.get(i) else {
+                continue;
+            };
+            let Some(lookup) = table.lookups.get(li) else {
+                continue;
+            };
+            for si in 0..lookup.subtables.len() {
+                if let Some(PositioningSubtable::Pair(p)) = lookup.subtables.get::<PositioningSubtable>(si) {
+                    if let Some(v) = pair_value(&p, a, b) {
+                        return Some(v);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Сдвиг по горизонтали из одной подтаблицы парных поправок (первый глиф покрыт таблицей).
+    fn pair_value(p: &PairAdjustment, a: u16, b: u16) -> Option<i32> {
+        let (ga, gb) = (TGlyph(a), TGlyph(b));
+        let v = match p {
+            PairAdjustment::Format1 { coverage, sets } => {
+                let set = sets.get(coverage.get(ga)?)?;
+                set.get(gb)?.0
+            }
+            PairAdjustment::Format2 { coverage, classes, matrix } => {
+                coverage.get(ga)?;
+                matrix.get((classes.0.get(ga), classes.1.get(gb)))?.0
+            }
+        };
+        Some(v.x_advance as i32)
+    }
+}
 mod flex;
 mod grid;
 mod inline;
@@ -16,7 +80,7 @@ pub(crate) use sizing::SELECT_ARROW;
 
 use crate::html::Node;
 use crate::style::{Disp, Pos, Style, Val};
-use ab_glyph::{Font, FontVec};
+use ab_glyph::{Font, FontVec, GlyphId};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -226,16 +290,34 @@ impl Fonts {
     /// Ширина строки в нужном лице (см. `face_of`), с учётом запасного шрифта.
     pub fn width_face(&self, t: &str, fs: f32, face: u8) -> f32 {
         let face = resolve_face(&self.extra, face);
+        let main = face_font(&self.extra, &self.reg, &self.bold, face);
+        let upm = main.units_per_em().unwrap_or(2048.0);
         let mut c = self.adv.borrow_mut();
         let mut w = 0.0;
+        // предыдущая буква в основном шрифте: кернинг между двумя такими буквами (как в рисовании)
+        let mut prev: Option<GlyphId> = None;
         for g in t.graphemes(true) {
             let mut it = g.chars();
             match (it.next(), it.next()) {
-                (Some(ch), None) => w += *c.entry((ch, face)).or_insert_with(|| self.advance(ch, face)),
-                _ => w += self.cluster_advance(g, face),
+                (Some(ch), None) => {
+                    w += *c.entry((ch, face)).or_insert_with(|| self.advance(ch, face));
+                    let gid = main.glyph_id(ch);
+                    if let (Some(p), true) = (prev, gid.0 != 0) {
+                        w += kern::kern_units(main, p, gid) as f32 / upm;
+                    }
+                    prev = (gid.0 != 0).then_some(gid);
+                }
+                _ => {
+                    w += self.cluster_advance(g, face);
+                    prev = None;
+                }
             }
         }
         w * fs
+    }
+    /// Ширина с `letter-spacing` (ls в px): после каждой буквы, включая последнюю, как в Chrome.
+    pub fn width_ls(&self, t: &str, fs: f32, face: u8, ls: f32) -> f32 {
+        self.width_face(t, fs, face) + ls * t.chars().count() as f32
     }
     /// Ширина кластера из нескольких символов (em): цветной глиф целиком (флаг, клавиша, оттенок), иначе сумма символов.
     fn cluster_advance(&self, g: &str, face: u8) -> f32 {

@@ -55,6 +55,7 @@ pub(super) fn inputs(dom: &[Node], st: &[Style], l: &L, fonts: &Fonts, env: &Env
             layer[i],
             l.texts.len() + i,
             Txt {
+                ls: 0.0,
                 r: Rect { x: r.x + pl, y: r.y + ((r.h - lh) / 2.0).max(0.0), w: (r.w - pl * 2.0).max(0.0), h: lh },
                 t,
                 fs: s.font_size,
@@ -155,6 +156,7 @@ pub(super) fn selects(dom: &[Node], st: &[Style], l: &L, env: &Env, texts: &mut 
             layer[i],
             l.texts.len() + n + i,
             Txt {
+                ls: 0.0,
                 r: Rect { x: r.x + pl, y: r.y + ((r.h - lh) / 2.0).max(0.0), w: (r.w - pl - SELECT_ARROW).max(0.0), h: lh },
                 t,
                 fs: s.font_size,

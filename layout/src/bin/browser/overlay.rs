@@ -17,6 +17,7 @@ pub fn draw_status(cv: &mut Canvas, font: &FontVec, glyphs: &mut Glyphs, text: &
     let per_line = (((width - 2.0 * MARGIN) / CHAR_W) as usize).max(20);
     for (n, line) in wrap(text, per_line).into_iter().enumerate() {
         let t = Txt {
+            ls: 0.0,
             r: Rect { x: MARGIN, y: 20.0 + n as f32 * LINE_H, w: width, h: LINE_H },
             t: line,
             fs: 16.0,
