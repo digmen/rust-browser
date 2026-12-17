@@ -1,0 +1,1 @@
+let=1 class=function later=5 nested=1 gen=4 if=42 catch=7 switch=3 outer=блочная,внешняя two=12 decl=2 const=TypeError gone=undefined1 deep=15 top=верх

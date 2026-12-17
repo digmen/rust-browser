@@ -79,7 +79,7 @@ pub(super) struct Comp { pub(super) iters: Vec<(usize, usize, String)>, pub(supe
     pub(super) fns: Vec<FnOut>, pub(super) fs: Vec<FnC>, pub(super) lazies: Vec<(u32, LazyInfo)>, pub(super) cur_src: Option<Rc<str>>, pub(super) class_src: Vec<(u32, Rc<str>)>, pub(super) cur_shift: i64, pub(super) slice: bool, pub(super) fn_base: usize, pub(super) bad: FxHashMap<String, usize>, pub(super) bad_nodes: usize, pub(super) last_top: Vec<(u32, u32)>,
     pub(super) unsup: FxHashMap<String, usize>, pub(super) unsup_nodes: usize, pub(super) chain: Vec<u32>, pub(super) tmp: u32, pub(super) regexes: Vec<String>,
     pub(super) cls: Vec<(Option<String>, Option<String>, bool)>, pub(super) privs: Vec<(u32, FxHashSet<String>)>, pub(super) npriv: u32, pub(super) ncls: u32, pub(super) fn_name: Option<String>, pub(super) meth_next: bool,
-    pub(super) decls: Vec<Decls>, pub(super) active: Vec<(usize, u32)>, pub(super) tdz: FxHashSet<(usize, u32)>, pub(super) tdz_hits: Vec<(usize, u32)>, pub(super) nochk: u32, pub(super) ovl: u32, pub(super) declaring: bool, pub(super) in_class: u32, pub(super) force_strict: bool, pub(super) has_imp: bool, pub(super) mod_imports: Vec<String>, pub(super) mod_id: Option<u32>, pub(super) eval_sites: Vec<(Rc<Scope>, Vec<(Option<String>, Option<String>, bool)>, Vec<(u32, FxHashSet<String>)>)>, pub(super) eval_lvl: usize, pub(super) pnames: FxHashMap<usize, FxHashSet<String>>, pub(super) acopy: Vec<(usize, String, Option<(u32, u32)>)> }
+    pub(super) decls: Vec<Decls>, pub(super) active: Vec<(usize, u32)>, pub(super) tdz: FxHashSet<(usize, u32)>, pub(super) tdz_hits: Vec<(usize, u32)>, pub(super) nochk: u32, pub(super) blocks: Vec<usize>, pub(super) declaring: bool, pub(super) in_class: u32, pub(super) force_strict: bool, pub(super) has_imp: bool, pub(super) mod_imports: Vec<String>, pub(super) mod_id: Option<u32>, pub(super) eval_sites: Vec<(Rc<Scope>, Vec<(Option<String>, Option<String>, bool)>, Vec<(u32, FxHashSet<String>)>)>, pub(super) eval_lvl: usize, pub(super) pnames: FxHashMap<usize, FxHashSet<String>>, pub(super) acopy: Vec<(usize, String, Option<(u32, u32)>)> }
 impl Comp {
     pub(super) fn name(&mut self, s: &str) -> u32 {
         if let Some(&i) = self.str_id.get(s) { return i; }
@@ -356,7 +356,8 @@ impl Comp {
         self.fns.push(FnOut { arrow, nslots: 0, nparams: if rest { np - 1 } else { np }, code: vec![Ins { op: Op::RetU, a: 0, b: 0 }], labels: Vec::new(), args_slot: u32::MAX, sloppy: !strict && !arrow, strict, flen: fn_len(node), rest, name: fname, kind: (gen_ as u8) | ((async_ as u8) << 1) | ((meth as u8) << 2), early: false });
         let fid = (self.fn_base + self.fns.len() - 1) as u32;
         if fn_src_on() { FN_SRC.lock().unwrap().insert(fid, src.chars().take(160).collect::<String>().replace('\n', " ")); }
-        let scope = if self.ovl > 0 { self.snap_scope() } else { self.fs.last().unwrap().sc.clone() };
+        // внутри блока имена блока исчезнут из области при выходе, а тело переводится потом: нужна копия
+        let scope = match self.blocks.first() { Some(&l) => self.snap_scope(l), None => self.fs.last().unwrap().sc.clone() };
         self.lazies.push((fid, LazyInfo { src, start: st, end: en, async_, gen_, arrow, scope, strict }));
         fid
     }
