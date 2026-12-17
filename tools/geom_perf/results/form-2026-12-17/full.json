@@ -1,0 +1,62 @@
+{
+  "factor": "full",
+  "bytes": {
+    "html": 984959,
+    "css": 3000164
+  },
+  "runs": [
+    {
+      "run": 0,
+      "status": 0,
+      "wall_ms": 10056,
+      "load_ms": 4613.4,
+      "first_frame_ms": 4520.6,
+      "nodes": 2762,
+      "recomputes": 47,
+      "script_ms": 4238,
+      "reads": 47,
+      "rb": 47,
+      "ser": 47,
+      "html": 47,
+      "sink": true
+    },
+    {
+      "run": 1,
+      "status": 0,
+      "wall_ms": 10799,
+      "load_ms": 7136.6,
+      "first_frame_ms": 7061.7,
+      "nodes": 2762,
+      "recomputes": 47,
+      "script_ms": 6688,
+      "reads": 47,
+      "rb": 47,
+      "ser": 47,
+      "html": 47,
+      "sink": true
+    },
+    {
+      "run": 2,
+      "status": 0,
+      "wall_ms": 8219,
+      "load_ms": 5055.4,
+      "first_frame_ms": 4983.9,
+      "nodes": 2762,
+      "recomputes": 47,
+      "script_ms": 4653,
+      "reads": 47,
+      "rb": 47,
+      "ser": 47,
+      "html": 47,
+      "sink": true
+    }
+  ],
+  "median": {
+    "load_ms": 5055.4,
+    "script_ms": 4653,
+    "recomputes": 47,
+    "rb": 47,
+    "ser": 47,
+    "html": 47
+  }
+}
