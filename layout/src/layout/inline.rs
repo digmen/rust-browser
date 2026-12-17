@@ -378,7 +378,10 @@ impl<'a> L<'a> {
                     i += 1;
                     continue;
                 }
-                Pc::Space { .. } if x == 0.0 => {
+                // пробел в начале строки не занимает места (перед ним могут стоять только открывающие поля элементов)
+                Pc::Space { .. }
+                    if pcs[start..i].iter().all(|q| matches!(q, Pc::Open(..) | Pc::Close(..) | Pc::Space { .. })) =>
+                {
                     i += 1;
                     continue;
                 }
@@ -415,7 +418,10 @@ impl<'a> L<'a> {
         }
         if start < pcs.len() {
             let mut lw = x;
-            if let Some(Pc::Space { w: sw }) = pcs.last() {
+            // пробелы в конце строки не учитываются, даже если за ними стоят закрывающие поля элемента
+            if let Some(Pc::Space { w: sw }) =
+                pcs[start..].iter().rev().find(|q| !matches!(q, Pc::Open(..) | Pc::Close(..)))
+            {
                 lw -= sw;
             }
             lines.push((start, pcs.len(), lw, off, cwl));
@@ -482,10 +488,13 @@ impl<'a> L<'a> {
                 0.0
             };
             let mut at_start = true;
-            for p in &pcs[a..b] {
+            for (j, p) in pcs[a..b].iter().enumerate() {
                 match p {
                     Pc::Space { w } => {
-                        if at_start {
+                        // пробел в начале и в конце строки не рисуется и не занимает места
+                        if at_start
+                            || pcs[a + j + 1..b].iter().all(|q| matches!(q, Pc::Open(..) | Pc::Close(..) | Pc::Br))
+                        {
                             continue;
                         }
                         x += w + gap;
