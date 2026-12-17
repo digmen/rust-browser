@@ -162,6 +162,9 @@ impl StyleCache {
     pub fn get(&mut self, p: &Page, env: &css::Env) -> &css::Sheet {
         let k = style_key(p, env);
         if self.key != Some(k) {
+            // старую таблицу отпускаем до разбора новой: в пике памяти не две таблицы сразу
+            self.key = None;
+            self.sheet = css::Sheet::default();
             self.sheet = sheet(p, env).0;
             self.key = Some(k);
             self.parses += 1;

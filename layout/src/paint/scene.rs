@@ -284,6 +284,111 @@ pub fn build_cached_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, ca
     build_view(p, fonts, vw, vh, dpr, sheet, view)
 }
 
+/// Только геометрия для запроса размеров (мост геометрии): каскад, раскладка и коробки узлов. Рисование
+/// (картинки и маски, текст, линии, группы композитинга, порядок слоёв) не собирается, поэтому поля сцены,
+/// кроме `geo`, пустые. Прокрутки нет (вид по умолчанию), `geo` совпадает с `build_cached` при том же виде.
+/// Таблица стилей передаётся готовой (из кэша), разбор css здесь не повторяется.
+pub fn build_geo(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &css::Sheet) -> Scene {
+    let t0 = Instant::now();
+    let env = css::Env { vw, vh, dpr };
+    let dom_full = style::with_pseudo(&p.dom, sheet);
+    let dom: &[crate::html::Node] = &dom_full;
+    let st: Vec<Style> = style::compute_all(dom, sheet, &env);
+    let t_st = t0.elapsed();
+    let mut l = L::new(dom, &st, fonts, vw, vh);
+    l.base = p.url.clone();
+    l.run();
+    let n = dom.len();
+    // те же правила, что в `build_view`, без цвета, слоёв, обрезки, прокрутки и преобразований
+    let mut fixed = vec![false; n];
+    let mut sh = vec![0.0f32; n];
+    let mut cs = vec![0.0f32; n];
+    let mut sa = vec![NO_SCROLLER; n];
+    let mut geo = vec![GeoNode::default(); n];
+    for i in 0..n {
+        let par = dom[i].parent;
+        let root = par == i || i == 0;
+        let s = &st[i];
+        fixed[i] = (!root && fixed[par]) || (dom[i].is_el() && s.position == Pos::Fixed);
+        sa[i] = if root {
+            NO_SCROLLER
+        } else if dom[par].is_el() && st[par].scroll_y {
+            par
+        } else {
+            sa[par]
+        };
+        let inh = if root || (fixed[i] && !fixed[par]) { 0.0 } else { cs[par] };
+        sh[i] = inh;
+        if dom[i].is_el() {
+            let replaced = matches!(
+                dom[i].tag.as_str(),
+                "img" | "input" | "textarea" | "select" | "video" | "canvas" | "iframe" | "svg" | "object" | "embed"
+            );
+            let none = s.display == style::Disp::None || (!root && geo[par].flags & GEO_NONE != 0);
+            let mut f = GEO_NOBOX;
+            for (on, bit) in [
+                (s.display == style::Disp::Inline && !replaced, GEO_INLINE),
+                (s.position != Pos::Static, GEO_POSITIONED),
+                (fixed[i], GEO_IN_FIXED),
+                (s.position == Pos::Fixed, GEO_FIXED),
+                (none, GEO_NONE),
+                (!s.visible, GEO_HIDDEN),
+                (s.display == style::Disp::Contents, GEO_CONTENTS),
+            ] {
+                if on {
+                    f |= bit;
+                }
+            }
+            let pad = |k: usize| s.padding[k].resolve(Some(0.0)).unwrap_or(0.0);
+            geo[i] = GeoNode { rect: None, border: s.border, pad_end: [pad(2), pad(1)], flags: f };
+        }
+        let Some(r0) = l.rects[i] else {
+            cs[i] = sh[i];
+            continue;
+        };
+        if !fixed[i] && dom[i].is_el() && s.position == Pos::Sticky {
+            if let Some(top) = sticky_top(s) {
+                // вид по умолчанию: прокрутка страницы 0
+                let anc = if sa[i] != NO_SCROLLER { l.rects[sa[i]].map(|a| a.y + sh[sa[i]]) } else { None };
+                let want_top = anc.unwrap_or(0.0) + top;
+                let pb = if root { f32::MAX } else { l.rects[par].map_or(f32::MAX, |q| q.y + sh[par] + q.h) };
+                let y0 = r0.y + inh;
+                let stick = (want_top - y0).max(0.0).min((pb - r0.h - y0).max(0.0));
+                sh[i] = inh + stick;
+            }
+        }
+        let r = Rect { y: r0.y + sh[i], ..r0 };
+        if dom[i].is_el() && geo[i].flags & (GEO_NONE | GEO_CONTENTS) == 0 {
+            geo[i].rect = Some(r);
+            geo[i].flags &= !GEO_NOBOX;
+        }
+        // без прокрутки блоков сдвиг детей равен сдвигу самого узла
+        cs[i] = sh[i];
+    }
+    if std::env::var_os("GEO_TRACE").is_some() {
+        let t_all = t0.elapsed();
+        eprintln!(
+            "GEO_TRACE каскад {:.1} мс, раскладка и коробки {:.1} мс, узлов {n}",
+            t_st.as_secs_f64() * 1e3,
+            (t_all - t_st).as_secs_f64() * 1e3
+        );
+    }
+    Scene {
+        geo,
+        items: vec![],
+        texts: vec![],
+        h: vh,
+        canvas: 0xffffff,
+        hits: vec![],
+        ids: vec![],
+        scrollers: vec![],
+        sticky: false,
+        groups: vec![],
+        igrp: vec![],
+        tgrp: vec![],
+    }
+}
+
 /// То же, что `build_with`, но с видом страницы: прокрутка влияет на блоки с overflow и на прилипание.
 pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &css::Sheet, view: &View) -> Scene {
     let t0 = Instant::now();
