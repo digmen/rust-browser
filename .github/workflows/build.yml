@@ -149,6 +149,21 @@ jobs:
           grep "тестов пройдено" /tmp/def_on.txt /tmp/def_off.txt || true
           if diff /tmp/def_off.txt /tmp/def_on.txt > /tmp/def_diff.txt; then echo "СВЕРКА: РАВНО"; else echo "СВЕРКА: РАЗНО"; head -60 /tmp/def_diff.txt; exit 1; fi
         shell: bash
+      # Сводка об отложенном операторе считается по дереву разбора; сверка с прежним способом, при расхождении движок падает.
+      - name: Сводка отложенных операторов (сверка двух способов)
+        env:
+          TMO: 600
+          JSVM_SUMM: "check"
+          JSVM_DEFER: "1"
+          JSVM_DEFER_STRESS: "1"
+          JSVM_DEFER_SRC: "0"
+          JSVM_LAZY: "1000000000"
+        run: |
+          bash jspack/tests/run.sh -v > /tmp/summ.txt 2>&1 || true
+          grep "тестов пройдено" /tmp/summ.txt || true
+          for f in jspack/tests/js/[0-9]*.js; do cat jspack/tests/js/_prelude.js "$f" > /tmp/one.js; timeout 120 jspack/target/release/jsvm /tmp/one.js --dom 2>&1 >/dev/null | grep "SUMM РАЗНЫЕ" | head -3 | sed "s|^|$(basename $f): |" || true; done > /tmp/summ_diff.txt
+          if [ -s /tmp/summ_diff.txt ]; then echo "СВОДКИ: РАЗНЫЕ"; head -40 /tmp/summ_diff.txt; exit 1; else echo "СВОДКИ: РАВНЫ"; fi
+        shell: bash
       # Модули ES: отдельный счёт, пока только печать (планка движка выше считается без них)
       - name: Тесты модулей ES (только печать)
         continue-on-error: true
@@ -304,6 +319,24 @@ jobs:
           bash jspack/tests/t262/run.sh || true
           grep "ИТОГО" /tmp/t262_base_last.txt jspack/tests/t262/last.txt
           if diff /tmp/t262_base_fails.txt jspack/tests/t262/fails.txt > /tmp/t262_diff.txt; then echo "T262 СВЕРКА: РАВНО"; else echo "T262 СВЕРКА: РАЗНО"; head -40 /tmp/t262_diff.txt; fi
+          cp /tmp/t262_base_last.txt jspack/tests/t262/last.txt; cp /tmp/t262_base_fails.txt jspack/tests/t262/fails.txt
+      # то же для сводки отложенных операторов: расхождение двух способов роняет тест, список упавших обязан совпасть
+      - name: test262 со сверкой сводок
+        continue-on-error: true
+        env:
+          JSVM: ${{ github.workspace }}/jspack/target/release/jsvm
+          TMO: 30
+          JOBS: 4
+          JSVM_SUMM: "check"
+          JSVM_DEFER_STRESS: "1"
+          JSVM_DEFER: "1"
+          JSVM_DEFER_SRC: "0"
+          JSVM_LAZY: "1000000000"
+        run: |
+          cp jspack/tests/t262/last.txt /tmp/t262_base_last.txt; cp jspack/tests/t262/fails.txt /tmp/t262_base_fails.txt
+          bash jspack/tests/t262/run.sh || true
+          grep "ИТОГО" /tmp/t262_base_last.txt jspack/tests/t262/last.txt
+          if diff /tmp/t262_base_fails.txt jspack/tests/t262/fails.txt > /tmp/t262_diff.txt; then echo "T262 СВОДКИ: РАВНО"; else echo "T262 СВОДКИ: РАЗНО"; head -40 /tmp/t262_diff.txt; fi
           cp /tmp/t262_base_last.txt jspack/tests/t262/last.txt; cp /tmp/t262_base_fails.txt jspack/tests/t262/fails.txt
       - name: test262 результат (артефакт)
         if: always()

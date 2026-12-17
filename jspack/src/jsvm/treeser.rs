@@ -32,7 +32,19 @@ impl jtree::Lazy for Def {
     }
     fn dup(&self) -> Box<dyn jtree::Lazy> { Box::new(Def { h: self.h.clone(), p: self.p, thr: self.thr, sum: std::sync::OnceLock::new() }) }
     fn id(&self) -> usize { self.p as usize }
-    fn summary(&self) -> &jtree::Summ { self.sum.get_or_init(|| Box::new(summarize(&jtree::Lazy::force(self)))) }
+    fn summary(&self) -> &jtree::Summ {
+        self.sum.get_or_init(|| Box::new(match summ_mode() {
+            1 => summarize(&jtree::Lazy::force(self)),
+            // SAFETY: арена жива (держит Arc), оператор в ней не меняется
+            0 => summarize_ast(unsafe { &*self.p }),
+            _ => {
+                let tree = summarize(&jtree::Lazy::force(self));
+                let ast = summarize_ast(unsafe { &*self.p });
+                if let Some(d) = summ_diff(&ast, &tree) { eprintln!("SUMM РАЗНЫЕ: {}", d); panic!("SUMM РАЗНЫЕ: {}", d); }
+                tree
+            }
+        }))
+    }
 }
 pub(super) static DEFERRED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 

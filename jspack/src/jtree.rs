@@ -6,7 +6,7 @@
 // API намеренно повторяет нужную часть serde_json::Value, чтобы переводчик (Comp) не менялся.
 use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::fmt;
 use std::ops::{Index, IndexMut};
 
@@ -68,8 +68,9 @@ pub type Key = &'static &'static str;
 pub struct Map(Box<[(Key, Value)]>);
 
 thread_local! {
-    static KEYS: RefCell<HashMap<Box<str>, Key>> = RefCell::new(HashMap::new());
-    static STRS: RefCell<std::collections::HashSet<Str>> = RefCell::new(std::collections::HashSet::new());
+    // быстрое хеширование: эти таблицы спрашиваются на каждое поле каждого узла дерева
+    static KEYS: RefCell<FxHashMap<Box<str>, Key>> = RefCell::new(Default::default());
+    static STRS: RefCell<FxHashSet<Str>> = RefCell::new(Default::default());
 }
 // один экземпляр строки на каждое имя поля (type, name, body, …)
 pub fn intern(s: &str) -> Key {

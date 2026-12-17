@@ -18,7 +18,7 @@ use std::time::Instant;
 use jtree::Value;
 
 mod thinstr; mod alloc; mod prog; mod census; mod gc;
-mod parse; mod treeser;
+mod parse; mod treeser; mod summ_ast;
 mod prescan; mod lazy;
 mod ins; mod astutil; mod loopfn;
 mod compile; mod compile_scope; mod compile_class; mod compile_stmt; mod compile_expr;
@@ -35,6 +35,7 @@ use alloc::*;
 use prog::*;
 use parse::*;
 use lazy::*;
+use summ_ast::*;
 use ins::*;
 use astutil::*;
 use loopfn::*;
