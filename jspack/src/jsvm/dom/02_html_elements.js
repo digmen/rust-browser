@@ -456,14 +456,14 @@ function parseSelectorList(src) {
       if (ch === '.') { i++; c.classes.push(ident()); any = true; continue; }
       if (ch === '[') {
         i++; ws(); const name = ident().toLowerCase(); ws(); let op = null, val = null, ci = false;
-        if (s[i] !== ']') { op = s[i] === '=' ? '=' : s.substr(i, 2); i += op.length; ws(); val = (s[i] === '"' || s[i] === "'") ? str() : ident(); ws(); if (/[iIsS]/.test(s[i] || '')) { ci = /[iI]/.test(s[i]); i++; ws(); } }
+        if (s[i] !== ']') { op = s[i] === '=' ? '=' : s.substr(i, 2); i += op.length; ws(); val = (s[i] === '"' || s[i] === "'") ? str() : ident(); ws(); if (/[iI]/.test(s[i] || '')) { ci = true; i++; ws(); } }
         if (s[i] !== ']') throw selErr(src); i++; c.attrs.push({ name, op, val, ci }); any = true; continue;
       }
       if (ch === ':') {
         i++; if (s[i] === ':') { i++; const pe = ident(); c.pseudos.push({ name: '::' + pe }); any = true; continue; }
         const name = ident().toLowerCase(); let arg = null;
         if (s[i] === '(') { i++; let depth = 1, st = i; while (i < s.length && depth) { if (s[i] === '(') depth++; else if (s[i] === ')') depth--; i++; } arg = s.slice(st, i - 1).trim(); }
-        c.pseudos.push({ name, arg, sub: (name === 'not' || name === 'is' || name === 'where' || name === 'has' || name === 'matches') && arg !== null ? parseSelectorList(arg) : null, nth: /^nth-/.test(name) ? parseNth(arg) : null });
+        c.pseudos.push({ name, arg, sub: (name === 'not' || name === 'is' || name === 'where' || name === 'has' || name === 'matches') && arg !== null ? parseSelectorList(arg) : null, nth: /^nth-/.test(name) ? parseNth(arg) : null, of: /^nth-(last-)?child$/.test(name) && arg !== null && /\sof\s/i.test(arg) ? parseSelectorList(arg.slice(arg.search(/\sof\s/i) + 4)) : null });
         any = true; continue;
       }
       if (ch && /[\w\-\\ -￿]/.test(ch) && !any) { c.tag = ident().toLowerCase(); any = true; continue; }
@@ -492,10 +492,13 @@ function parseNth(a) {
   if (t === 'odd') return [2, 1]; if (t === 'even') return [2, 0];
   const m = /^([+-]?\d*)n\s*(?:([+-])\s*(\d+))?$/.exec(t);
   if (m) { const A = m[1] === '' || m[1] === '+' ? 1 : m[1] === '-' ? -1 : parseInt(m[1], 10); return [A, m[2] ? (m[2] === '-' ? -1 : 1) * parseInt(m[3], 10) : 0]; }
-  return [0, parseInt(t, 10)];
+  if (/^[+-]?\d+$/.test(t)) return [0, parseInt(t, 10)];
+  throw selErr(a);
 }
 function nthOk(nth, idx) { const [A, B] = nth; if (A === 0) return idx === B; const n = (idx - B) / A; return n >= 0 && n === Math.floor(n); }
 function elSiblings(el) { const p = el[S.parent]; return p ? p[S.kids].filter(x => x[S.type] === 1) : [el]; }
+const FORM_TAGS = ['button', 'input', 'select', 'textarea', 'optgroup', 'option', 'fieldset'];
+const CI_ATTRS = ['type', 'lang', 'dir', 'method', 'rel', 'target', 'align', 'valign', 'scope', 'shape', 'media', 'enctype', 'rules', 'frame', 'checked', 'disabled', 'readonly', 'selected', 'multiple', 'nowrap', 'defer'];
 function matchCompound(el, c, scope) {
   if (c.scope) return el === scope;
   if (c.tag && c.tag !== '*' && el[S.name] !== c.tag && el[S.name].toLowerCase() !== c.tag) return false;
@@ -503,9 +506,9 @@ function matchCompound(el, c, scope) {
   for (const k of c.classes) if (!hasClass(el, k)) return false;
   for (const a of c.attrs) {
     let v = attrGet(el, a.name); if (v === null) return false; if (!a.op) continue;
-    let w = a.val; if (a.ci) { v = v.toLowerCase(); w = w.toLowerCase(); }
+    let w = a.val; if (a.ci || CI_ATTRS.indexOf(a.name) >= 0) { v = v.toLowerCase(); w = w.toLowerCase(); }
     switch (a.op) {
-      case '=': if (v !== w) return false; break; case '~=': if (v.split(/\s+/).indexOf(w) < 0) return false; break; case '|=': if (v !== w && !v.startsWith(w + '-')) return false; break;
+      case '=': if (v !== w) return false; break; case '~=': if (!w || v.split(/\s+/).indexOf(w) < 0) return false; break; case '|=': if (v !== w && !v.startsWith(w + '-')) return false; break;
       case '^=': if (!w || !v.startsWith(w)) return false; break; case '$=': if (!w || !v.endsWith(w)) return false; break; case '*=': if (!w || v.indexOf(w) < 0) return false; break;
       default: return false;
     }
@@ -517,7 +520,7 @@ function matchPseudo(el, p, scope) {
   switch (p.name) {
     case 'not': return !p.sub.some(g => matchComplex(el, g, g.length - 1, scope));
     case 'is': case 'where': case 'matches': return p.sub.some(g => matchComplex(el, g, g.length - 1, scope));
-    case 'has': { let r = false; walk(el, n => { if (n[S.type] === 1 && p.sub.some(g => matchComplex(n, g, g.length - 1, el))) { r = true; return false; } }); return r; }
+    case 'has': return p.sub.some(g => { const gg = g[0].c.scope ? g : [{ c: { scope: true }, comb: null }, { c: g[0].c, comb: ' ' }].concat(g.slice(1)); return hasCands(el, gg[1].comb).some(n => matchComplex(n, gg, gg.length - 1, el)); });
     case 'scope': return el === scope || (scope && scope[S.type] !== 1 && el === document.documentElement);
     case 'root': return el === el[S.doc].documentElement;
     case 'first-child': return elSiblings(el)[0] === el;
@@ -526,25 +529,30 @@ function matchPseudo(el, p, scope) {
     case 'first-of-type': return elSiblings(el).filter(x => x[S.name] === el[S.name])[0] === el;
     case 'last-of-type': { const s = elSiblings(el).filter(x => x[S.name] === el[S.name]); return s[s.length - 1] === el; }
     case 'only-of-type': return elSiblings(el).filter(x => x[S.name] === el[S.name]).length === 1;
-    case 'nth-child': return nthOk(p.nth, elSiblings(el).indexOf(el) + 1);
-    case 'nth-last-child': { const s = elSiblings(el); return nthOk(p.nth, s.length - s.indexOf(el)); }
+    case 'nth-child': case 'nth-last-child': { let s = elSiblings(el); if (p.of) { if (!p.of.some(g => matchComplex(el, g, g.length - 1, scope))) return false; s = s.filter(x => p.of.some(g => matchComplex(x, g, g.length - 1, scope))); } const i = s.indexOf(el); return nthOk(p.nth, p.name === 'nth-child' ? i + 1 : s.length - i); }
     case 'nth-of-type': return nthOk(p.nth, elSiblings(el).filter(x => x[S.name] === el[S.name]).indexOf(el) + 1);
     case 'nth-last-of-type': { const s = elSiblings(el).filter(x => x[S.name] === el[S.name]); return nthOk(p.nth, s.length - s.indexOf(el)); }
     case 'empty': return !kidsOf(el).some(x => x[S.type] === 1 || (x[S.type] === 3 && x[S.data]));
     case 'defined': return el[S.ce] !== 'undefined' && el[S.ce] !== 'failed';
-    case 'checked': return !!el.checked || !!el.selected;
-    case 'disabled': return attrIdx(el, 'disabled') >= 0; case 'enabled': return attrIdx(el, 'disabled') < 0;
+    case 'checked': return (el[S.name] === 'input' && /^(checkbox|radio)$/i.test(attrGet(el, 'type') || '') && !!el.checked) || (el[S.name] === 'option' && !!el.selected);
+    case 'disabled': return FORM_TAGS.indexOf(el[S.name]) >= 0 && attrIdx(el, 'disabled') >= 0; case 'enabled': return FORM_TAGS.indexOf(el[S.name]) >= 0 && attrIdx(el, 'disabled') < 0;
     case 'link': case 'any-link': return (el[S.name] === 'a' || el[S.name] === 'area') && attrIdx(el, 'href') >= 0;
     case 'focus': case 'focus-visible': return document._active === el;
     case 'focus-within': return !!document._active && isAncestor(el, document._active);
     case 'host': return false;
     case 'hover': case 'active': case 'visited': case 'target': case 'fullscreen': case 'popover-open': case 'modal': case 'autofill': case 'placeholder-shown': case 'indeterminate': case 'invalid': case 'user-invalid': return false;
     case 'valid': case 'optional': return true; case 'required': return attrIdx(el, 'required') >= 0; case 'read-only': return attrIdx(el, 'readonly') >= 0; case 'read-write': return attrIdx(el, 'readonly') < 0;
-    case 'lang': return (el.closest('[lang]') || el).getAttribute('lang') === p.arg;
+    case 'lang': { const L = el.closest('[lang]'); const v = L ? L.getAttribute('lang').toLowerCase() : ''; const w = String(p.arg).trim().replace(/^["']|["']$/g, '').toLowerCase(); return v !== '' && (v === w || v.startsWith(w + '-')); }
     default:
       if (p.name.startsWith('::') || p.name.startsWith('-webkit-') || p.name.startsWith('-moz-')) return false;
       throw selErr(':' + p.name);
   }
+}
+function hasCands(el, rel) {
+  const out = []; const down = n => { for (const k of n[S.kids]) if (k[S.type] === 1) { out.push(k); down(k); } };
+  if (rel === '+' || rel === '~') { const p = el[S.parent]; let after = false; if (p) for (const k of p[S.kids]) { if (k === el) { after = true; continue; } if (after && k[S.type] === 1) { out.push(k); down(k); } } }
+  else down(el);
+  return out;
 }
 function matchComplex(el, g, k, scope) {
   if (!matchCompound(el, g[k].c, scope)) return false;

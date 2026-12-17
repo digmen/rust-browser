@@ -162,9 +162,9 @@ pub fn parse_complex(s: &str) -> Option<(Complex, u32, u8)> {
                             v.truncate(v.len() - 2);
                             v = v.trim().to_string();
                         }
-                        if v.ends_with(" s") {
-                            v.truncate(v.len() - 2);
-                            v = v.trim().to_string();
+                        // флаг s в Chrome 159 — синтаксическая ошибка (SyntaxError), поэтому то же самое
+                        if v.ends_with(" s") || v.ends_with(" S") {
+                            return None;
                         }
                         let v = v.trim_matches(|c| c == '"' || c == '\'').to_string();
                         comp.push(S::Attr(name, o.as_bytes()[0], v, ci));
@@ -205,6 +205,38 @@ pub fn parse_complex(s: &str) -> Option<(Complex, u32, u8)> {
                         let (l, sp, _) = parse_list(arg.as_deref()?)?;
                         comp.push(S::Is(l));
                         add(&mut a, &mut b, &mut c, sp);
+                    }
+                    "has" => {
+                        let mut v = vec![];
+                        let mut spmax = 0u32;
+                        for part in split_top(arg.as_deref()?, b',') {
+                            let t = part.trim();
+                            let (rel, rest) = match t.as_bytes().first() {
+                                Some(&c @ (b'>' | b'+' | b'~')) => (c, t[1..].trim()),
+                                _ => (b' ', t),
+                            };
+                            let (cx, sp, _) = parse_complex(rest)?;
+                            spmax = spmax.max(sp);
+                            v.push((rel, cx));
+                        }
+                        comp.push(S::Has(v));
+                        add(&mut a, &mut b, &mut c, spmax);
+                    }
+                    "lang" => {
+                        let t = arg.as_deref()?.trim().trim_matches(|c| c == '"' || c == '\'').to_ascii_lowercase();
+                        comp.push(S::Lang(t));
+                        b += 1;
+                    }
+                    "nth-child" | "nth-last-child"
+                        if arg.as_deref().map_or(false, |x| x.to_ascii_lowercase().contains(" of ")) =>
+                    {
+                        let x = arg.as_deref()?;
+                        let k = x.to_ascii_lowercase().find(" of ")?;
+                        let (np, of) = (parse_nth(&x[..k])?, parse_list(&x[k + 4..])?);
+                        let (l, sp, _) = of;
+                        comp.push(S::NthOf { a: np.0, b: np.1, last: name == "nth-last-child", of: l });
+                        add(&mut a, &mut b, &mut c, sp);
+                        b += 1;
                     }
                     "where" => {
                         let (l, _, _) = parse_list(arg.as_deref()?)?;
@@ -285,7 +317,7 @@ pub fn parse_complex(s: &str) -> Option<(Complex, u32, u8)> {
                         comp.push(S::Enabled);
                         b += 1;
                     }
-                    "defined" | "lang" | "valid" | "in-range" | "optional" | "read-write" => {
+                    "defined" | "valid" | "in-range" | "optional" | "read-write" => {
                         b += 1;
                     }
                     "dir" => {

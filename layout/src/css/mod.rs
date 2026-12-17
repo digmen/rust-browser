@@ -33,6 +33,12 @@ pub enum S {
     Not(Vec<Complex>),
     Is(Vec<Complex>),
     Nth { a: i32, b: i32, last: bool, of_type: bool },
+    /// :nth-child(An+B of S) и :nth-last-child(An+B of S)
+    NthOf { a: i32, b: i32, last: bool, of: Vec<Complex> },
+    /// :has(...): (ведущий комбинатор ' ', '>', '+', '~', аргумент)
+    Has(Vec<(u8, Complex)>),
+    /// :lang(x) — язык в нижнем регистре
+    Lang(String),
     Empty,
     Root,
     Never,

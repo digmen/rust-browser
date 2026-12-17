@@ -1,0 +1,56 @@
+div > p => p1,p2
+#d1 p + p => p2
+p ~ span => s1
+.it ~ .it => l2,l4
+.sel + li => l3
+ul > li:first-child => l1
+li:last-child => l4
+li:nth-child(2n+1) => l1,l3
+li:nth-child(-n+2) => l1,l2
+li:nth-last-child(1) => l4
+ul li:nth-child(2) ~ li => l3,l4
+li:nth-child(2 of .it) => l2
+li:nth-child(odd of .it) => l1,l4
+li:nth-last-child(1 of .it) => l4
+li:nth-child(n of .sel) => l2
+li:nth-child(foo) => ERR
+[data-k~=w] => d1
+[data-k~="v1 w"] => -
+[class~=""] => -
+[title="ab cd" i] => s1
+[title="ab cd" s] => ERR
+[title="Ab Cd" s] => ERR
+[type=CHECKBOX] => i1,i2
+[type="checkbox" s] => ERR
+[href="#q"] => a1
+#x\.y => x.y
+.c\:d => x.y
+#\31 23 => 123
+DIV#d1 => d1
+LI => l1,l2,l3,l4
+:is(.it, #p1) + li => l2,l3
+:where(.it, #l1) => l1,l2,l4
+li:not(#l1, .sel) => l3,l4
+p:not(div > p) => -
+p:not(ul > p) => p1,p2
+div:has(> p.x) => d1
+section:has(b) => sc1
+section:has(> b) => sc1
+div:has(+ ul) => d1
+li:has(~ li.sel) => l1
+li:has(.nomatch) => -
+div:has(> a + a) => d1
+em:empty => -
+span:empty => s1
+p:empty => p2
+:checked => i1,o1
+input:disabled => i2,i3
+:disabled => i2,i3,bt1
+:enabled => i1,sl,o1
+:root => root
+:scope > body => b
+#d1 > :first-child => p1
+p:last-of-type => p2
+:lang(en) => d1,p1,p2,s1,e1,i1,i2,i3,bt1,dv1,sl,o1,a1,a2,x.y,123
+:lang(en-us) => d1,p1,p2,s1,e1,i1,i2,i3,bt1,dv1,sl,o1,a1,a2,x.y,123
+:lang(fr) => -
