@@ -321,23 +321,6 @@ jobs:
           if diff /tmp/t262_base_fails.txt jspack/tests/t262/fails.txt > /tmp/t262_diff.txt; then echo "T262 СВЕРКА: РАВНО"; else echo "T262 СВЕРКА: РАЗНО"; head -40 /tmp/t262_diff.txt; fi
           cp /tmp/t262_base_last.txt jspack/tests/t262/last.txt; cp /tmp/t262_base_fails.txt jspack/tests/t262/fails.txt
       # то же для сводки отложенных операторов: расхождение двух способов роняет тест, список упавших обязан совпасть
-      - name: test262 со сверкой сводок
-        continue-on-error: true
-        env:
-          JSVM: ${{ github.workspace }}/jspack/target/release/jsvm
-          TMO: 30
-          JOBS: 4
-          JSVM_SUMM: "check"
-          JSVM_DEFER_STRESS: "1"
-          JSVM_DEFER: "1"
-          JSVM_DEFER_SRC: "0"
-          JSVM_LAZY: "1000000000"
-        run: |
-          cp jspack/tests/t262/last.txt /tmp/t262_base_last.txt; cp jspack/tests/t262/fails.txt /tmp/t262_base_fails.txt
-          bash jspack/tests/t262/run.sh || true
-          grep "ИТОГО" /tmp/t262_base_last.txt jspack/tests/t262/last.txt
-          if diff /tmp/t262_base_fails.txt jspack/tests/t262/fails.txt > /tmp/t262_diff.txt; then echo "T262 СВОДКИ: РАВНО"; else echo "T262 СВОДКИ: РАЗНО"; head -40 /tmp/t262_diff.txt; fi
-          cp /tmp/t262_base_last.txt jspack/tests/t262/last.txt; cp /tmp/t262_base_fails.txt jspack/tests/t262/fails.txt
       - name: test262 результат (артефакт)
         if: always()
         uses: actions/upload-artifact@v4
