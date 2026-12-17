@@ -269,19 +269,19 @@ pub fn parse_complex(s: &str) -> Option<(Complex, u32, u8)> {
                         b += 1;
                     }
                     "nth-child" => {
-                        comp.push(nth(false, false, &arg).unwrap_or(S::Never));
+                        comp.push(nth(false, false, &arg)?);
                         b += 1;
                     }
                     "nth-last-child" => {
-                        comp.push(nth(true, false, &arg).unwrap_or(S::Never));
+                        comp.push(nth(true, false, &arg)?);
                         b += 1;
                     }
                     "nth-of-type" => {
-                        comp.push(nth(false, true, &arg).unwrap_or(S::Never));
+                        comp.push(nth(false, true, &arg)?);
                         b += 1;
                     }
                     "nth-last-of-type" => {
-                        comp.push(nth(true, true, &arg).unwrap_or(S::Never));
+                        comp.push(nth(true, true, &arg)?);
                         b += 1;
                     }
                     "empty" => {
