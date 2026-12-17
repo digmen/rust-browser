@@ -69,6 +69,10 @@ pub trait PageSource {
     fn exit_code(&mut self) -> Option<i32>;
     /// Источник ещё выполняет отправленную команду.
     fn is_busy(&self) -> bool;
+    /// Через сколько пора сделать следующий ход времени (None — не нужен или источник занят).
+    fn next_wake(&self) -> Option<std::time::Duration> {
+        None
+    }
 }
 
 /// Открывает страницу. `sink` вызывается из потока источника для каждого события.

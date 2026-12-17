@@ -16,7 +16,8 @@ use std::process::{Child, ChildStdin, ChildStdout, Command as Process, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Как часто страница получает «ход времени» (таймеры, анимации), когда окно ничего не делает.
+/// Без строки `WAKE` (старый движок) такт идёт как раньше: раз в 500 мс.
+/// С `WAKE` — когда движок попросил (см. `plan_tick`).
 const TICK_EVERY: Duration = Duration::from_millis(500);
 
 /// Сколько ждать ответа на пробное `hover`. Движок, который команду не знает, молчит
@@ -41,6 +42,10 @@ pub struct PipeSource {
     queue: Vec<Command>,
     sent_scroll: f32,
     last_tick: Instant,
+    /// когда отправить следующий такт; None — такт не нужен (движок ничего не ждёт)
+    next_tick: Option<Instant>,
+    /// последняя строка `WAKE` движка (мс; -1 — не нужен); заполняет поток чтения
+    wake: Arc<Mutex<Option<i64>>>,
     hover: HoverSupport,
 }
 
@@ -90,6 +95,16 @@ fn find_jsvm() -> PathBuf {
 }
 
 impl PipeSource {
+    /// Расписание тактов по последней строке `WAKE`: без неё (старый движок) — раз в 500 мс.
+    fn plan_tick(&mut self) {
+        let w = self.wake.lock().ok().and_then(|w| *w);
+        self.next_tick = match w {
+            None => Some(self.last_tick + TICK_EVERY),
+            Some(ms) if ms < 0 => None,
+            Some(ms) => Some(Instant::now() + Duration::from_millis(ms as u64)),
+        };
+    }
+
     pub fn start(
         url: &str,
         viewport: (f64, f64),
@@ -119,7 +134,9 @@ impl PipeSource {
         let stdin = Arc::new(Mutex::new(child.stdin.take().ok_or("у движка нет входа")?));
         let out = child.stdout.take().ok_or("у движка нет выхода")?;
         let answer = stdin.clone();
-        std::thread::spawn(move || read_loop(out, sink, answer, viewport));
+        let wake = Arc::new(Mutex::new(None));
+        let wake_r = wake.clone();
+        std::thread::spawn(move || read_loop(out, sink, answer, viewport, wake_r));
         // пока не пришёл первый кадр, движок занят загрузкой страницы
         Ok(PipeSource {
             child,
@@ -128,6 +145,8 @@ impl PipeSource {
             queue: vec![],
             sent_scroll: 0.0,
             last_tick: Instant::now(),
+            next_tick: None,
+            wake,
             hover: HoverSupport::Unknown,
         })
     }
@@ -158,7 +177,7 @@ impl PageSource for PipeSource {
     }
 
     /// Свободному движку отдаёт по очереди: команды, новую позицию прокрутки, затем
-    /// (раз в полсекунды) ход времени.
+    /// ход времени, когда он подошёл по расписанию движка.
     fn pump(&mut self, scroll: f32) {
         if self.busy {
             if matches!(self.hover, HoverSupport::Probing(t) if t.elapsed() > HOVER_PROBE_WAIT) {
@@ -178,9 +197,13 @@ impl PageSource for PipeSource {
         } else if (scroll - self.sent_scroll).abs() >= 1.0 {
             self.sent_scroll = scroll;
             self.write(&Command::Scroll(scroll));
-        } else if self.last_tick.elapsed() >= TICK_EVERY {
-            self.last_tick = Instant::now();
-            self.write(&Command::Tick(500));
+        } else if self.next_tick.is_some_and(|t| Instant::now() >= t) {
+            // такт несёт реально прошедшее время: виртуальные часы страницы идут вровень с настоящими
+            let now = Instant::now();
+            let ms = now.duration_since(self.last_tick).as_millis().clamp(1, 5000) as u32;
+            self.last_tick = now;
+            self.next_tick = None;
+            self.write(&Command::Tick(ms));
         }
     }
 
@@ -189,6 +212,14 @@ impl PageSource for PipeSource {
             self.hover = HoverSupport::Yes;
         }
         self.busy = false;
+        self.plan_tick();
+    }
+
+    fn next_wake(&self) -> Option<Duration> {
+        if self.busy {
+            return None;
+        }
+        self.next_tick.map(|t| t.saturating_duration_since(Instant::now()))
     }
 
     fn is_busy(&self) -> bool {
@@ -219,7 +250,13 @@ fn digest(f: &crate::protocol::RawFrame) -> u64 {
 
 /// Поток чтения: разбирает сообщения движка; кадр сразу превращается в `Page` (разбор html, стили).
 /// Кадр, ничем не отличающийся от предыдущего, окну не передаётся: сцену заново строить незачем.
-fn read_loop(out: ChildStdout, sink: impl Fn(Event), answer: Arc<Mutex<ChildStdin>>, viewport: (f64, f64)) {
+fn read_loop(
+    out: ChildStdout,
+    sink: impl Fn(Event),
+    answer: Arc<Mutex<ChildStdin>>,
+    viewport: (f64, f64),
+    wake: Arc<Mutex<Option<i64>>>,
+) {
     let mut reader = BufReader::new(out);
     let mut css: HashMap<String, String> = HashMap::new();
     let mut last: Option<u64> = None;
@@ -228,6 +265,11 @@ fn read_loop(out: ChildStdout, sink: impl Fn(Event), answer: Arc<Mutex<ChildStdi
     while let Some(msg) = read_message(&mut reader) {
         match msg {
             Message::Done => sink(Event::Done),
+            Message::Wake(ms) => {
+                if let Ok(mut w) = wake.lock() {
+                    *w = Some(ms);
+                }
+            }
             Message::Prog(p) => sink(Event::Prog(p)),
             Message::Layout(html) => {
                 // раскладка по html движка: ответ уходит в его stdin (мост геометрии, 8A1)

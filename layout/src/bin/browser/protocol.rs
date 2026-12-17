@@ -37,6 +37,8 @@ pub enum Message {
     Prog(Progress),
     /// запрос раскладки от движка: html документа (мост геометрии)
     Layout(String),
+    /// через сколько мс движку нужен следующий такт (-1 — не нужен)
+    Wake(i64),
 }
 
 /// Читает следующее сообщение движка. Непонятные и битые строки пропускаются.
@@ -51,6 +53,9 @@ pub fn read_message(r: &mut impl BufRead) -> Option<Message> {
         let l = line.trim_end();
         if l == "DONE" {
             return Some(Message::Done);
+        }
+        if let Some(ms) = l.strip_prefix("WAKE ").and_then(|x| x.parse::<i64>().ok()) {
+            return Some(Message::Wake(ms));
         }
         if let Some(rest) = l.strip_prefix("PROG ") {
             match parse_progress(rest) {
