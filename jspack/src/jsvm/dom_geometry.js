@@ -70,22 +70,63 @@
     if (this === document.documentElement) return globalThis.innerHeight;
     const r = box(this); return !r || r[14] & INLINE ? 0 : Math.max(0, rnd(r[3] - r[8] - r[10]));
   });
-  // прокручиваемая область: не меньше видимой; по содержимому — только по прямым потомкам (до 64), текст и
-  // вложенные потомки не учитываются (приближение, см. отчёт)
-  function scrollSize(el, vertical) {
-    const cw = vertical ? el.clientHeight : el.clientWidth;
-    if (el === document.documentElement) return cw;
-    const r = box(el); if (!r) return cw;
-    const start = vertical ? r[4] + r[8] : r[5] + r[11];
-    let far = 0, n = 0;
-    for (const c of el.children) {
-      if (++n > 64) break;
-      const cr = box(c); if (!cr || (cr[2] === 0 && cr[3] === 0)) continue;
-      far = Math.max(far, (vertical ? cr[7] : cr[6]) - start);
-    }
-    if (far > 0) far += vertical ? r[12] : r[13];
-    return Math.max(cw, rnd(far));
+  // Прокручиваемая область (CSSOM View, CSS Overflow). Учитываются коробки потомков, выступающие за padding-край
+  // (пустые, ширина или высота 0, не учитываются; их потомки — да). Не учитываются: display:none, position:fixed
+  // (и всё под ним), position:absolute, чей блок содержания вне прокручиваемого элемента, и потомки внутри
+  // промежуточного элемента с overflow hidden/clip/auto/scroll (по каждой оси отдельно). Приближения: текст
+  // сверх коробки и margin не учитываются; overflow и absolute читаются из инлайн-стиля (getComputedStyle пока
+  // его не знает, см. отчёт). Результат кэшируется на версию раскладки: serial геометрии и размер окна.
+  const CLIP = /^(hidden|clip|auto|scroll)$/;
+  const scrollMemo = typeof WeakMap === 'function' ? new WeakMap() : null;
+  // [обрезка по x, обрезка по y] у самого элемента
+  function clipsOf(el) {
+    const sh = css(el, 'overflow').trim().split(/\s+/);
+    const x = css(el, 'overflow-x') || sh[0] || '';
+    const y = css(el, 'overflow-y') || sh[1] || sh[0] || '';
+    return [CLIP.test(x), CLIP.test(y)];
   }
+  // [выступ по y, выступ по x] от начала padding-края элемента r (у документа r = null: от начала страницы)
+  function overflowOf(el, isDoc, r) {
+    const oy = isDoc ? 0 : r[4] + r[8], ox = isDoc ? 0 : r[5] + r[11];
+    let ey = 0, ex = 0;
+    // элементы стека: [узел, блок содержания внутри прокручиваемого, обрезка по x у предков, обрезка по y у предков]
+    const stack = [];
+    if (isDoc) stack.push([el, true, false, false]);
+    else { const cb = (r[14] & POSITIONED) !== 0; for (const c of el.children) stack.push([c, cb, false, false]); }
+    while (stack.length) {
+      const [n, cb, cx, cy] = stack.pop();
+      const b = box(n);
+      const fl = b ? b[14] : 0;
+      if (fl & (NONE | FIXED)) continue;
+      const pos = (fl & POSITIONED) !== 0;
+      if (pos && !cb && css(n, 'position') === 'absolute') continue;
+      if (b && !(fl & CONTENTS) && b[2] > 0 && b[3] > 0) {
+        if (!cy && b[7] - oy > ey) ey = b[7] - oy;
+        if (!cx && b[6] - ox > ex) ex = b[6] - ox;
+      }
+      if (cx && cy || !n.children.length) continue;
+      const [px, py] = clipsOf(n);
+      const kx = cx || px, ky = cy || py;
+      for (const c of n.children) stack.push([c, cb || pos, kx, ky]);
+    }
+    return [ey, ex];
+  }
+  // размеры прокручиваемой области [h, w], кэш по версии: serial геометрии меняется с DOM, фокусом и наведением
+  function scrollBox(el) {
+    const key = __rbGeo(el)[2] + ' ' + globalThis.innerWidth + ' ' + globalThis.innerHeight;
+    const hit = scrollMemo && scrollMemo.get(el);
+    if (hit && hit.k === key) return hit;
+    const isDoc = el === document.documentElement;
+    const r = isDoc ? null : box(el);
+    let ey = 0, ex = 0;
+    if (isDoc || r) [ey, ex] = overflowOf(el, isDoc, r);
+    if (r && ey > 0) ey += r[12];
+    if (r && ex > 0) ex += r[13];
+    const v = { k: key, h: Math.max(el.clientHeight, rnd(ey)), w: Math.max(el.clientWidth, rnd(ex)) };
+    if (scrollMemo) scrollMemo.set(el, v);
+    return v;
+  }
+  function scrollSize(el, vertical) { const v = scrollBox(el); return vertical ? v.h : v.w; }
   defAll('scrollHeight', function () { return scrollSize(this, true); });
   defAll('scrollWidth', function () { return scrollSize(this, false); });
   // scrollTop/scrollLeft: хранимое значение, запись ограничена диапазоном [0, прокрутка - видимая область]
