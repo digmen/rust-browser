@@ -184,6 +184,7 @@ impl App {
             self.forward.clear();
         }
         self.gen += 1;
+        eprintln!("открываю {url}");
         self.url = url.to_string();
         self.scroll = 0.0;
         self.page = None;
@@ -252,6 +253,7 @@ impl App {
             return;
         }
         self.nav_chain.push(next.clone());
+        eprintln!("переход запросила сама страница: {next}");
         self.open_with(&next, !replace, post.as_ref());
     }
 
@@ -357,7 +359,7 @@ impl App {
         }
         if self.page.is_none() {
             let sec = self.opened_at.elapsed().as_secs_f64();
-            eprintln!("страница готова за {sec:.1} с");
+            eprintln!("страница готова за {sec:.1} с: {}", self.url);
             self.load.finish(sec, &self.url);
             self.set_idle();
         }

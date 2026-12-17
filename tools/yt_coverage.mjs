@@ -1,10 +1,18 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+// node tools/yt_coverage.mjs [папка-вывода]   по умолчанию во временной папке: чужой код в репозиторий не кладём
+const OUT = process.argv[2] || join(tmpdir(), 'ytcode');
+mkdirSync(OUT, { recursive: true });
 const prof = mkdtempSync('/tmp/cv-');
 const ch = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  ['--headless=new', `--user-data-dir=${prof}`, '--remote-debugging-port=9335', '--window-size=1100,800', 'about:blank'], { stdio: 'ignore' });
-await new Promise(r => setTimeout(r, 2500));
-const list = await (await fetch('http://127.0.0.1:9335/json')).json();
+  ['--headless=new', `--user-data-dir=${prof}`, '--remote-debugging-port=0', '--window-size=1100,800', 'about:blank'], { stdio: 'ignore' });
+const portFile = join(prof, 'DevToolsActivePort');
+for (let i = 0; i < 100 && !existsSync(portFile); i++) await new Promise(r => setTimeout(r, 200));
+const port = readFileSync(portFile, 'utf8').split('\n')[0];
+await new Promise(r => setTimeout(r, 500));
+const list = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
 const ws = new WebSocket(list.find(t => t.type === 'page').webSocketDebuggerUrl);
 await new Promise(r => ws.onopen = r);
 let id = 0; const pend = {}; const scripts = {};
@@ -27,8 +35,9 @@ for (const s of cov) { if (!scripts[s.scriptId]) continue;
   const mark = new Uint8Array(src.length);
   for (const f of s.functions) for (const r of f.ranges) mark.fill(r.count > 0 ? 1 : 0, r.startOffset, r.endOffset);
   const u = mark.reduce((a, b) => a + b, 0);
-  writeFileSync(`ytcode/${n}.js`, src); writeFileSync(`ytcode/${n}.used`, mark);
+  writeFileSync(join(OUT, `${n}.js`), src); writeFileSync(join(OUT, `${n}.used`), mark);
   console.log(n, (src.length/1048576).toFixed(2), 'MB, выполнялось', (100*u/src.length).toFixed(0)+'%', scripts[s.scriptId].slice(0, 70));
   total += src.length; used += u; n++; }
 console.log('ИТОГО', (total/1048576).toFixed(1), 'MB кода, выполнялось', (used/1048576).toFixed(1), 'MB =', (100*used/total).toFixed(0)+'%');
 ws.close(); ch.kill(); await new Promise(r => setTimeout(r, 800)); rmSync(prof, { recursive: true, force: true });
+console.log('код и карты выполнения:', OUT);

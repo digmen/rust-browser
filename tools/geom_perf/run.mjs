@@ -2,7 +2,8 @@
 // Без зависимостей, Node 22+. Страницы генерирует gen.mjs, поднимать их по http (python3 -m http.server).
 //   node tools/geom_perf/run.mjs ours   <browser> <адрес-папки> <папка-вывода>   замер нашим браузером (--test + --report-json)
 //   node tools/geom_perf/run.mjs chrome <chrome>  <адрес-папки> <папка-вывода>   замер Chrome (headless --dump-dom, тот же скрипт)
-//   node tools/geom_perf/run.mjs table  <папка-вывода-ours> <папка-вывода-chrome> [сверка]  таблица для REPORT.md
+//   node tools/geom_perf/run.mjs table   <папка-вывода-ours> <папка-вывода-chrome>   таблица скорости для REPORT.md
+//   node tools/geom_perf/run.mjs compare <папка-вывода-ours> <папка-вывода-chrome>   расхождения координат с Chrome
 // Сверка (layout/tests/geometry20.html): ours берёт текст из report-json, chrome — из --dump-dom.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
@@ -37,7 +38,9 @@ function ours(bin, base, out) {
     const k = Math.round(t.y);
     byY.set(k, (byY.get(k) || '') + t.t);
   }
-  writeFileSync(join(out, 'geometry20.txt'), [...byY.keys()].sort((x, y) => x - y).map((k) => byY.get(k)).join('\n'));
+  const text = [...byY.keys()].sort((x, y) => x - y).map((k) => byY.get(k)).join('\n');
+  if (!Object.keys(parseGeo(text)).length) throw new Error('в geometry20 нет ни одной строки геометрии (лежит ли geometry20.html в папке страниц?)');
+  writeFileSync(join(out, 'geometry20.txt'), text);
   console.log('ours geometry20: ок');
 }
 
@@ -45,7 +48,7 @@ function chrome(chromeBin, base, out) {
   mkdirSync(out, { recursive: true });
   for (const n of SIZES) {
     const prof = join(out, `.profile-${n}`);
-    const html = execFileSync(chromeBin, ['--headless=new', '--no-sandbox', '--disable-gpu', '--window-size=800,600', `--user-data-dir=${prof}`, '--dump-dom', `${base}/perf_${n}.html`], { encoding: 'utf8', maxBuffer: 64 << 20, timeout: 600000 });
+    const html = execFileSync(chromeBin, ['--headless=new', '--no-sandbox', '--disable-gpu', '--window-size=800,600', `--user-data-dir=${prof}`, '--dump-dom', `${base}/perf_${n}.html`], { encoding: 'utf8', maxBuffer: 64 << 20, timeout: 600000, stdio: ['ignore', 'pipe', 'ignore'] });   // служебный шум Chrome в stderr не нужен
     rmSync(prof, { recursive: true, force: true });
     const r = perfResult(html);
     if (!r) throw new Error(`Chrome: нет результата на perf_${n}`);
@@ -53,7 +56,7 @@ function chrome(chromeBin, base, out) {
     console.log(`chrome perf_${n}: ок`);
   }
   const prof = join(out, '.profile-geo');
-  const html = execFileSync(chromeBin, ['--headless=new', '--no-sandbox', '--disable-gpu', `--user-data-dir=${prof}`, '--window-size=1280,800', '--dump-dom', `${base}/geometry20.html`], { encoding: 'utf8', maxBuffer: 64 << 20, timeout: 600000 });
+  const html = execFileSync(chromeBin, ['--headless=new', '--no-sandbox', '--disable-gpu', `--user-data-dir=${prof}`, '--window-size=1280,800', '--dump-dom', `${base}/geometry20.html`], { encoding: 'utf8', maxBuffer: 64 << 20, timeout: 600000, stdio: ['ignore', 'pipe', 'ignore'] });   // служебный шум Chrome в stderr не нужен
   rmSync(prof, { recursive: true, force: true });
   const m = /<pre id="geo"[^>]*>(.*?)<\/pre>/s.exec(html);
   if (!m) throw new Error('Chrome: нет #geo в geometry20');

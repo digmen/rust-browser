@@ -1,7 +1,7 @@
 // Генератор страниц замера скорости моста геометрии (tools/geom_perf).
 // Страницы без чужого содержимого: N одинаковых блоков, скрипт пишет результат в document.title (JSON).
 // Использование: node tools/geom_perf/gen.mjs <папка-вывода>   (по умолчанию не пишет в репозиторий)
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const SIZES = [100, 1000, 5000];
@@ -61,5 +61,6 @@ if (process.argv[1] && process.argv[1].endsWith('gen.mjs')) {
   if (!out) { console.error('использование: node tools/geom_perf/gen.mjs <папка-вывода>'); process.exit(2); }
   mkdirSync(out, { recursive: true });
   for (const n of SIZES) writeFileSync(join(out, `perf_${n}.html`), page(n));
-  console.log('страницы: ' + SIZES.map((n) => `perf_${n}.html`).join(', ') + ' -> ' + out);
+  copyFileSync(new URL('../../layout/tests/geometry20.html', import.meta.url), join(out, 'geometry20.html'));
+  console.log('страницы: ' + SIZES.map((n) => `perf_${n}.html`).join(', ') + ', geometry20.html -> ' + out);
 }

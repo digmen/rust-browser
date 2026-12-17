@@ -122,7 +122,7 @@ fn open_page(vm: &mut VM, mut cp: Comp, args: &Args, dir: &str, live: bool) {
 }
 
 // Модули объектов браузера jspack/src/jsvm/dom/NN_*.js в порядке имён. Склейка идёт при компиляции (concat! над include_str!):
-// в рантайме строка не копируется. Проверка склейки байт в байт: tools/split_check.sh
+// в рантайме строка не копируется.
 const DOM_JS: &str = concat!(
     include_str!("dom/01_core_nodes.js"),
     include_str!("dom/02_html_elements.js"),
