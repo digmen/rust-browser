@@ -1,5 +1,6 @@
 // эталон вручную: Chrome (headless, снято 17.12), не node. Один и тот же файл гоняется в Chrome и в jsvm.
 var FIX = '<div id="d1" class="a x" data-k="v1 w" lang="en-US"><p id="p1" class="x">t</p><p id="p2"></p><span id="s1" title="Ab Cd"><!-- c --></span><em id="e1"> </em><input id="i1" type="checkbox" checked><input id="i2" type="CHECKBOX" disabled><input id="i3" type="text" disabled><button id="bt1" disabled>x</button><div id="dv1" disabled>y</div><select id="sl"><option id="o1" selected>o</option></select><a id="a1" href="#q">l</a><a id="a2">n</a><div id="x.y" class="c:d"></div><i id="123"></i></div><ul id="ul1"><li id="l1" class="it">1</li><li id="l2" class="it sel">2</li><li id="l3">3</li><li id="l4" class="it">4</li></ul><div id="dw"><section id="sc1"><b id="bb">B</b></section></div><svg id="sv"><linearGradient id="lg"></linearGradient></svg>';
+if (!document.documentElement) { var H = document.createElement('html'); document.appendChild(H); H.appendChild(document.createElement('body')); }
 document.documentElement.setAttribute('id', 'root');
 document.body.innerHTML = FIX;
 document.body.setAttribute('id', 'b');
