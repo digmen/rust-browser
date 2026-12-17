@@ -485,7 +485,9 @@ impl ApplicationHandler<Ev> for App {
         self.check_load_limit();
         self.send_hover();
         self.pump();
-        el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(100)));
+        // ход времени странице нужен к сроку (шаг кадра), иначе окно просыпается раз в 100 мс
+        let poll = self.source.as_ref().and_then(|s| s.next_wake()).map_or(Duration::from_millis(100), |d| d.min(Duration::from_millis(100)));
+        el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + poll));
         if self.scene.is_none() || self.load.recently_done() {
             self.redraw();
         }
