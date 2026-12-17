@@ -141,6 +141,8 @@ function serializeJ(n) {
   if (hoverSet.has(n)) s += ' data-hover=""';
   s += '>';
   if (n[S.ns] === HTML_NS && voidEls.has(n[S.name])) return s;
+  // текст скрипта окну не нужен (раскладка его не показывает и не разбирает): отдаём пустой элемент с атрибутами
+  if (n[S.name] === 'script') return s + '</script>';
   if (n[S.name] === 'template') s += serializeKids(n.content); else for (const c of kidsOf(n)) s += serializeJ(c);
   return s + '</' + n[S.name] + '>';
 }
