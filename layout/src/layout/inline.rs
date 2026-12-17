@@ -199,6 +199,19 @@ pub(super) fn shape_arabic(t: &str) -> String {
     out
 }
 
+/// Содержимое строчного бокса (content area) по метрикам шрифта: как в Chrome, а не по метрикам семейства окна.
+/// Для шрифта по умолчанию (Helvetica/Times-правило, см. `Style::lh`) подъём берётся с той же поправкой +15%,
+/// что и для line-height: normal, поэтому сумма подъёма и спуска совпадает с нормальной высотой строки.
+fn content_area(s: &Style) -> (f32, f32) {
+    if s.fam == crate::layout::FAM_DEFAULT && s.helv {
+        let fs = s.font_size;
+        let d = (fs * 0.230).round();
+        let h = (fs * 0.770).round() + d;
+        return ((fs * 0.770).round() + (h * 0.15 + 0.5).floor(), d);
+    }
+    s.ascent_descent()
+}
+
 /// Строка справа налево: первая буква абзаца арабская.
 fn para_rtl(pcs: &[Pc]) -> bool {
     for p in pcs {
@@ -481,7 +494,7 @@ impl<'a> L<'a> {
                         at_start = false;
                         let th = st[*node].lh();
                         let ty = st[*node].paint_top_for_baseline(base);
-                        let (ca, cd) = st[*node].ascent_descent();
+                        let (ca, cd) = content_area(&st[*node]);
                         if !self.measure {
                             self.texts.push(TextFrag { node: *node, x, y: ty, w: *w, h: th, text: t.clone() });
                         }
@@ -512,7 +525,7 @@ impl<'a> L<'a> {
                     }
                     Pc::Open(k, e) => {
                         open.push(*k);
-                        let (ca, cd) = st[*k].ascent_descent();
+                        let (ca, cd) = content_area(&st[*k]);
                         boxes.entry(*k).or_insert((x, base - ca, x, base + cd));
                         x += e;
                     }
@@ -531,6 +544,9 @@ impl<'a> L<'a> {
         }
         if !self.measure {
             for (k, (x0, y0, x1, y1)) in boxes {
+                // строчный бокс = содержимое + вертикальные поля и рамка (фон и getBoundingClientRect в Chrome их включают)
+                let (_, _, p, b) = self.edges(k, cw);
+                let (y0, y1) = (y0 - p[0] - b[0], y1 + p[2] + b[2]);
                 self.rects[k] = Some(Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
                 self.placed.push(k);
             }
