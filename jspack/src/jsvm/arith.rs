@@ -18,7 +18,13 @@ pub(super) fn binop(op: u32, a: &V, b: &V) -> V {
 pub(super) fn binop_slow(op: u32, a: &V, b: &V) -> V {
     if matches!(a, V::Big(_)) || matches!(b, V::Big(_)) { match big_bin(op, a, b) { Ok(Some(r)) => return r, Err(_) => return V::U, _ => {} } }
     match op {
-        0 => match (a, b) { (V::S(_), _) | (_, V::S(_)) => { let mut s = String::with_capacity(32); push_s(&mut s, a); push_s(&mut s, b); V::S(s.into()) }, _ => V::F(to_n(a) + to_n(b)) },
+        // строки склеиваются сразу в новую строку, без промежуточной копии
+        0 => match (a, b) {
+            (V::S(x), V::S(y)) => V::S(if y.is_empty() { x.clone() } else if x.is_empty() { y.clone() } else { Str::concat(x, y) }),
+            (V::S(x), _) => { let mut t = String::new(); push_s(&mut t, b); V::S(Str::concat(x, &t)) }
+            (_, V::S(y)) => { let mut t = String::new(); push_s(&mut t, a); V::S(Str::concat(&t, y)) }
+            _ => V::F(to_n(a) + to_n(b)),
+        },
         1 => V::F(to_n(a) - to_n(b)), 2 => V::F(to_n(a) * to_n(b)), 3 => V::F(to_n(a) / to_n(b)), 4 => V::F(to_n(a) % to_n(b)),
         41 => V::F(to_n(a).powf(to_n(b))),
         5..=8 => {
@@ -76,7 +82,7 @@ impl VM {
             return binop_slow(op, &pa, &pb);
         }
         if op == 0 && (matches!(a, V::A(_)) || matches!(b, V::A(_))) {
-            let (x, y) = (self.to_str(a), self.to_str(b)); let mut s = String::with_capacity(x.len() + y.len()); s.push_str(&x); s.push_str(&y); return V::S(s.into());
+            let (x, y) = (self.to_str(a), self.to_str(b)); return V::S(Str::concat(&x, &y));
         }
         binop_slow(op, a, b)
     }
