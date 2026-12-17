@@ -240,14 +240,14 @@ impl Comp {
                     if t == "FunctionDeclaration" { if let Some(n) = m.get("id").and_then(|i| i.get("name")).and_then(|n| n.as_str()) { if self.eval_lvl != self.fs.len() && !self.f().strict { self.declare(n); } fd.push(v); } }
                     return;
                 }
-                if t == "VariableDeclaration" && v["kind"] == "var" && self.eval_lvl == self.fs.len() {
-                    // var в нестрогом eval уходит во внешнюю область (или в глобальный объект), своей ячейки не получает
+                // let/const/class и параметр catch объявляет сам блок (enter_block): объявленное здесь на всю функцию
+                // заслоняло бы одноимённую внешнюю переменную выше по тексту.
+                // var в нестрогом eval уходит во внешнюю область (или в глобальный объект), своей ячейки не получает
+                if t == "VariableDeclaration" && (v["kind"] != "var" || self.eval_lvl == self.fs.len()) {
                     for d in m["declarations"].as_array().unwrap() { self.hoist(&d["init"], fd); }
                     return;
                 }
-                if t == "ClassDeclaration" { if let Some(n) = m.get("id").and_then(|i| i.get("name")).and_then(|n| n.as_str()) { self.declare(n); } }
                 if t == "VariableDeclarator" { let mut ns = Vec::new(); pat_names(&m["id"], &mut ns); for n in ns { self.declare(n); } }
-                if t == "CatchClause" && !m["param"].is_null() { let mut ns = Vec::new(); pat_names(&m["param"], &mut ns); for n in ns { self.declare(n); } }
                 for x in m.values() { self.hoist(x, fd); }
             }
             Value::Array(xs) => for x in xs { self.hoist(x, fd); },

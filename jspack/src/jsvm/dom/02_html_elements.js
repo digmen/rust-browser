@@ -520,7 +520,7 @@ function matchPseudo(el, p, scope) {
   switch (p.name) {
     case 'not': return !p.sub.some(g => matchComplex(el, g, g.length - 1, scope));
     case 'is': case 'where': case 'matches': return p.sub.some(g => matchComplex(el, g, g.length - 1, scope));
-    case 'has': return p.sub.some(g => { const gg = g[0].c.scope ? g : [{ c: { scope: true }, comb: null }, { c: g[0].c, comb: ' ' }].concat(g.slice(1)); return hasCands(el, gg[1].comb).some(n => matchComplex(n, gg, gg.length - 1, el)); });
+    case 'has': return p.sub.some(g => { const gg = g[0].c.scope ? g : [{ c: { scope: true }, comb: null }, { c: g[0].c, comb: ' ' }].concat(g.slice(1)); return hasAny(el, gg[1].comb, n => matchComplex(n, gg, gg.length - 1, el)); });
     case 'scope': return el === scope || (scope && scope[S.type] !== 1 && el === document.documentElement);
     case 'root': return el === el[S.doc].documentElement;
     case 'first-child': return elSiblings(el)[0] === el;
@@ -548,11 +548,13 @@ function matchPseudo(el, p, scope) {
       throw selErr(':' + p.name);
   }
 }
-function hasCands(el, rel) {
-  const out = []; const down = n => { for (const k of n[S.kids]) if (k[S.type] === 1) { out.push(k); down(k); } };
-  if (rel === '+' || rel === '~') { const p = el[S.parent]; let after = false; if (p) for (const k of p[S.kids]) { if (k === el) { after = true; continue; } if (after && k[S.type] === 1) { out.push(k); down(k); } } }
-  else down(el);
-  return out;
+// обход с выходом на первом подходящем: список всех потомков не собирается
+function hasAny(el, rel, test) {
+  const down = n => { for (const k of n[S.kids]) if (k[S.type] === 1 && (test(k) || down(k))) return true; return false; };
+  if (rel !== '+' && rel !== '~') return down(el);
+  const p = el[S.parent]; let after = false;
+  if (p) for (const k of p[S.kids]) { if (k === el) { after = true; continue; } if (after && k[S.type] === 1 && (test(k) || down(k))) return true; }
+  return false;
 }
 function matchComplex(el, g, k, scope) {
   if (!matchCompound(el, g[k].c, scope)) return false;

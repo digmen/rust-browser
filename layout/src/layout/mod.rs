@@ -12,6 +12,8 @@ mod ellipsis;
 pub(crate) mod kern {
     use ab_glyph::{Font, FontVec, GlyphId};
     use ttf_parser::gpos::{PairAdjustment, PositioningSubtable};
+    use std::cell::RefCell;
+    use std::collections::HashMap;
     use ttf_parser::{GlyphId as TGlyph, Tag};
 
     /// Тег письменности (script) для символа: кириллица, греческая, остальное — латиница.
@@ -23,10 +25,35 @@ pub(crate) mod kern {
         }
     }
 
+    /// Пара букв: адрес и длина данных шрифта, начало каталога таблиц (там их контрольные суммы), письменность,
+    /// глифы. Одного адреса мало: освобождённый шрифт отдаёт его новому, а каталог у нового другой.
+    type PairKey = (usize, usize, [u8; 32], [u8; 4], u16, u16);
+    const PAIRS_MAX: usize = 20_000;
+    thread_local! {
+        /// Без кэша каждая пара букв заново разбирает весь файл шрифта (`Face::parse`).
+        static PAIRS: RefCell<HashMap<PairKey, i32>> = RefCell::new(HashMap::new());
+    }
+
     /// Кернинг пары `a`, `b` в единицах шрифта (отрицательный — буквы сближаются).
-    /// Без кэша: адрес данных шрифта не годится как ключ (освобождённый шрифт отдаёт адрес новому).
     pub(crate) fn kern_units(f: &FontVec, script: &[u8; 4], a: GlyphId, b: GlyphId) -> i32 {
-        gpos_pair(f.as_slice(), script, a.0, b.0).unwrap_or_else(|| f.kern_unscaled(a, b) as i32)
+        let data = f.as_slice();
+        let mut head = [0u8; 32];
+        if let Some(h) = data.get(12..44) {
+            head.copy_from_slice(h);
+        }
+        let key: PairKey = (data.as_ptr() as usize, data.len(), head, *script, a.0, b.0);
+        if let Some(v) = PAIRS.with(|c| c.borrow().get(&key).copied()) {
+            return v;
+        }
+        let v = gpos_pair(data, script, a.0, b.0).unwrap_or_else(|| f.kern_unscaled(a, b) as i32);
+        PAIRS.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.len() >= PAIRS_MAX {
+                c.clear();
+            }
+            c.insert(key, v);
+        });
+        v
     }
 
     /// Кернинг из GPOS, как у HarfBuzz: только lookup'и feature 'kern' из LangSys нужной письменности

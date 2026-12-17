@@ -137,30 +137,17 @@ impl<'a> Dom<'a> {
 
     /// Кандидаты для :has с ведущим комбинатором: потомки (для ' ' и '>') или соседи справа и их потомки (для '+' и '~').
     fn has_match(&self, rel: u8, cx: &Complex, e: usize) -> bool {
-        fn down(d: &Dom, e: usize, out: &mut Vec<usize>) {
-            for &k in &d.n[e].kids {
-                if d.n[k].is_el() && d.n[k].pseudo == 0 {
-                    out.push(k);
-                    down(d, k, out);
-                }
-            }
-        }
-        let mut cands = vec![];
-        if rel == b'+' || rel == b'~' {
-            let mut after = false;
-            for k in self.siblings(e) {
-                if k == e {
-                    after = true;
-                } else if after {
-                    cands.push(k);
-                    down(self, k, &mut cands);
-                }
-            }
-        } else {
-            down(self, e, &mut cands);
+        // обход с выходом на первом подходящем: список всех потомков не собирается
+        fn down(d: &Dom, e: usize, hit: &dyn Fn(usize) -> bool) -> bool {
+            d.n[e].kids.iter().any(|&k| d.n[k].is_el() && d.n[k].pseudo == 0 && (hit(k) || down(d, k, hit)))
         }
         let last = cx.parts.len() - 1;
-        cands.into_iter().any(|y| self.match_anc(cx, last, y, Some((rel, e))))
+        let hit = |y: usize| self.match_anc(cx, last, y, Some((rel, e)));
+        if rel == b'+' || rel == b'~' {
+            self.siblings(e).skip_while(|&k| k != e).skip(1).any(|k| hit(k) || down(self, k, &hit))
+        } else {
+            down(self, e, &hit)
+        }
     }
 
     fn compound(&self, c: &[S], e: usize) -> bool {
