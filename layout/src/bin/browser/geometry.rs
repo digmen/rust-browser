@@ -108,8 +108,8 @@ mod tests {
         let fonts = layout::layout::Fonts::load();
         let env = layout::css::Env { vw: 800.0, vh: 600.0, dpr: 1.0 };
         let mut cache = layout::StyleCache::new();
-        let before = "<style>.x{width:100px;height:10px}</style><div id=\"q\" class=\"x\"></div>";
-        let after = "<style>.x{width:200px;height:10px}</style><div id=\"q\" class=\"x\"></div>";
+        let before = "<html><head><style>.x{width:100px;height:10px}</style></head><body><div id=\"q\" class=\"x\"></div></body></html>";
+        let after = "<html><head><style>.x{width:200px;height:10px}</style></head><body><div id=\"q\" class=\"x\"></div></body></html>";
         for html in [before, after, before] {
             let p = page(html);
             let full = build(&p, &fonts, 800.0, 600.0, 1.0);

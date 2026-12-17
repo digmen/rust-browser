@@ -324,6 +324,7 @@ language/block-scope/leave/for-loop-block-let-declaration-only-shadows-outer-par
 language/block-scope/leave/for-loop-block-let-declaration-only-shadows-outer-parameter-value-2.js
 language/block-scope/leave/nested-block-let-declaration-only-shadows-outer-parameter-value-1.js
 language/block-scope/leave/nested-block-let-declaration-only-shadows-outer-parameter-value-2.js
+language/block-scope/leave/outermost-binding-updated-in-catch-block-nested-block-let-declaration-unseen-outside-of-block.js
 language/block-scope/leave/try-block-let-declaration-only-shadows-outer-parameter-value-1.js
 language/block-scope/leave/try-block-let-declaration-only-shadows-outer-parameter-value-2.js
 language/block-scope/leave/verify-context-in-finally-block.js
@@ -19179,6 +19180,7 @@ language/statements/for-in/head-expr-expr.js
 language/statements/for-in/head-let-bound-names-dup.js
 language/statements/for-in/head-let-bound-names-in-stmt.js
 language/statements/for-in/head-let-bound-names-let.js
+language/statements/for-in/head-let-destructuring.js
 language/statements/for-in/head-let-fresh-binding-per-iteration.js
 language/statements/for-in/head-lhs-cover-non-asnmt-trgt.js
 language/statements/for-in/head-lhs-cover.js
@@ -19853,6 +19855,7 @@ language/statements/for-of/head-expr-to-obj.js
 language/statements/for-of/head-let-bound-names-dup.js
 language/statements/for-of/head-let-bound-names-in-stmt.js
 language/statements/for-of/head-let-bound-names-let.js
+language/statements/for-of/head-let-destructuring.js
 language/statements/for-of/head-let-fresh-binding-per-iteration.js
 language/statements/for-of/head-let-init.js
 language/statements/for-of/head-lhs-async-dot.js
@@ -20302,6 +20305,7 @@ language/statements/for/head-init-expr-check-empty-inc-empty-syntax.js
 language/statements/for/head-init-var-check-empty-inc-empty-completion.js
 language/statements/for/head-init-var-check-empty-inc-empty-syntax.js
 language/statements/for/head-let-bound-names-in-stmt.js
+language/statements/for/head-let-destructuring.js
 language/statements/for/head-let-fresh-binding-per-iteration.js
 language/statements/for/head-lhs-let.js
 language/statements/for/head-var-bound-names-in-stmt.js
@@ -21304,8 +21308,10 @@ language/statements/switch/cptn-no-dflt-match-fall-thru-abrupt-empty.js
 language/statements/switch/cptn-no-dflt-match-fall-thru-nrml.js
 language/statements/switch/cptn-no-dflt-match-final.js
 language/statements/switch/cptn-no-dflt-no-match.js
+language/statements/switch/scope-lex-class.js
 language/statements/switch/scope-lex-close-case.js
 language/statements/switch/scope-lex-close-dflt.js
+language/statements/switch/scope-lex-const.js
 language/statements/switch/scope-lex-let.js
 language/statements/switch/scope-lex-open-dflt.js
 language/statements/switch/scope-var-none-case.js
@@ -21398,6 +21404,7 @@ language/statements/try/12.14-16.js
 language/statements/try/12.14-3.js
 language/statements/try/12.14-4.js
 language/statements/try/12.14-6.js
+language/statements/try/12.14-7.js
 language/statements/try/12.14-8.js
 language/statements/try/12.14-9.js
 language/statements/try/S12.14_A1.js
@@ -21570,6 +21577,7 @@ language/statements/try/early-catch-duplicates.js
 language/statements/try/early-catch-function.js
 language/statements/try/early-catch-lex.js
 language/statements/try/optional-catch-binding-finally.js
+language/statements/try/optional-catch-binding-lexical.js
 language/statements/try/optional-catch-binding-parens.js
 language/statements/try/optional-catch-binding-throws.js
 language/statements/try/optional-catch-binding.js
