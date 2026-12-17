@@ -63,6 +63,8 @@ pub struct Rule {
     pub decls: Rc<Vec<Decl>>,
     /// ключи (тег, id, класс), которые обязаны быть у предков элемента; для отсева по фильтру Блума
     pub anc: Box<[u64]>,
+    /// ответ зависит только от самого элемента и его предков (нет соседей, :nth-*, :has, :empty)
+    pub local: bool,
 }
 
 pub struct Env {
@@ -100,4 +102,6 @@ pub struct Sheet {
     pub order: u32,
     pub skipped_pe: usize,
     pub bad_sel: usize,
+    /// имена атрибутов, которые спрашивают селекторы
+    pub sig_attrs: Vec<String>,
 }

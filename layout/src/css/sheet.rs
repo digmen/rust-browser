@@ -164,8 +164,46 @@ impl Sheet {
             None => self.any.push(idx),
         }
         let anc = bloom::ancestor_keys(&sel);
-        self.rules.push(Rule { sel, spec, order: self.order, origin, pseudo, decls, anc });
+        let local = self.scan(&sel);
+        self.rules.push(Rule { sel, spec, order: self.order, origin, pseudo, decls, anc, local });
         self.order += 1;
+    }
+
+    /// Собирает имена атрибутов селектора и говорит, смотрит ли он только на элемент и его предков.
+    fn scan(&mut self, sel: &Complex) -> bool {
+        let mut local = sel.combs.iter().all(|c| matches!(c, b' ' | b'>'));
+        for s in sel.parts.iter().flatten() {
+            match s {
+                S::Attr(name, ..) => self.sig_attr(name),
+                S::Lang(_) => self.sig_attr("lang"),
+                S::Not(l) | S::Is(l) => {
+                    for cx in l {
+                        local &= self.scan(cx);
+                    }
+                }
+                S::Nth { .. } | S::Empty => local = false,
+                S::NthOf { of, .. } => {
+                    local = false;
+                    for cx in of {
+                        self.scan(cx);
+                    }
+                }
+                S::Has(l) => {
+                    local = false;
+                    for (_, cx) in l {
+                        self.scan(cx);
+                    }
+                }
+                S::Tag(_) | S::Id(_) | S::Class(_) | S::Root | S::Never | S::Link | S::Checked | S::Disabled | S::Enabled => {}
+            }
+        }
+        local
+    }
+
+    fn sig_attr(&mut self, name: &str) {
+        if !self.sig_attrs.iter().any(|a| a == name) {
+            self.sig_attrs.push(name.to_string());
+        }
     }
 
     pub fn candidates(&self, nd: &Node, out: &mut Vec<u32>) {

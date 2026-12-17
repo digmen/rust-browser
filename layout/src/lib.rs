@@ -149,6 +149,8 @@ fn declare_faces(sheet: &css::Sheet, base: &str) {
 pub struct StyleCache {
     key: Option<u64>,
     sheet: css::Sheet,
+    /// вычисленные стили прошлого прохода по этой таблице
+    cascade: style::CascadeCache,
     /// сколько раз таблицу пришлось разбирать (для замеров и тестов)
     pub parses: usize,
 }
@@ -165,11 +167,23 @@ impl StyleCache {
             // старую таблицу отпускаем до разбора новой: в пике памяти не две таблицы сразу
             self.key = None;
             self.sheet = css::Sheet::default();
+            self.cascade = style::CascadeCache::new();
             self.sheet = sheet(p, env).0;
             self.key = Some(k);
             self.parses += 1;
         }
         &self.sheet
+    }
+
+    /// Таблица стилей и кэш вычисленных стилей к ней.
+    pub fn both(&mut self, p: &Page, env: &css::Env) -> (&css::Sheet, &mut style::CascadeCache) {
+        self.get(p, env);
+        (&self.sheet, &mut self.cascade)
+    }
+
+    /// Счётчики последнего прохода: (посчитано заново, взято из кэша).
+    pub fn counts(&self) -> (usize, usize) {
+        (self.cascade.computed, self.cascade.reused)
     }
 }
 

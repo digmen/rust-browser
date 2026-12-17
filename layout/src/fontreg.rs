@@ -4,6 +4,7 @@
 //! Пока лица нет, семейство пропускается и текст рисуется следующим в `font-family` (как в браузере).
 use ab_glyph::{Font, FontVec};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 /// Первый номер семейства веб-шрифта; системные семейства имеют номера 0…7 (см. `layout::FAM_*`).
@@ -29,6 +30,13 @@ fn reg() -> MutexGuard<'static, Reg> {
     R.get_or_init(|| Mutex::new(Reg::default())).lock().unwrap_or_else(|e| e.into_inner())
 }
 
+static GEN: AtomicU64 = AtomicU64::new(0);
+
+/// Меняется, когда меняется ответ `id_of` или `metrics`: появилось семейство или загрузилось лицо.
+pub fn generation() -> u64 {
+    GEN.load(Ordering::Relaxed)
+}
+
 /// Номер семейства по имени в нижнем регистре, если хотя бы одно его лицо уже загружено.
 pub fn id_of(name: &str) -> Option<u8> {
     let r = reg();
@@ -48,6 +56,7 @@ pub fn declare(family: &str, weight_min: u16, italic: bool, url: &str) {
                 return;
             }
             r.names.push(family.to_string());
+            GEN.fetch_add(1, Ordering::Relaxed);
             r.names.len() - 1
         }
     };
@@ -70,6 +79,7 @@ pub fn put(fam: u8, k: usize, font: FontVec) {
     let f: &'static FontVec = Box::leak(Box::new(font));
     let mut r = reg();
     r.loaded.insert((fam, k), f);
+    GEN.fetch_add(1, Ordering::Relaxed);
     if k == 0 {
         r.metrics.insert(fam, m);
     }

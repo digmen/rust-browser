@@ -15,7 +15,24 @@ pub struct VarScope {
     own: HashMap<String, Option<String>>,
 }
 
+impl std::fmt::Debug for VarScope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("VarScope")
+    }
+}
+
 impl VarScope {
+    /// Те же ли слои переменных (свой и все предковские).
+    pub fn same(&self, o: &VarScope) -> bool {
+        std::ptr::eq(self, o)
+            || self.own == o.own
+                && match (&self.parent, &o.parent) {
+                    (Some(a), Some(b)) => a.same(b),
+                    (None, None) => true,
+                    _ => false,
+                }
+    }
+
     /// Новый слой поверх предка.
     pub fn child(parent: Rc<VarScope>, own: HashMap<String, Option<String>>) -> VarScope {
         VarScope { parent: Some(parent), own }

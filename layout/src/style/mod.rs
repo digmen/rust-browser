@@ -4,6 +4,7 @@
 //! `cascade` — какие объявления победили и наследование; `hints` — атрибуты html, действующие как стили;
 //! `compute` — строки свойств → поля `Style`.
 
+mod cache;
 mod cascade;
 mod compute;
 pub mod effects;
@@ -18,7 +19,8 @@ mod shorthands;
 mod values;
 mod vars;
 
-pub use cascade::{compute_all, INHERITED};
+pub use cache::CascadeCache;
+pub use cascade::{compute_all, style_page, INHERITED};
 pub use gradient::{Dir, Gradient, RSize, Radial};
 pub use grid::{GridDef, Place, Sz, Track, TrackItem};
 pub use outline::Outline;
@@ -200,7 +202,7 @@ pub struct BgPlace {
     pub rep: [u8; 2],
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Style {
     pub display: Disp,
     pub position: Pos,
@@ -306,6 +308,11 @@ pub struct Style {
 }
 
 impl Style {
+    /// Тот же ли это стиль (для сверки кэша с полным пересчётом).
+    pub fn same(&self, o: &Style) -> bool {
+        format!("{self:?}") == format!("{o:?}") && self.custom.same(&o.custom)
+    }
+
     /// Номер лица шрифта (см. `layout::face_of`).
     pub fn face(&self) -> u8 {
         crate::layout::face_with(self.fam, crate::layout::face_of(self.bold, self.italic, self.mono))

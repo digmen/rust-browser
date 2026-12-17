@@ -260,9 +260,7 @@ pub fn build(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32) -> Scene {
 
 /// Сцена страницы с кэшем стилей: css разбирается только когда он или размер окна изменился.
 pub fn build_cached(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, cache: &mut crate::StyleCache) -> Scene {
-    let env = css::Env { vw, vh, dpr };
-    let sheet = cache.get(p, &env);
-    build_with(p, fonts, vw, vh, dpr, sheet)
+    build_cached_view(p, fonts, vw, vh, dpr, cache, &View::default())
 }
 
 /// Вторая половина: дерево + готовая таблица стилей → сцена (каскад, раскладка, рисование).
@@ -280,8 +278,8 @@ pub fn build_view_page(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, view
 /// Сцена с прокруткой страницы и блоков (см. `View`); с кэшем стилей.
 pub fn build_cached_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, cache: &mut crate::StyleCache, view: &View) -> Scene {
     let env = css::Env { vw, vh, dpr };
-    let sheet = cache.get(p, &env);
-    build_view(p, fonts, vw, vh, dpr, sheet, view)
+    let (sheet, cascade) = cache.both(p, &env);
+    build_view_cascade(p, fonts, vw, vh, dpr, sheet, view, cascade)
 }
 
 /// Только геометрия для запроса размеров (мост геометрии): каскад, раскладка и коробки узлов. Рисование
@@ -289,11 +287,21 @@ pub fn build_cached_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, ca
 /// кроме `geo`, пустые. Прокрутки нет (вид по умолчанию), `geo` совпадает с `build_cached` при том же виде.
 /// Таблица стилей передаётся готовой (из кэша), разбор css здесь не повторяется.
 pub fn build_geo(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &css::Sheet) -> Scene {
+    geo_scene(p, fonts, vw, vh, dpr, sheet, &mut style::CascadeCache::new())
+}
+
+/// `build_geo` с кэшем стилей: между запросами заново считается только изменившееся.
+pub fn build_geo_cached(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, cache: &mut crate::StyleCache) -> Scene {
+    let env = css::Env { vw, vh, dpr };
+    let (sheet, cascade) = cache.both(p, &env);
+    geo_scene(p, fonts, vw, vh, dpr, sheet, cascade)
+}
+
+fn geo_scene(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &css::Sheet, cache: &mut style::CascadeCache) -> Scene {
     let t0 = Instant::now();
     let env = css::Env { vw, vh, dpr };
-    let dom_full = style::with_pseudo(&p.dom, sheet);
+    let (dom_full, st) = style::style_page(&p.dom, sheet, &env, cache);
     let dom: &[crate::html::Node] = &dom_full;
-    let st: Vec<Style> = style::compute_all(dom, sheet, &env);
     let t_st = t0.elapsed();
     let mut l = L::new(dom, &st, fonts, vw, vh);
     l.base = p.url.clone();
@@ -368,9 +376,11 @@ pub fn build_geo(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &cs
     if std::env::var_os("GEO_TRACE").is_some() {
         let t_all = t0.elapsed();
         eprintln!(
-            "GEO_TRACE каскад {:.1} мс, раскладка и коробки {:.1} мс, узлов {n}",
+            "GEO_TRACE каскад {:.1} мс, раскладка и коробки {:.1} мс, узлов {n}, стилей заново {}, из кэша {}",
             t_st.as_secs_f64() * 1e3,
-            (t_all - t_st).as_secs_f64() * 1e3
+            (t_all - t_st).as_secs_f64() * 1e3,
+            cache.computed,
+            cache.reused
         );
     }
     Scene {
@@ -391,16 +401,18 @@ pub fn build_geo(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &cs
 
 /// То же, что `build_with`, но с видом страницы: прокрутка влияет на блоки с overflow и на прилипание.
 pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &css::Sheet, view: &View) -> Scene {
+    build_view_cascade(p, fonts, vw, vh, dpr, sheet, view, &mut style::CascadeCache::new())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_view_cascade(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &css::Sheet, view: &View, cache: &mut style::CascadeCache) -> Scene {
     let t0 = Instant::now();
     if let Ok(path) = std::env::var("SNAP_SAVE") {
         let _ = std::fs::write(path, crate::snapshot::to_html(p));
     }
     let env = css::Env { vw, vh, dpr };
-    let dom_full = style::with_pseudo(&p.dom, sheet);
-    crate::memtrace::mark("сцена: дерево с псевдоэлементами");
-    let t_ps = t0.elapsed();
+    let (dom_full, st) = style::style_page(&p.dom, sheet, &env, cache);
     let dom: &[crate::html::Node] = &dom_full;
-    let st: Vec<Style> = style::compute_all(dom, sheet, &env);
     crate::memtrace::mark("сцена: стили вычислены");
     let t_st = t0.elapsed();
     let mut l = L::new(dom, &st, fonts, vw, vh);
@@ -713,7 +725,7 @@ pub fn build_view(p: &Page, fonts: &Fonts, vw: f32, vh: f32, dpr: f32, sheet: &c
     );
     hits.sort_by_key(|x| (x.0, x.1));
     if std::env::var("SCENE_DBG").is_ok() {
-        eprintln!("  фазы: псевдо {:.1} каскад {:.1} раскладка {:.1} сцена {:.1} мс", t_ps.as_secs_f64()*1e3, (t_st-t_ps).as_secs_f64()*1e3, (t_l-t_st).as_secs_f64()*1e3, (t0.elapsed()-t_l).as_secs_f64()*1e3);
+        eprintln!("  фазы: стили {:.1} раскладка {:.1} сцена {:.1} мс", t_st.as_secs_f64()*1e3, (t_l-t_st).as_secs_f64()*1e3, (t0.elapsed()-t_l).as_secs_f64()*1e3);
     }
     crate::memtrace::mark("сцена: коробки и текст готовы");
     Scene { geo, items, texts, h, canvas: root_bg, hits, ids, scrollers, sticky, groups, igrp, tgrp }

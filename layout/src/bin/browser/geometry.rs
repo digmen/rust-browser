@@ -34,7 +34,7 @@ pub fn reply(
     let t1 = Instant::now();
     let scene = STYLES.with(|c| {
         let mut c = c.borrow_mut();
-        let sheet = c.get(&page, &env);
+        c.get(&page, &env);
         if trace {
             eprintln!(
                 "GEO_TRACE разбор HTML {:.1} мс, стили (с кэшем) {:.1} мс",
@@ -42,7 +42,7 @@ pub fn reply(
                 t1.elapsed().as_secs_f64() * 1e3
             );
         }
-        layout::paint::build_geo(&page, f, vw, vh, 1.0, sheet)
+        layout::paint::build_geo_cached(&page, f, vw, vh, 1.0, &mut c)
     });
     let mut out = String::new();
     for (i, n) in page.dom.iter().enumerate() {

@@ -229,6 +229,14 @@ pub(super) fn compute(
 
 thread_local! { static ROOT_FS: std::cell::RefCell<f32> = std::cell::RefCell::new(16.0); }
 
+/// Размер шрифта корня (для `rem`) текущего прохода.
+pub(super) fn root_fs() -> f32 {
+    ROOT_FS.with(|r| *r.borrow())
+}
+pub(super) fn set_root_fs(v: f32) {
+    ROOT_FS.with(|r| *r.borrow_mut() = v);
+}
+
 
 /// Свойства текста: шрифт, цвет, перенос, выравнивание, линии и маркеры. Возвращает контекст единиц для остальных групп.
 fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env: &Env, nd: &Node) -> Ctx {

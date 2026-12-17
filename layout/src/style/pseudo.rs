@@ -4,7 +4,8 @@
 //! в списке детей породившего элемента встаёт первым (before) или последним (after). Если у него есть
 //! текст `content`, под ним создаётся обычный текстовый узел. Стили берутся из правил с `pseudo` 1 или 2.
 
-use crate::css::{Dom, Sheet};
+use super::cache::Matches;
+use crate::css::Sheet;
 use crate::html::Node;
 use std::borrow::Cow;
 
@@ -19,22 +20,25 @@ pub fn expand<'a>(dom: &'a [Node], sheet: &Sheet) -> Cow<'a, [Node]> {
     if !sheet.rules.iter().any(|r| r.pseudo != 0) {
         return Cow::Borrowed(dom);
     }
-    let d = Dom { n: dom };
-    let mut cand = vec![];
-    let chain = d.bloom_chain();
+    let m = super::CascadeCache::off().match_all(dom, sheet);
+    expand_matched(dom, sheet, &m)
+}
+
+/// То же, когда правила элементов уже подобраны.
+pub(super) fn expand_matched<'a>(dom: &'a [Node], sheet: &Sheet, m: &Matches) -> Cow<'a, [Node]> {
     // (элемент, какой псевдоэлемент, текст)
     let mut add: Vec<(usize, u8, String)> = vec![];
     for (e, nd) in dom.iter().enumerate() {
         if !nd.is_el() || NO_PSEUDO.contains(&nd.tag.as_str()) {
             continue;
         }
-        sheet.candidates(nd, &mut cand);
+        let rules = m.of(e);
         for pe in 1..=2u8 {
             // побеждает последнее по приоритету объявление content
             let mut best: Option<((u8, u8, u32, u32), &str)> = None;
-            for &ri in &cand {
+            for &ri in rules {
                 let r = &sheet.rules[ri as usize];
-                if r.pseudo != pe || !d.rule_matches(r, e, &chain) {
+                if r.pseudo != pe {
                     continue;
                 }
                 for dc in r.decls.iter().filter(|dc| dc.name == "content") {
