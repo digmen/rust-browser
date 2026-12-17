@@ -1,0 +1,62 @@
+{
+  "factor": "nocss",
+  "bytes": {
+    "html": 984792,
+    "css": 0
+  },
+  "runs": [
+    {
+      "run": 0,
+      "status": 0,
+      "wall_ms": 5680,
+      "load_ms": 5035.6,
+      "first_frame_ms": 4961.5,
+      "nodes": 2758,
+      "recomputes": 47,
+      "script_ms": 4741,
+      "reads": 47,
+      "rb": 47,
+      "ser": 47,
+      "html": 47,
+      "sink": true
+    },
+    {
+      "run": 1,
+      "status": 0,
+      "wall_ms": 5968,
+      "load_ms": 5329.5,
+      "first_frame_ms": 5271.2,
+      "nodes": 2758,
+      "recomputes": 47,
+      "script_ms": 4994,
+      "reads": 47,
+      "rb": 47,
+      "ser": 47,
+      "html": 47,
+      "sink": true
+    },
+    {
+      "run": 2,
+      "status": 0,
+      "wall_ms": 5060,
+      "load_ms": 4437.1,
+      "first_frame_ms": 4389.9,
+      "nodes": 2758,
+      "recomputes": 47,
+      "script_ms": 4165,
+      "reads": 47,
+      "rb": 47,
+      "ser": 47,
+      "html": 47,
+      "sink": true
+    }
+  ],
+  "median": {
+    "load_ms": 5035.6,
+    "script_ms": 4741,
+    "recomputes": 47,
+    "rb": 47,
+    "ser": 47,
+    "html": 47
+  }
+}

@@ -4,11 +4,15 @@
 //   node tools/geom_perf/run.mjs chrome <chrome>  <адрес-папки> <папка-вывода>   замер Chrome (headless --dump-dom, тот же скрипт)
 //   node tools/geom_perf/run.mjs table   <папка-вывода-ours> <папка-вывода-chrome>   таблица скорости для REPORT.md
 //   node tools/geom_perf/run.mjs compare <папка-вывода-ours> <папка-вывода-chrome>   расхождения координат с Chrome
+//   node tools/geom_perf/run.mjs form <browser> <папка-вывода> <фактор> <прогонов>   синтетическая страница формы YouTube (form.mjs)
+//        фактор: full | nocss | noscripts | noreads; пишет <папка>/<фактор>.json (по каждому прогону и медиана)
+//   node tools/geom_perf/run.mjs form-table <папка-вывода>   таблица «до по фактору» для REPORT.md
 // Сверка (layout/tests/geometry20.html): ours берёт текст из report-json, chrome — из --dump-dom.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { SIZES } from './gen.mjs';
+import { formPage, cssFile, CSS_FILES, NODE_GROUPS, ITEMS, READS } from './form.mjs';
 
 const [mode, a1, a2, a3, a4] = process.argv.slice(2);
 
@@ -113,7 +117,73 @@ function compare(dirOurs, dirChrome) {
   console.log(rows.length > 2 ? rows.join('\n') : 'все поля в пределах 1 px');
 }
 
+// Синтетическая страница формы YouTube. Каждый прогон: отдельный HOME (свой engine.log, без общего кэша),
+// шрифты bundled, GEO_TRACE=1: число строк «пересчёт раскладки» в engine.log = сколько раз окно строило раскладку.
+const FACTORS = {
+  full: { css: true, scripts: true, reads: true },
+  nocss: { css: false, scripts: true, reads: true },
+  noscripts: { css: true, scripts: false, reads: true },
+  noreads: { css: true, scripts: true, reads: false },
+};
+function median(xs) {
+  const v = [...xs].sort((a, b) => a - b);
+  return v[v.length >> 1];
+}
+function formRun(bin, out, factor, runs) {
+  const f = FACTORS[factor];
+  if (!f) throw new Error(`фактор: full | nocss | noscripts | noreads, получено «${factor}»`);
+  mkdirSync(out, { recursive: true });
+  const dir = join(out, `.page-${factor}`);
+  mkdirSync(join(dir, 'css'), { recursive: true });
+  writeFileSync(join(dir, 'page.html'), formPage(f));
+  for (let k = 0; k < CSS_FILES; k++) writeFileSync(join(dir, 'css', `s${k}.css`), cssFile(k));
+  const bytes = { html: readFileSync(join(dir, 'page.html')).length, css: f.css ? CSS_FILES * readFileSync(join(dir, 'css', 's0.css')).length : 0 };
+  const res = [];
+  for (let r = 0; r < runs; r++) {
+    const home = join(out, `.home-${factor}-${r}`);
+    mkdirSync(home, { recursive: true });
+    const rep = join(out, `.rep-${factor}-${r}.json`);
+    const t0 = Date.now();
+    const sp = spawnSync(bin, ['--test', `file://${join(dir, 'page.html')}`, '--viewport', '800x600', '--fonts', 'bundled', '--report-json', rep], {
+      stdio: 'ignore', timeout: 600000, env: { ...process.env, HOME: home, GEO_TRACE: '1' },
+    });
+    const wall = Date.now() - t0;
+    const j = existsSync(rep) ? JSON.parse(readFileSync(rep, 'utf8')) : null;
+    const log = join(home, 'Library/Caches/rust-browser/engine.log');
+    const recomputes = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => l.includes('пересчёт раскладки')).length : -1;
+    const m = j && /^GEOPERF (.*)$/.exec(j.title || '');
+    if (!m) throw new Error(`прогон ${r} (${factor}): нет GEOPERF в title, status=${sp.status} signal=${sp.signal} title=${String(j && j.title).slice(0, 120)}`);
+    const script = JSON.parse(m[1]);
+    res.push({ run: r, status: sp.status, wall_ms: wall, load_ms: j.load_ms, first_frame_ms: j.first_frame_ms, nodes: j.nodes, recomputes, ...script });
+    rmSync(home, { recursive: true, force: true });
+    rmSync(rep, { force: true });
+    console.log(`form ${factor} прогон ${r}: load ${j.load_ms} мс, скрипт ${script.script_ms} мс, пересчётов ${recomputes}`);
+  }
+  rmSync(dir, { recursive: true, force: true });
+  const summary = {
+    factor, bytes, runs: res,
+    median: {
+      load_ms: median(res.map((x) => x.load_ms)), script_ms: median(res.map((x) => x.script_ms)),
+      recomputes: median(res.map((x) => x.recomputes)), rb: median(res.map((x) => x.rb)), ser: median(res.map((x) => x.ser)), html: median(res.map((x) => x.html)),
+    },
+  };
+  writeFileSync(join(out, `${factor}.json`), JSON.stringify(summary, null, 2));
+  return summary;
+}
+function formTable(out) {
+  const lines = ['| фактор | загрузка, мс (медиана) | скрипт с 47 изменениями, мс | пересчётов раскладки | геометрия, вызовов | сериализаций | смен html |', '|---|---|---|---|---|---|---|'];
+  for (const factor of Object.keys(FACTORS)) {
+    const p = join(out, `${factor}.json`);
+    if (!existsSync(p)) { lines.push(`| ${factor} | не замерено | | | | | |`); continue; }
+    const m = JSON.parse(readFileSync(p, 'utf8')).median;
+    lines.push(`| ${factor} | ${m.load_ms} | ${m.script_ms} | ${m.recomputes} | ${m.rb} | ${m.ser} | ${m.html} |`);
+  }
+  console.log(lines.join('\n'));
+}
+
 if (mode === 'ours') ours(a1, a2, a3);
+else if (mode === 'form') formRun(a1, a2, a3, Number(a4 || 3));
+else if (mode === 'form-table') formTable(a1);
 else if (mode === 'chrome') chrome(a1, a2, a3);
 else if (mode === 'table') table(a1, a2);
 else if (mode === 'compare') compare(a1, a2);
