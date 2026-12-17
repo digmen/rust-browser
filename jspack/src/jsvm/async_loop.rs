@@ -200,6 +200,25 @@ impl VM {
         self.gc_cycles(true);
         n
     }
+    // Через сколько мс (виртуального времени) странице нужен следующий такт; -1, если ничего не запланировано.
+    // Таймеры и кадры (rAF) — по времени срабатывания; ожидание сети — не реже NET_WAKE, дальние таймеры — не реже MAX_WAKE.
+    pub(super) fn wake_ms(&self) -> i64 {
+        const NET_WAKE: f64 = 200.0;
+        const MAX_WAKE: f64 = 1000.0;
+        let now = self.lp.clock;
+        let mut next: Option<f64> = None;
+        for t in &self.lp.timers {
+            let d = (t.at - now).max(0.0).min(MAX_WAKE);
+            next = Some(next.map_or(d, |x| x.min(d)));
+        }
+        if self.net_pending() {
+            next = Some(next.map_or(NET_WAKE, |x| x.min(NET_WAKE)));
+        }
+        match next {
+            Some(d) => d.ceil() as i64,
+            None => -1,
+        }
+    }
     // ближайший по времени таймер, который укладывается в предел виртуального времени
     pub(super) fn timer_pick(&self, limit_ms: f64) -> Option<usize> {
         let next = (0..self.lp.timers.len()).min_by(|&a, &b| { let (x, y) = (&self.lp.timers[a], &self.lp.timers[b]); x.at.partial_cmp(&y.at).unwrap().then(prio(x.kind).cmp(&prio(y.kind))).then(x.seq.cmp(&y.seq)) });

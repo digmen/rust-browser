@@ -38,6 +38,8 @@ pub(super) fn serve(vm: &mut VM, h: &V) {
         let _ = o.flush();
     };
     prog("frame", 0, 0);
+    // WAKE до кадра: окно узнаёт, когда нужен первый такт, раньше первого кадра
+    write_wake(vm);
     emit(vm, true);
     let stdin = std::io::stdin();
     loop {
@@ -61,7 +63,7 @@ pub(super) fn serve(vm: &mut VM, h: &V) {
                 100.0,
             ),
             Some("scroll") => ("scrollTo", vec![V::F(num(1))], 300.0),
-            Some("tick") => ("", vec![], num(1).max(16.0)),
+            Some("tick") => ("", vec![], num(1).max(1.0)),
             Some("type") => (
                 "type",
                 vec![V::S(line.splitn(2, ' ').nth(1).unwrap_or("").into())],
@@ -109,13 +111,26 @@ pub(super) fn serve(vm: &mut VM, h: &V) {
         } else {
             0.0
         };
-        vm.event_loop();
+        let ran = vm.event_loop();
         vm.lp.clock = vm.lp.clock.max(vm.lp.limit);
-        emit(vm, call == "click" || call == "key");
+        // такт, на котором страница ничего не выполнила, DOM не меняет: кадр сериализовать незачем
+        if !(call.is_empty() && ran == 0) {
+            emit(vm, call == "click" || call == "key");
+        }
+        write_wake(vm);
         let mut o = std::io::stdout().lock();
         let _ = o.write_all(b"DONE\n");
         let _ = o.flush();
     }
+}
+
+// Строка «WAKE <мс>» перед кадром или DONE: через сколько мс странице нужен следующий такт (-1 — не нужен).
+// Старое окно такие строки пропускает (протокол читает только известные строки).
+fn write_wake(vm: &VM) {
+    use std::io::Write;
+    let mut o = std::io::stdout().lock();
+    let _ = write!(o, "WAKE {}\n", vm.wake_ms());
+    let _ = o.flush();
 }
 
 // Запрос раскладки окну (мост геометрии, этап 8A1). Движок пишет «LAYOUT <байт>» и html документа,
