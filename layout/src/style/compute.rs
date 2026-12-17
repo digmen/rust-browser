@@ -159,7 +159,7 @@ fn grid_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c: &
     // grid-area: «ряд-начало / колонка-начало / ряд-конец / колонка-конец»
     let area: Vec<&str> = get("grid-area").map(|v| v.split('/').map(str::trim).collect()).unwrap_or_default();
     // сокращение (`grid-column: a / b`, `grid-column: имя`) задаёт обе стороны, отдельные `-start` / `-end` их переопределяют
-    let axis = |whole: &str, start: &str, end: &str, area_pair: Option<(&str, &str)>, names: &HashMap<String, Vec<u32>>| -> Place {
+    let axis = |whole: &str, start: &str, end: &str, area_pair: Option<(&str, &str)>, names: &std::collections::BTreeMap<String, Vec<u32>>| -> Place {
         let (mut a, mut b) = match (get(whole), area_pair) {
             (Some(v), _) => match v.split_once('/') {
                 Some((x, y)) => (x.trim().to_string(), y.trim().to_string()),
@@ -177,7 +177,7 @@ fn grid_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c: &
         }
         grid::parse_place(&format!("{} / {}", grid::resolve_line(&a, names, true), grid::resolve_line(&b, names, false)))
     };
-    let no_names: HashMap<String, Vec<u32>> = HashMap::new();
+    let no_names: std::collections::BTreeMap<String, Vec<u32>> = std::collections::BTreeMap::new();
     let col_names = parent.grid.as_ref().map_or(&no_names, |g| &g.col_names);
     let row_names = parent.grid.as_ref().map_or(&no_names, |g| &g.row_names);
     // grid-area: имя — область из grid-template-areas родителя

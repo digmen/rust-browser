@@ -39,10 +39,11 @@ pub struct GridDef {
     pub auto_rows: Vec<Track>,
     pub auto_cols: Vec<Track>,
     /// `grid-template-areas`: имя области → (ряды, колонки)
-    pub areas: std::collections::HashMap<String, (Place, Place)>,
+    // BTreeMap, а не HashMap: проверка кэша стилей сравнивает отладочный вывод, порядок должен быть постоянным
+    pub areas: std::collections::BTreeMap<String, (Place, Place)>,
     /// именованные линии колонок и рядов (`[content-start]`): имя → номера линий с 1
-    pub col_names: std::collections::HashMap<String, Vec<u32>>,
-    pub row_names: std::collections::HashMap<String, Vec<u32>>,
+    pub col_names: std::collections::BTreeMap<String, Vec<u32>>,
+    pub row_names: std::collections::BTreeMap<String, Vec<u32>>,
 }
 
 /// Положение по одной оси: `start` — номер линии с 1 (0 — не задан), `span` — сколько дорожек занимает.
@@ -151,7 +152,7 @@ pub fn parse_tracks(v: &str, c: &Ctx) -> Vec<TrackItem> {
 }
 
 /// `grid-template-areas: "шапка шапка" "меню текст"` → имя области → (ряды, колонки); точка — пустая ячейка.
-pub fn parse_areas(v: &str) -> std::collections::HashMap<String, (Place, Place)> {
+pub fn parse_areas(v: &str) -> std::collections::BTreeMap<String, (Place, Place)> {
     let mut rows: Vec<Vec<String>> = vec![];
     for (i, seg) in v.replace('\'', "\"").split('"').enumerate() {
         if i % 2 == 1 {
@@ -181,7 +182,7 @@ pub fn parse_areas(v: &str) -> std::collections::HashMap<String, (Place, Place)>
 
 /// Имена линий из `grid-template-columns/rows`: `[a] 1fr [b c] 1fr [d]` → a=1, b=2, c=2, d=3.
 /// `repeat(N, …)` с числом разворачивается, `auto-fill/auto-fit` считаются один раз.
-pub fn parse_line_names(v: &str, c: &Ctx) -> std::collections::HashMap<String, Vec<u32>> {
+pub fn parse_line_names(v: &str, c: &Ctx) -> std::collections::BTreeMap<String, Vec<u32>> {
     let mut seq: Vec<String> = vec![];
     for t in tokens(v.trim()) {
         let low = t.to_ascii_lowercase();
@@ -195,7 +196,7 @@ pub fn parse_line_names(v: &str, c: &Ctx) -> std::collections::HashMap<String, V
             seq.push(t.to_string());
         }
     }
-    let mut names: std::collections::HashMap<String, Vec<u32>> = std::collections::HashMap::new();
+    let mut names: std::collections::BTreeMap<String, Vec<u32>> = std::collections::BTreeMap::new();
     let mut line = 1u32;
     for t in &seq {
         if let Some(inner) = t.strip_prefix('[').and_then(|x| x.strip_suffix(']')) {
@@ -211,7 +212,7 @@ pub fn parse_line_names(v: &str, c: &Ctx) -> std::collections::HashMap<String, V
 
 /// Имя линии в `grid-column` / `grid-row` → её номер; число, `span n` и `auto` возвращаются как есть.
 /// Неизвестное имя даёт `auto`. Для начала берётся первая линия с таким именем, для конца — последняя.
-pub fn resolve_line(raw: &str, names: &std::collections::HashMap<String, Vec<u32>>, start: bool) -> String {
+pub fn resolve_line(raw: &str, names: &std::collections::BTreeMap<String, Vec<u32>>, start: bool) -> String {
     let low = raw.trim().to_ascii_lowercase();
     if low.is_empty() || low == "auto" || low.starts_with("span") || low.parse::<i32>().is_ok() {
         return if low.is_empty() { "auto".into() } else { low };
