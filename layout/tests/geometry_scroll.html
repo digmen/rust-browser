@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>geoscroll</title>
+<style>body { margin: 0; font: 10px monospace; }</style>
+</head>
+<body>
+<div id="box"></div>
+<pre id="out" style="margin:0;font:11px monospace;white-space:pre"></pre>
+<script>
+(function () {
+  // Эталон: Chrome (headless, 1280x800), снят на этой же странице. Значения [scrollHeight, scrollWidth].
+  var EXP = {
+    'flat_300': [6000, 1280],
+    'deep_grandchildren': [2000, 1280],
+    'hidden_mid': [100, 1280],
+    'auto_mid': [100, 1280],
+    'scroll_mid': [100, 1280],
+    'fixed_child': [100, 1280],
+    'abs_inside': [190, 1280],
+    'abs_zero_width': [100, 1280],
+    'abs_outside': [100, 1280],
+    'padding_bottom': [165, 1280],
+    'display_none': [100, 1280],
+    'wide_flex': [50, 3000],
+    'hidden_wide': [50, 100],
+    'nested_scroll': [50, 1280],
+    'feed_500': [15000, 1280],
+    'zero_height_parent': [300, 1280],
+    'hidden_root': [300, 1280],
+    'plain_no_overflow': [100, 1280],
+    'after_append_before': [6000, 0],
+    'after_append_after': [6100, 0],
+    'document': [2045, 1280]
+  };
+  var box = document.getElementById('box');
+  function el(parent, css, text) {
+    var d = document.createElement('div');
+    d.style.cssText = css;
+    if (text) d.textContent = text;
+    parent.appendChild(d);
+    return d;
+  }
+  function fill(parent, n, css) { for (var i = 0; i < n; i++) el(parent, css); }
+  var cases = [];
+  function c(name, build) { cases.push([name, build]); }
+  // прокрутка: высота 100 px, overflow:auto, если не сказано иначе
+  function scroller(parent, css) { return el(parent, 'height:100px;overflow:auto;' + (css || '')); }
+
+  c('flat_300', function (p) { var s = scroller(p, 'height:100px'); fill(s, 300, 'height:20px'); return s; });
+  c('deep_grandchildren', function (p) {
+    var s = scroller(p); var w = el(s, 'height:10px'); fill(w, 100, 'height:20px'); return s;
+  });
+  c('hidden_mid', function (p) { var s = scroller(p); var m = el(s, 'overflow:hidden;height:50px'); el(m, 'height:400px'); return s; });
+  c('auto_mid', function (p) { var s = scroller(p); var m = el(s, 'overflow:auto;height:50px'); el(m, 'height:400px'); return s; });
+  c('scroll_mid', function (p) { var s = scroller(p); var m = el(s, 'overflow:scroll;height:50px'); el(m, 'height:400px'); return s; });
+  c('fixed_child', function (p) { var s = scroller(p, 'position:relative'); el(s, 'position:fixed;top:0;height:900px'); el(s, 'height:30px'); return s; });
+  c('abs_inside', function (p) { var s = scroller(p, 'position:relative'); el(s, 'position:absolute;top:150px;width:40px;height:40px'); return s; });
+  c('abs_zero_width', function (p) { var s = scroller(p, 'position:relative'); el(s, 'position:absolute;top:150px;height:40px'); return s; });
+  c('abs_outside', function (p) {
+    var o = el(p, 'position:relative;height:10px');
+    var s = scroller(o); el(s, 'position:absolute;top:500px;width:40px;height:40px'); return s;
+  });
+  c('padding_bottom', function (p) { var s = scroller(p, 'padding-bottom:15px'); el(s, 'height:150px'); return s; });
+  c('display_none', function (p) { var s = scroller(p); el(s, 'display:none;height:900px'); el(s, 'height:30px'); return s; });
+  c('wide_flex', function (p) {
+    var s = el(p, 'width:200px;height:50px;overflow:auto;display:flex');
+    fill(s, 100, 'width:30px;height:10px;flex:none'); return s;
+  });
+  c('hidden_wide', function (p) {
+    var s = el(p, 'width:80px;height:50px;overflow:auto');
+    var m = el(s, 'width:100px;height:20px;overflow:hidden'); el(m, 'width:500px;height:10px'); return s;
+  });
+  c('nested_scroll', function (p) {
+    var s = scroller(p, 'height:20px'); var m = el(s, 'overflow:auto;height:50px'); fill(m, 200, 'height:20px'); return s;
+  });
+  c('feed_500', function (p) { var s = el(p, 'height:600px;overflow:auto'); fill(s, 500, 'height:30px'); return s; });
+  c('zero_height_parent', function (p) { var s = scroller(p); var z = el(s, 'height:0'); el(z, 'height:300px'); return s; });
+  c('hidden_root', function (p) { var s = el(p, 'height:100px;overflow:hidden'); el(s, 'height:300px'); return s; });
+  c('plain_no_overflow', function (p) { var s = scroller(p); el(s, 'height:40px'); return s; });
+
+  var rows = [];
+  for (var i = 0; i < cases.length; i++) {
+    var name = cases[i][0];
+    var holder = el(box, 'position:relative');
+    var s = cases[i][1](holder);
+    var sh = s.scrollHeight, sw = s.scrollWidth;
+    rows.push([name, sh, sw]);
+  }
+  // после изменения DOM: сначала читаем, потом добавляем ребёнок, снова читаем (кэш не должен отдать старое)
+  var f = document.getElementById('box').children[0].firstChild;
+  var ch = f.children;
+  var before = ch.length ? f.scrollHeight : 0;
+  var inv = el(f, 'height:100px');
+  rows.push(['after_append_before', before, 0]);
+  rows.push(['after_append_after', f.scrollHeight, 0]);
+  // корень документа: высота страницы (body без полей)
+  rows.push(['document', document.documentElement.scrollHeight, document.documentElement.scrollWidth]);
+
+  var fails = [], total = 0, text = [];
+  for (var j = 0; j < rows.length; j++) {
+    var r = rows[j];
+    text.push(r[0] + ' ' + r[1] + ' ' + r[2]);
+    if (EXP[r[0]]) {
+      total++;
+      if (EXP[r[0]][0] !== r[1] || EXP[r[0]][1] !== r[2]) fails.push(r[0] + ': ' + r[1] + ',' + r[2] + ' вместо ' + EXP[r[0]].join(','));
+    }
+  }
+  document.getElementById('out').textContent = text.join('\n');
+  var got = {};
+  for (var k = 0; k < rows.length; k++) got[rows[k][0]] = [rows[k][1], rows[k][2]];
+  document.title = 'SCROLLSIZE ' + JSON.stringify({ total: total, fails: fails, got: got });
+})();
+</script>
+</body>
+</html>
