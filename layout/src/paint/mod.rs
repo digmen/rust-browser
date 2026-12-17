@@ -20,4 +20,4 @@ mod text;
 
 pub use image::{keep_loaded_bytes, load_img, natural_size, probe_sizes, resolve, unsized_img_urls, Images, Img};
 pub use raster::{Canvas, Glyphs};
-pub use scene::{build, build_cached, build_cached_view, build_geo, build_view, build_view_page, build_with, inter, rgb, Item, Scene, Scroller, Txt, View};
+pub use scene::{build, build_cached, build_cached_view, build_geo, build_geo_cached, build_view, build_view_page, build_with, inter, rgb, Item, Scene, Scroller, Txt, View};

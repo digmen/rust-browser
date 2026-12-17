@@ -468,6 +468,11 @@ jobs:
         working-directory: layout
         run: cargo test --release --bin browser
 
+      # Модульные тесты самого слоя страницы, в том числе сверка кэша стилей с полным пересчётом
+      - name: Тесты слоя страницы (cargo test --lib)
+        working-directory: layout
+        run: cargo test --release --lib
+
       # Тесты декодирования кодировок страниц (net/src/charset.rs): только свои тесты, остальные тесты net не трогаем
       - name: Тесты кодировок (net)
         if: inputs.scope != 'fast'
