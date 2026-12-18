@@ -7,26 +7,49 @@ pub(super) enum V { U, H, N, B(bool), F(f64), S(Str), A(Rc<RefCell<Vec<V>>>), O(
     Sym(u32), Acc(Rc<(V, V)>), Big(Rc<Bi>) }
 // объект: свойства в порядке добавления, прототип, особый вид; hidden — неперечисляемые ключи
 // свойства объекта: список по порядку добавления; у больших объектов поверх него строится хэш-индекс
+// Указатель на хэш-индекс или, пока индекса нет, 63-битный «фильтр» ключей (ничего не стоит по памяти: те же 8 Б).
+// Младший бит 1 = фильтр (бит ключа k стоит на месте 1 + k % 63), 0 = указатель на Box<FxHashMap>. Нуля не бывает.
+pub(super) struct Idx(usize);
+impl Idx {
+    pub(super) const EMPTY: Idx = Idx(1);
+    #[inline(always)] fn bit(k: u32) -> usize { 1usize << (1 + k as usize % (usize::BITS as usize - 1)) }
+    #[inline(always)] pub(super) fn map(&self) -> Option<&FxHashMap<u32, u32>> { if self.0 & 1 == 0 { Some(unsafe { &*(self.0 as *const FxHashMap<u32, u32>) }) } else { None } }
+    #[inline(always)] fn map_mut(&mut self) -> Option<&mut FxHashMap<u32, u32>> { if self.0 & 1 == 0 { Some(unsafe { &mut *(self.0 as *mut FxHashMap<u32, u32>) }) } else { None } }
+}
+impl Default for Idx { fn default() -> Idx { Idx::EMPTY } }
+impl Drop for Idx { fn drop(&mut self) { if self.0 & 1 == 0 { drop(unsafe { Box::from_raw(self.0 as *mut FxHashMap<u32, u32>) }); } } }
+// свойства объекта: список по порядку добавления; у больших объектов поверх него строится хэш-индекс
 #[derive(Default)]
-pub(super) struct Props { pub(super) v: Vec<(u32, V)>, pub(super) idx: Option<Box<FxHashMap<u32, u32>>> }
+pub(super) struct Props { pub(super) v: Vec<(u32, V)>, pub(super) idx: Idx }
 impl std::ops::Deref for Props { type Target = Vec<(u32, V)>; fn deref(&self) -> &Vec<(u32, V)> { &self.v } }
 impl Props {
     pub(super) const BIG: usize = 24;
-    pub(super) fn from_vec(v: Vec<(u32, V)>) -> Props { let mut p = Props { v, idx: None }; p.reindex(); p }
-    pub(super) fn reindex(&mut self) { self.idx = if self.v.len() >= Self::BIG { Some(Box::new(self.v.iter().enumerate().map(|(i, x)| (x.0, i as u32)).collect())) } else { None }; }
-    #[inline] pub(super) fn pos(&self, k: u32) -> Option<usize> { match &self.idx { Some(m) => m.get(&k).map(|&i| i as usize), None => self.v.iter().position(|x| x.0 == k) } }
+    pub(super) fn from_vec(v: Vec<(u32, V)>) -> Props { let mut p = Props { v, idx: Idx::EMPTY }; p.reindex(); p }
+    pub(super) fn reindex(&mut self) {
+        self.idx = if self.v.len() >= Self::BIG { Idx(Box::into_raw(Box::new(self.v.iter().enumerate().map(|(i, x)| (x.0, i as u32)).collect::<FxHashMap<u32, u32>>())) as usize) }
+        else { Idx(self.v.iter().fold(1usize, |a, x| a | Idx::bit(x.0))) };
+    }
+    #[inline] pub(super) fn pos(&self, k: u32) -> Option<usize> {
+        let w = self.idx.0;
+        if w & 1 == 0 { return self.idx.map().and_then(|m| m.get(&k).map(|&i| i as usize)); }
+        if w & Idx::bit(k) == 0 { return None; }
+        self.v.iter().position(|x| x.0 == k)
+    }
     #[inline] pub(super) fn at(&self, k: u32) -> Option<&(u32, V)> { self.pos(k).map(|i| &self.v[i]) }
     #[inline] pub(super) fn at_mut(&mut self, k: u32) -> Option<&mut (u32, V)> { match self.pos(k) { Some(i) => Some(&mut self.v[i]), None => None } }
     // значение по номеру места (ключ менять нельзя)
     #[inline] pub(super) fn val_mut(&mut self, i: usize) -> &mut V { &mut self.v[i].1 }
-    pub(super) fn push(&mut self, x: (u32, V)) { let n = self.v.len() as u32; let k = x.0; self.v.push(x); match &mut self.idx { Some(m) => { m.insert(k, n); } None => if self.v.len() == Self::BIG { self.reindex(); } } }
+    pub(super) fn push(&mut self, x: (u32, V)) {
+        let n = self.v.len() as u32; let k = x.0; self.v.push(x);
+        match self.idx.map_mut() { Some(m) => { m.insert(k, n); } None => { if self.v.len() == Self::BIG { self.reindex(); } else { self.idx.0 |= Idx::bit(k); } } }
+    }
     pub(super) fn retain(&mut self, f: impl FnMut(&(u32, V)) -> bool) { self.v.retain(f); self.reindex(); }
-    // убрать ключ, порядок остальных не меняется; индекс правим на месте, без пересборки
+    // убрать ключ, порядок остальных не меняется; индекс правим на месте, без пересборки (фильтр только «грязнеет» — это безопасно)
     pub(super) fn remove_key(&mut self, k: u32) {
         let Some(i) = self.pos(k) else { return };
         let last = i + 1 == self.v.len();
         let old = self.v.remove(i);
-        if let Some(m) = &mut self.idx { m.remove(&k); if !last { for x in m.values_mut() { if *x as usize > i { *x -= 1; } } } }
+        if let Some(m) = self.idx.map_mut() { m.remove(&k); if !last { for x in m.values_mut() { if *x as usize > i { *x -= 1; } } } }
         drop(old);
     }
 }

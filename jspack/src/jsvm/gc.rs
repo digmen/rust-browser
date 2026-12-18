@@ -149,7 +149,7 @@ impl VM {
             }
             let n = view(t);
             match &*n {
-                N::O(o) => { if let Ok(mut b) = o.try_borrow_mut() { go += 1; let props = std::mem::take(&mut b.props.v); b.props.idx = None; let pr = std::mem::replace(&mut b.proto, V::N); let k = std::mem::replace(&mut b.kind, Kind::Plain); trash.push((props, pr, k)); } }
+                N::O(o) => { if let Ok(mut b) = o.try_borrow_mut() { go += 1; let props = std::mem::take(&mut b.props.v); b.props.idx = Idx::EMPTY; let pr = std::mem::replace(&mut b.proto, V::N); let k = std::mem::replace(&mut b.kind, Kind::Plain); trash.push((props, pr, k)); } }
                 N::F(f) => { gf += 1; trash_s.push(std::mem::take(unsafe { &mut *f.s.get() })); }
                 N::C(_) => { gc += 1; }
             }

@@ -30,14 +30,16 @@ pub(super) fn repair(seq: &mut Vec<u32>, mark: &mut Vec<u32>, nterm: u32) -> Vec
 }
 
 pub(super) struct Code { pub(super) seq: Vec<u32>, pub(super) rules: Vec<(u32, u32)>, pub(super) base: u32, pub(super) ins: Vec<Ins> }
-pub(super) struct Cur { pub(super) pos: u32, pub(super) sp: usize, pub(super) st: [u32; 64] }
+pub(super) struct Cur { pub(super) pos: u32, pub(super) sp: usize, pub(super) st: [std::mem::MaybeUninit<u32>; 64] }
 impl Code {
     #[inline(always)]
     pub(super) fn next(&self, c: &mut Cur) -> u32 {
-        let mut s = if c.sp > 0 { c.sp -= 1; c.st[c.sp] } else { let s = self.seq[c.pos as usize]; c.pos += 1; s };
+        // глубина правил проверена при сжатии (< 60), номера правил — по построению внутри списка; читаем только то, что сами записали
+        let mut s = if c.sp > 0 { c.sp -= 1; unsafe { c.st.get_unchecked(c.sp).assume_init() } } else { let s = self.seq[c.pos as usize]; c.pos += 1; s };
         while s >= self.base {
-            let (a, b) = self.rules[(s - self.base) as usize];
-            c.st[c.sp] = b; c.sp += 1; s = a;
+            let (a, b) = unsafe { *self.rules.get_unchecked((s - self.base) as usize) };
+            unsafe { c.st.get_unchecked_mut(c.sp).write(b); }
+            c.sp += 1; s = a;
         }
         s
     }

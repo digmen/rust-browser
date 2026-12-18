@@ -164,7 +164,7 @@ impl VM {
     }
     pub(super) fn run_in(&mut self, fid: u32, slots: *mut V, env: Option<&Rc<Frame>>, this: &V, me: Option<&Rc<Frame>>) -> V {
         let f: &FnRt = unsafe { &**self.fns.as_ptr().add(fid as usize) }; let code: &Code = unsafe { &*(&*self.segs[f.seg as usize] as *const Code) }; let ins = &code.ins[..];
-        let mut c = Cur { pos: f.start, sp: 0, st: [0; 64] };
+        let mut c = Cur { pos: f.start, sp: 0, st: [std::mem::MaybeUninit::uninit(); 64] };
         let tok = self.tok; self.tok += 1;
         let mut handlers: Vec<(u32, usize)> = Vec::new();
         // родительский конструктор вернул свой объект: дальше this — он (так делает Polymer для <template>)
@@ -213,7 +213,10 @@ impl VM {
                 Op::LLSetElemP => { let o = pop!(); let (k, v) = unsafe { (&*slots.add(a as usize), &*slots.add(b as usize)) }; let v = v.clone(); sync!(); self.set_elem_fast(&o, k, v); check_set!() }
                 Op::SetPropP => { let v = pop!(); let o = pop!(); sync!(); self.set_prop(&o, a, v); check_set!() }
                 Op::LLGetElem => { let (o, k) = unsafe { (&*slots.add(a as usize), &*slots.add(b as usize)) }; sync!(); let v = self.get_elem_fast(o, k); check!(); push!(v) }
-                Op::LGetProp => { let o = unsafe { &*slots.add(a as usize) }; sync!(); let v = self.get_prop(o, b); check!(); if matches!(v, V::U) { let o = o.clone(); self.priv_brand(&o, b); check!(); } push!(v) }
+                Op::LGetProp => { let o = unsafe { &*slots.add(a as usize) };
+                    // быстрый путь: собственное свойство-данные обычного объекта
+                    if let V::O(m) = o { if let Ok(mb) = unsafe { m.try_borrow_unguarded() } { if let Some((_, v)) = mb.props.at(b) { if !matches!(v, V::Acc(_) | V::U) { let r = v.clone(); push!(r); continue; } } } }
+                    sync!(); let v = self.get_prop(o, b); check!(); if matches!(v, V::U) { let o = o.clone(); self.priv_brand(&o, b); check!(); } push!(v) }
                 Op::Bin => { let b = pop!(); let x = last!(); if a == 0 && matches!(x, V::S(_)) && self.str_append(code, &c, x, &b, slots, env) { drop_v(b); continue; } let r = bin!(a, &*x, &b); set_v(x, r); drop_v(b) }
                 Op::Un => {
                     let x = pop!();
@@ -240,7 +243,9 @@ impl VM {
                 Op::JFK => { if !truthy(last!()) { jump!(a) } else { drop_v(pop!()) } }
                 Op::JTK => { if truthy(last!()) { jump!(a) } else { drop_v(pop!()) } }
                 Op::JNK => { if !matches!(last!(), V::U | V::N) { jump!(a) } else { drop_v(pop!()) } }
-                Op::GetProp => { let o = pop!(); sync!(); let v = self.get_prop(&o, a); check!(); if matches!(v, V::U) { self.priv_brand(&o, a); check!(); } push!(v) }
+                Op::GetProp => {
+                    { let x = last!(); let r = if let V::O(m) = &*x { match unsafe { m.try_borrow_unguarded() } { Ok(mb) => match mb.props.at(a) { Some((_, v)) if !matches!(v, V::Acc(_) | V::U) => Some(v.clone()), _ => None }, Err(_) => None } } else { None }; if let Some(r) = r { set_v(x, r); continue; } }
+                    let o = pop!(); sync!(); let v = self.get_prop(&o, a); check!(); if matches!(v, V::U) { self.priv_brand(&o, a); check!(); } push!(v) }
                 Op::SetProp => { let v = pop!(); let o = pop!(); sync!(); self.set_prop(&o, a, v.clone()); check_set!(); push!(v) }
                 Op::GetElem => {
                     let k = pop!(); let o = pop!();
@@ -365,7 +370,7 @@ impl VM {
                     let li = raw.rfind('/').unwrap();
                     push!(V::Re(Rc::new(ReObj { pat: raw[1..li].into(), flags: raw[li + 1..].into(), comp: cell, last: std::cell::Cell::new(0), lraw: Default::default(), lro: Default::default(), obj: Default::default() })))
                 }
-                Op::NewObj => push!(V::O(Rc::new(RefCell::new(Obj { props: Props { v: Vec::with_capacity(a as usize), idx: None }, proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Hidden::new() })))),
+                Op::NewObj => push!(V::O(Rc::new(RefCell::new(Obj { props: Props { v: Vec::with_capacity(a as usize), idx: Idx::EMPTY }, proto: self.pr.object.clone(), kind: Kind::Plain, hidden: Hidden::new() })))),
                 Op::InitProp if b == 1 => {
                     // приватное поле или метка приватных методов: повторное добавление и нерасширяемый объект — TypeError
                     let v = pop!(); let o = last!().clone(); sync!();

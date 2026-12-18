@@ -77,6 +77,16 @@ impl VM {
         }
     }
     pub(super) fn lookup(&mut self, mut p: V, k: u32, recv: &V) -> V {
+        // быстрый обход цепочки обычных объектов по голым указателям (без счёта ссылок на каждом шаге); цепочку держит `p`, пока мы тут, и код не выполняется
+        if let V::O(m0) = &p {
+            let mut cur: *const RefCell<Obj> = Rc::as_ptr(m0);
+            for _ in 0..10000 {
+                let mb = unsafe { &*cur }.borrow();
+                if let Some((_, v)) = mb.props.at(k) { if matches!(v, V::Acc(_)) { break; } return v.clone(); }
+                if let Kind::Proxy(_) = &mb.kind { break; }
+                match &mb.proto { V::O(n) => cur = Rc::as_ptr(n), V::N | V::U => return V::U, _ => break }
+            }
+        }
         for _ in 0..10000 {
             let nx = match &p {
                 V::O(m) => {

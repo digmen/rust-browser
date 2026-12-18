@@ -79,7 +79,7 @@ impl VM {
                         c.cat("Obj: заголовок Rc<RefCell<Obj>>").add(16 + size_of::<RefCell<Obj>>());
                         let pc = ob.props.v.capacity() * size_of::<(u32, V)>();
                         if pc > 0 { c.cat("Obj: свойства (Vec<(u32,V)>)").add(pc); }
-                        if let Some(ix) = &ob.props.idx { c.cat("Obj: хэш-индекс свойств").addp(&[size_of::<FxHashMap<u32, u32>>(), hm::<u32, u32>(ix.capacity())]); }
+                        if let Some(ix) = ob.props.idx.map() { c.cat("Obj: хэш-индекс свойств").addp(&[size_of::<FxHashMap<u32, u32>>(), hm::<u32, u32>(ix.capacity())]); }
                         if !ob.hidden.is_empty() { c.cat("Obj: hidden").addp(&[24, ob.hidden.len() * 4]); }
                         c.obj_kinds[ki].addq(16 + size_of::<RefCell<Obj>>() + pc);
                         c.caps[ob.props.v.capacity().min(31)] += 1; c.props_slots += ob.props.v.capacity(); c.props_used += ob.props.v.len();
