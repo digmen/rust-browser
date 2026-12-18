@@ -237,6 +237,14 @@ impl Drop for PipeSource {
         if let Ok(mut s) = self.stdin.lock() {
             let _ = writeln!(s, "quit");
         }
+        // после quit движок дописывает кэш кода на диск и выходит сам; ждём не дольше двух секунд, потом убираем
+        let t0 = std::time::Instant::now();
+        while t0.elapsed() < std::time::Duration::from_millis(2000) {
+            if matches!(self.child.try_wait(), Ok(Some(_))) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

@@ -104,7 +104,7 @@ fn open_page(vm: &mut VM, mut cp: Comp, args: &Args, dir: &str, live: bool) {
     let n = vm.event_loop();
     // --after file.js: свой код после загрузки (проверки состояния страницы)
     if let Some(p) = args.opt("--after") { if let Err(m) = vm.run_source(&std::fs::read_to_string(&p).unwrap(), "after", false) { eprintln!("--after: {}", m); } vm.event_loop(); }
-    if args.flag("--serve") { serve(vm, &h); return; }
+    if args.flag("--serve") { serve(vm, &h); cc_flush(); return; } // окно закрыто командой quit: дописать кэш кода и выйти
     let kr = vm.ks("report"); let f = vm.get_prop(&h, kr);
     let rep = vm.invoke(f, h.clone(), 0);
     vm.miss_attach(&rep);
