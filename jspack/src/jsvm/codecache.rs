@@ -451,21 +451,41 @@ pub(super) fn cc_load(ukey: u64, text: &str) -> Option<Unit> {
     u
 }
 
-pub(super) fn cc_store(ukey: u64, u: &Unit, text: &str) {
-    let Some(dir) = cc_dir() else { return };
-    static INIT: std::sync::Once = std::sync::Once::new();
-    INIT.call_once(|| { let _ = std::fs::create_dir_all(dir); cc_sweep(dir); });
-    let p = ser(u);
+// запись на диск идёт в отдельном потоке: основной поток только копирует запись в очередь
+type Job = (u64, Unit, u64, u64);
+static WQ: std::sync::Mutex<Option<(std::sync::mpsc::Sender<Job>, std::thread::JoinHandle<()>)>> = std::sync::Mutex::new(None);
+fn write_job(dir: &std::path::Path, (ukey, u, tl, th): Job) {
+    let p = ser(&u);
     let mut out = Vec::with_capacity(p.len() + 36);
     out.extend_from_slice(MAGIC);
-    out.extend_from_slice(&(text.len() as u64).to_le_bytes());
-    out.extend_from_slice(&hash64(text.as_bytes(), 0x0fed_cba9_8765_4321).to_le_bytes());
+    out.extend_from_slice(&tl.to_le_bytes());
+    out.extend_from_slice(&th.to_le_bytes());
     out.extend_from_slice(&(p.len() as u64).to_le_bytes());
     out.extend_from_slice(&hash64(&p, 99).to_le_bytes());
     out.extend_from_slice(&p);
     let fin = path_of(dir, ukey);
     let tmp = dir.join(format!("{:016x}.{}.tmp", ukey, std::process::id()));
     if std::fs::write(&tmp, &out).is_ok() { if std::fs::rename(&tmp, &fin).is_ok() { STORED.fetch_add(1, AO::Relaxed); } else { let _ = std::fs::remove_file(&tmp); } }
+}
+pub(super) fn cc_store(ukey: u64, u: &Unit, text: &str) {
+    let Some(dir) = cc_dir() else { return };
+    let job: Job = (ukey, u.clone(), text.len() as u64, hash64(text.as_bytes(), 0x0fed_cba9_8765_4321));
+    let mut g = WQ.lock().unwrap();
+    if g.is_none() {
+        let (tx, rx) = std::sync::mpsc::channel::<Job>();
+        let d = dir.clone();
+        let h = std::thread::spawn(move || {
+            let _ = std::fs::create_dir_all(&d); cc_sweep(&d);
+            for j in rx { write_job(&d, j); }
+        });
+        *g = Some((tx, h));
+    }
+    if let Some((tx, _)) = g.as_ref() { let _ = tx.send(job); }
+}
+// дождаться записи всего, что в очереди (в конце работы страницы)
+pub(super) fn cc_flush() {
+    let w = WQ.lock().unwrap().take();
+    if let Some((tx, h)) = w { drop(tx); let _ = h.join(); }
 }
 
 // место под кэш ограничено: раз в час, если больше предела (JSVM_CODE_CACHE_MB, по умолчанию 768), удаляются самые старые записи
