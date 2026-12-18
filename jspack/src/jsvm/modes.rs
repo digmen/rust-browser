@@ -118,6 +118,7 @@ fn open_page(vm: &mut VM, mut cp: Comp, args: &Args, dir: &str, live: bool) {
     eprintln!("страница: объекты браузера {:.0} мс, разбор и скрипты {:.0} мс, всего {:.0} мс; скриптов без ошибок {}, с ошибкой {}; задач из очереди {}; исходник {} байт, перевод {:.0} мс, выполнение {:.0} мс, сеть {:.0} мс за {} запросов",
         tp, tl - tp, t0.elapsed().as_secs_f64() * 1000.0, vm.host.ok, vm.host.failed.len(), n, vm.host.src_bytes, vm.host.t_compile, vm.host.t_exec, vm.host.t_fetch, vm.host.n_fetch);
     eprintln!("  перевод по шагам, мс: разбор {} · в JSON {} · из JSON {} · команды {} · сжатие {}", PT[0].load(std::sync::atomic::Ordering::Relaxed) / 1000, PT[1].load(std::sync::atomic::Ordering::Relaxed) / 1000, PT[2].load(std::sync::atomic::Ordering::Relaxed) / 1000, PT[3].load(std::sync::atomic::Ordering::Relaxed) / 1000, PT[4].load(std::sync::atomic::Ordering::Relaxed) / 1000);
+    if cc_stat_on() { eprintln!("{}", cc_stat_line()); }
     for f in &vm.host.failed { eprintln!("  ошибка: {}", f.chars().take(200).collect::<String>()); }
 }
 
@@ -165,7 +166,9 @@ let pt = parse_tree_opt(&psrc, if lz { 1 } else if stress { 1 << 30 } else { 0 }
 DEFER_OK.store(false, std::sync::atomic::Ordering::Relaxed);
 let Some(v) = pt else { eprintln!("необработанное исключение: SyntaxError: {}", LAST_ERR.lock().unwrap()); std::process::exit(1); };
 EARLY.store(false, std::sync::atomic::Ordering::Relaxed);
+cp.ukey = if cc_check() { cc_key(&psrc, 0) } else { 0 };
 let (pfid, top) = load_script(vm, cp, &v, plain, nofuse, st);
+cp.ukey = 0;
 drop(v); cp.cur_src = None; cp.slice = false; mem_dbg("loaded");
 if !cp.bad.is_empty() || !cp.unsup.is_empty() { eprintln!("предупреждение: не поддержано: {:?} {:?}", cp.bad, cp.unsup); }
 let (mut src_bytes, mut yt_nodes, mut yt_files) = (0usize, 0usize, 0usize);

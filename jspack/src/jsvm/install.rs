@@ -61,21 +61,52 @@ pub(super) struct Stat {
 pub(super) fn load_script(vm: &mut VM, cp: &mut Comp, tree: &Value, plain: bool, nofuse: bool, st: &mut Stat) -> (u32, Vec<(String, u32)>) {
     for i in cp.strs.len()..vm.keys.len() { let s = vm.keys[i].clone(); cp.str_id.insert(s.clone(), i as u32); cp.strs.push(s); }
     let f0 = cp.fns.len();
+    // кэш кода: счётчики имён берутся от ключа скрипта, чтобы имена не зависели от того, что переводилось раньше
+    let c0 = (cp.tmp, cp.ncls, cp.npriv);
+    let saved = cp.cc_enter();
     let t = Instant::now(); let pfid = cp.func(tree, true); pt_add(3, t);
+    cp.cc_leave(saved);
     let top: Vec<(String, u32)> = cp.last_top.iter().map(|&(k, x)| (cp.strs[k as usize].to_string(), x)).collect();
-    install(vm, cp, f0, plain, nofuse, st);
+    let want_store = cp.ukey != 0 && cc_store_on();
+    let check = cc_check();
+    if (want_store || check) && f0 == 0 {
+        sync_tables(vm, cp);
+        let b = build(cp, f0, plain, nofuse, st);
+        let unit = capture(cp, &b, &CapCtx { old: Vec::new(), fbase: cp.fn_base as u32, root: pfid }, &top);
+        if let Some(u) = unit {
+            if check && cp.ukey != 0 { cc_check_fresh(cp, tree, &u, c0, plain, nofuse); }
+            if want_store { if let Some(t) = cp.cur_src.as_deref() { cc_store(cp.ukey, &u, t); } }
+            if check {
+                // проверка: исполнитель получает программу не из перевода, а из записи, как при чтении кэша
+                cp.fns = Vec::new(); cp.class_src.clear(); cp.lazies.clear();
+                let ctx = LinkCtx { src: cp.cur_src.clone().unwrap_or_else(|| Rc::from("")), slice: cp.slice, old: Vec::new() };
+                return link(vm, cp, &u, &ctx).expect("кэш кода: запись не подключилась");
+            }
+        } else if cp.ukey != 0 { for (_, l) in cp.lazies.iter_mut() { l.ukey = 0; } }
+        commit(vm, cp, b);
+    } else {
+        if cp.ukey != 0 { for (_, l) in cp.lazies.iter_mut() { l.ukey = 0; } }
+        install(vm, cp, f0, plain, nofuse, st);
+    }
     (pfid, top)
 }
 
 // вектор точной ёмкости: shrink_to_fit у mimalloc не трогает блок, пока тот больше половины прежнего
 pub(super) fn exact<T: Copy>(v: Vec<T>) -> Vec<T> { if v.capacity() > v.len() + v.len() / 32 + 1 { let mut n = Vec::with_capacity(v.len()); n.extend_from_slice(&v); n } else { v } }
 
-// подключить переведённые функции cp.fns[f0..] к исполнителю: общие таблицы, склейка, сжатие отдельным куском
-pub(super) fn install(vm: &mut VM, cp: &mut Comp, f0: usize, plain: bool, nofuse: bool, st: &mut Stat) {
+// общие таблицы исполнителя догоняют таблицы переводчика: ключи, константы
+pub(super) fn sync_tables(vm: &mut VM, cp: &Comp) {
     for i in vm.keys.len()..cp.strs.len() { let k = vm.key(cp.strs[i].clone()); debug_assert_eq!(k as usize, i); }
     for k in &cp.consts[vm.consts.len()..] { vm.consts.push(match k { KC::F(f) => V::F(*f), KC::S(s) => V::S(s.clone()), KC::Big(b) => V::Big(Rc::new(Bi::from(*b))) }); }
     vm.re_lit.resize(vm.consts.len(), None);
     vm.gcache.resize(vm.keys.len(), u32::MAX);
+}
+
+// результат сборки: всё, что нужно исполнителю от переведённых функций, пока ещё не подключённое
+pub(super) struct Built { pub(super) rts: Vec<FnRt>, pub(super) code: Code }
+
+// склейка, общая таблица команд, сжатие; переводчик остаётся нетронутым, кроме списка функций (команды из него уходят)
+pub(super) fn build(cp: &mut Comp, f0: usize, plain: bool, nofuse: bool, st: &mut Stat) -> Built {
     if !nofuse { for f in cp.fns[f0..].iter_mut() { fuse(f); fuse(f); fuse(f); } }
     let mut tid: FxHashMap<Ins, u32> = FxHashMap::default(); let mut ins: Vec<Ins> = Vec::new();
     let (mut seq, mut mark) = (Vec::new(), Vec::new());
@@ -88,16 +119,16 @@ pub(super) fn install(vm: &mut VM, cp: &mut Comp, f0: usize, plain: bool, nofuse
         }
     }
     let n_ins = seq.len();
-    st.all_ins += n_ins; if vm.segs.is_empty() { st.prog_ins = n_ins; }
+    st.all_ins += n_ins; if st.prog_ins == 0 && st.all_ins == n_ins { st.prog_ins = n_ins; }
     st.plain_bytes += seq.iter().map(|&t| varint(t)).sum::<usize>();
     let nterm = ins.len() as u32;
     let t = Instant::now(); let rules = if plain { Vec::new() } else { repair(&mut seq, &mut mark, nterm) }; pt_add(4, t);
     let mut pos_of: FxHashMap<u32, u32> = FxHashMap::default();
     for (p, &m) in mark.iter().enumerate() { if m != u32::MAX { pos_of.insert(m, p as u32); } }
-    let seg = vm.segs.len() as u32;
+    let mut rts = Vec::with_capacity(cp.fns.len() - f0);
     for (f, &s0) in cp.fns[f0..].iter().zip(&starts) {
-        vm.fns.push(Box::new(FnRt { arrow: f.arrow, seg, start: pos_of[&(s0 as u32)], nslots: f.nslots, nparams: f.nparams, leaf: !f.code.iter().any(|x| x.op == Op::Closure || x.op == Op::EvalCall), args_slot: f.args_slot, sloppy: f.sloppy, strict: f.strict, flen: f.flen, rest: f.rest, name: f.name, kind: f.kind, early: f.code.iter().any(|x| x.op == Op::GenStart), lazy: false,
-            labels: f.labels.iter().map(|&l| pos_of[&((s0 + l as usize) as u32)]).collect() }));
+        rts.push(FnRt { arrow: f.arrow, seg: u32::MAX, start: pos_of[&(s0 as u32)], nslots: f.nslots, nparams: f.nparams, leaf: !f.code.iter().any(|x| x.op == Op::Closure || x.op == Op::EvalCall), args_slot: f.args_slot, sloppy: f.sloppy, strict: f.strict, flen: f.flen, rest: f.rest, name: f.name, kind: f.kind, early: f.early, lazy: false,
+            labels: f.labels.iter().map(|&l| pos_of[&((s0 + l as usize) as u32)]).collect() });
         // команды уже лежат в сжатом куске; исходный список больше не нужен
     }
     for f in cp.fns[f0..].iter_mut() { f.code = Vec::new(); f.labels = Vec::new(); }
@@ -111,9 +142,23 @@ pub(super) fn install(vm: &mut VM, cp: &mut Comp, f0: usize, plain: bool, nofuse
         d[i] = 1 + g(a, &d).max(g(b, &d)); st.depth = st.depth.max(d[i]);
     }
     assert!(st.depth < 60, "правила слишком глубокие для курсора");
-    vm.segs.push(Box::new(code));
+    Built { rts, code }
+}
+
+// подключить собранное к исполнителю
+pub(super) fn commit(vm: &mut VM, cp: &mut Comp, b: Built) {
+    let seg = vm.segs.len() as u32;
+    for mut r in b.rts { r.seg = seg; vm.fns.push(Box::new(r)); }
+    vm.segs.push(Box::new(b.code));
     // переведённые функции живут в исполнителе; их описания в переводчике больше не нужны (fid считается от fn_base)
     cp.fn_base += cp.fns.len(); cp.fns = Vec::new();
     for (fid, t) in cp.class_src.drain(..) { vm.host.fn_text.insert(fid, t); }
     for (fid, info) in cp.lazies.drain(..) { vm.fns[fid as usize].lazy = true; vm.host.lazy.insert(fid, info); }
+}
+
+// подключить переведённые функции cp.fns[f0..] к исполнителю: общие таблицы, склейка, сжатие отдельным куском
+pub(super) fn install(vm: &mut VM, cp: &mut Comp, f0: usize, plain: bool, nofuse: bool, st: &mut Stat) {
+    sync_tables(vm, cp);
+    let b = build(cp, f0, plain, nofuse, st);
+    commit(vm, cp, b);
 }

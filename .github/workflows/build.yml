@@ -132,6 +132,18 @@ jobs:
           TMO: 60
           JSVM_LAZY: "1"
         run: bash jspack/tests/run.sh -v 131 132
+      # Кэш кода: те же тесты, но программа берётся из записи (после двойного перевода и сверки); результаты обязаны совпасть.
+      - name: Кэш кода (проверка записи и чтения)
+        env:
+          TMO: 600
+          JSVM_LAZY: "1"
+        run: |
+          bash jspack/tests/run.sh -v > /tmp/cc_off.txt 2>&1 || true
+          JSVM_CC_CHECK=1 bash jspack/tests/run.sh -v > /tmp/cc_on.txt 2>&1 || true
+          grep "тестов пройдено" /tmp/cc_off.txt /tmp/cc_on.txt || true
+          grep -a "кэш кода" /tmp/cc_on.txt | head -20 || true
+          if diff /tmp/cc_off.txt /tmp/cc_on.txt > /tmp/cc_diff.txt; then echo "КЭШ КОДА: РАВНО"; else echo "КЭШ КОДА: РАЗНО"; head -60 /tmp/cc_diff.txt; exit 1; fi
+        shell: bash
       # Проверка отложенных операторов: те же тесты, но все операторы тел функций строятся из арены по требованию.
       # Сравнивается с прогоном с теми же настройками, но без откладывания; результаты обязаны совпасть.
       - name: Тесты движка с отложенными операторами (сверка)
@@ -204,6 +216,8 @@ jobs:
           JSVM: ${{ github.workspace }}/jspack/target/release/jsvm
           TMO: 10
           JOBS: 4
+          # кэш кода: каждый тест идёт через запись и подключение из записи; расхождение с чистым переводом роняет тест
+          JSVM_CC_CHECK: "1"
         run: |
           mkdir -p results
           bash jspack/tests/t262/run.sh --all --shard "${{ matrix.shard }}/8" --out "$GITHUB_WORKSPACE/results/raw" 2>&1 | tail -30 || true

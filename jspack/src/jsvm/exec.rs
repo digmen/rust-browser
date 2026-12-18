@@ -13,27 +13,63 @@ impl VM {
         } else { "(" };
         let w: Rc<str> = format!("{}{})", head, text).into();
         let thr = self.host.lazy_thr;
-        let tree = parse_tree_opt(&w, thr, true);
-        let mut node: Option<&Value> = tree.as_ref().and_then(|t| t["body"].get(0)).map(|s| &s["expression"]);
-        while let Some(n) = node { if ty(n) == "ParenthesizedExpression" { node = Some(&n["expression"]) } else { break } }
-        let Some(node) = node.filter(|n| is_fn(ty(n))) else { self.host.comp = Some(cp); return };
-        // вложенные отложенные функции берут срезы того же текста w, он живёт, пока живы они
-        cp.cur_src = Some(w.clone()); cp.cur_shift = 0; cp.slice = false;
-        // стек областей имён: от самой внешней к ближайшей
-        let mut chain = Vec::new(); let mut sc = Some(info.scope.clone());
-        while let Some(x) = sc { sc = x.parent.clone(); chain.push(x); }
-        let saved = std::mem::take(&mut cp.fs);
-        for x in chain.into_iter().rev() {
-            cp.fs.push(FnC { strict: x.strict, arrow: x.arrow, sc: x, nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, rest: false, kind: 0 });
+        // области имён вокруг функции: от ближайшей к самой внешней
+        let mut chain_old: Vec<Rc<Scope>> = Vec::new(); let mut sc0 = Some(info.scope.clone());
+        while let Some(x) = sc0 { sc0 = x.parent.clone(); chain_old.push(x); }
+        let mut nfid_hit: Option<u32> = None;
+        if info.ukey != 0 && !cc_check() {
+            if let Some(u) = cc_load(info.ukey, &w) {
+                let lc = LinkCtx { src: w.clone(), slice: false, old: chain_old.clone() };
+                nfid_hit = link(self, &mut cp, &u, &lc).map(|r| r.0);
+            }
         }
-        if info.strict { if let Some(f) = cp.fs.last_mut() { f.strict = true; } }
-        for i in cp.strs.len()..self.keys.len() { let s = self.keys[i].clone(); cp.str_id.insert(s.clone(), i as u32); cp.strs.push(s); }
-        let f0 = cp.fns.len();
-        let nfid = cp.func(node, false);
-        cp.fs = saved; cp.cur_src = None;
-        let mut stat = std::mem::take(&mut self.host.stat);
-        install(self, &mut cp, f0, false, false, &mut stat);
-        self.host.stat = stat;
+        let nfid = if let Some(n) = nfid_hit { n } else {
+            let tree = parse_tree_opt(&w, thr, true);
+            let mut node: Option<&Value> = tree.as_ref().and_then(|t| t["body"].get(0)).map(|s| &s["expression"]);
+            while let Some(n) = node { if ty(n) == "ParenthesizedExpression" { node = Some(&n["expression"]) } else { break } }
+            let Some(node) = node.filter(|n| is_fn(ty(n))) else { self.host.comp = Some(cp); return };
+            // вложенные отложенные функции берут срезы того же текста w, он живёт, пока живы они
+            cp.cur_src = Some(w.clone()); cp.cur_shift = 0; cp.slice = false;
+            // стек областей имён: от самой внешней к ближайшей
+            let saved = std::mem::take(&mut cp.fs);
+            for x in chain_old.iter().cloned().rev() {
+                cp.fs.push(FnC { strict: x.strict, arrow: x.arrow, sc: x, nslots: 0, nparams: 0, code: Vec::new(), labels: Vec::new(), loops: Vec::new(), tries: Vec::new(), pending: Vec::new(), args_slot: u32::MAX, rest: false, kind: 0 });
+            }
+            if info.strict { if let Some(f) = cp.fs.last_mut() { f.strict = true; } }
+            for i in cp.strs.len()..self.keys.len() { let s = self.keys[i].clone(); cp.str_id.insert(s.clone(), i as u32); cp.strs.push(s); }
+            let f0 = cp.fns.len();
+            let uk = info.ukey;
+            cp.ukey = uk;
+            let sv = cp.cc_enter();
+            let nfid = cp.func(node, false);
+            cp.cc_leave(sv);
+            cp.ukey = 0;
+            cp.fs = saved; cp.cur_src = None;
+            let mut stat = std::mem::take(&mut self.host.stat);
+            let (want, check) = (uk != 0 && cc_store_on(), uk != 0 && cc_check());
+            let mut nfid = nfid;
+            if (want || check) && f0 == 0 {
+                sync_tables(self, &mut cp);
+                let b = build(&mut cp, f0, false, false, &mut stat);
+                let unit = capture(&cp, &b, &CapCtx { old: chain_old.clone(), fbase: cp.fn_base as u32, root: nfid }, &[]);
+                match unit {
+                    Some(u) => {
+                        if want { cc_store(uk, &u, &w); }
+                        if check {
+                            cp.fns = Vec::new(); cp.class_src.clear(); cp.lazies.clear();
+                            let lc = LinkCtx { src: w.clone(), slice: false, old: chain_old.clone() };
+                            nfid = link(self, &mut cp, &u, &lc).expect("кэш кода: запись отложенной функции не подключилась").0;
+                        } else { commit(self, &mut cp, b); }
+                    }
+                    None => { for (_, l) in cp.lazies.iter_mut() { l.ukey = 0; } commit(self, &mut cp, b); }
+                }
+            } else {
+                if uk != 0 { for (_, l) in cp.lazies.iter_mut() { l.ukey = 0; } }
+                install(self, &mut cp, f0, false, false, &mut stat);
+            }
+            self.host.stat = stat;
+            nfid
+        };
         let nf = &self.fns[nfid as usize];
         let (seg, start, nslots, nparams, leaf, args_slot, sloppy, rest, kind) = (nf.seg, nf.start, nf.nslots, nf.nparams, nf.leaf, nf.args_slot, nf.sloppy, nf.rest, nf.kind); let (strict, flen, arrow, early) = (nf.strict, nf.flen, nf.arrow, nf.early);
         let labels = nf.labels.clone();

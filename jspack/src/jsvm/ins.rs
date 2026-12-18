@@ -3,6 +3,7 @@ use super::*;
 
 // ---------- команды ----------
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(u8)]
 pub(super) enum Op {
     Undef, Null, True, False, Int, Const, Load, Store, Tee, LoadUp, StoreUp, TeeUp, Bin, Un, ToNum, Inc, Dec,
     Jmp, JF, JT, JFK, JTK, JNK, GetProp, SetProp, GetElem, SetElem, UpdProp, UpdElem, Dup, Dup2, Pop,
@@ -11,6 +12,8 @@ pub(super) enum Op {
     // склеенные пары
     LL, LBin, IBin, BinJF, IncL, DecL, LBinJF, IBinJF, SetElemP, SetPropP, LLGetElem, LGetProp, LLSetElemP, UGetProp,
 }
+// команда по номеру (чтение кэша кода): номера идут подряд до последней команды в списке
+pub(super) fn op_from(x: u8) -> Option<Op> { if x <= Op::UGetProp as u8 { Some(unsafe { std::mem::transmute::<u8, Op>(x) }) } else { None } }
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct Ins { pub(super) op: Op, pub(super) a: u32, pub(super) b: u32 }
 

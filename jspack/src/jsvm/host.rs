@@ -449,7 +449,28 @@ impl VM {
             !with_value && _name != "Function",
             std::sync::atomic::Ordering::Relaxed,
         );
-        let pt = parse_tree_opt(src, thr, false);
+        // кэш кода: готовый перевод страницы с прошлого открытия (только обычные скрипты)
+        let uk = if !with_value && _name != "Function" && cc_any() && src.len() >= CC_MIN {
+            cc_key(src, thr)
+        } else {
+            0
+        };
+        let mut hit: Option<(u32, Vec<(String, u32)>)> = None;
+        if uk != 0 && !cc_check() {
+            if let Some(u) = cc_load(uk, src) {
+                let lc = LinkCtx {
+                    src: cp.cur_src.clone().unwrap_or_else(|| Rc::from("")),
+                    slice: cp.slice,
+                    old: Vec::new(),
+                };
+                hit = link(self, &mut cp, &u, &lc);
+            }
+        }
+        let pt = if hit.is_some() {
+            Some(Value::Null)
+        } else {
+            parse_tree_opt(src, thr, false)
+        };
         DEFER_OK.store(false, std::sync::atomic::Ordering::Relaxed);
         EVAL_GLOBAL.store(0, std::sync::atomic::Ordering::Relaxed);
         EVAL_EARLY.store(ee, std::sync::atomic::Ordering::Relaxed);
@@ -488,7 +509,14 @@ impl VM {
             );
         }
         let mut stat = std::mem::take(&mut self.host.stat);
-        let (pfid, top) = load_script(self, &mut cp, &tree, false, false, &mut stat);
+        let (pfid, top) = if let Some(h) = hit {
+            h
+        } else {
+            cp.ukey = uk;
+            let r = load_script(self, &mut cp, &tree, false, false, &mut stat);
+            cp.ukey = 0;
+            r
+        };
         cp.cur_src = None;
         cp.slice = false;
         self.host.stat = stat;
