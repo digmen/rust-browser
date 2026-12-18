@@ -520,4 +520,4 @@ pub(super) static mut OPC: [u64; 128] = [0; 128];
 pub(super) static mut PS: [u64; 32] = [0; 32];
 #[inline(always)] pub(super) fn ps(i: usize, n: u64) { unsafe { PS[i] += n; } }
 impl Drop for VM { fn drop(&mut self) { if let Some(l) = self.miss_line() { eprintln!("{}", l); }
-    if std::env::var("JSVM_OPSTAT").is_ok() { unsafe { let o: Vec<String> = OPC.iter().enumerate().filter(|(_, n)| **n > 0).map(|(i, n)| format!("{}:{}", i, n)).collect(); eprintln!("OPSTAT {}", o.join(" ")); let p: Vec<String> = PS.iter().enumerate().filter(|(_, n)| **n > 0).map(|(i, n)| format!("{}:{}", i, n)).collect(); eprintln!("PSTAT {}", p.join(" ")); } } } }
+    if std::env::var("JSVM_OPSTAT").is_ok() { unsafe { let oc = OPC; let pc = PS; let o: Vec<String> = oc.iter().enumerate().filter(|(_, n)| **n > 0).map(|(i, n)| format!("{}:{}", i, n)).collect(); eprintln!("OPSTAT {}", o.join(" ")); let p: Vec<String> = pc.iter().enumerate().filter(|(_, n)| **n > 0).map(|(i, n)| format!("{}:{}", i, n)).collect(); eprintln!("PSTAT {}", p.join(" ")); } } } }
