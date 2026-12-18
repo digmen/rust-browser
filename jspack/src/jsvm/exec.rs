@@ -93,6 +93,7 @@ impl VM {
                 if self.st.len() + ns + 65536 > self.st.capacity() { self.st.truncate(base); return self.throw_err(2, "Maximum call stack size exceeded"); }
                 let argsv = if asl != u32::MAX { Some(arr(self.st[base..].to_vec())) } else { None };
                 let restv = if fr.rest { Some(arr(if n > np { self.st[base + np..].to_vec() } else { Vec::new() })) } else { None };
+                super::exec::ps(if fr.leaf { 13 } else { 14 }, 1);
                 if fr.leaf {
                     // функция без вложенных функций: её ячейки живут прямо на общем стеке, без выделения памяти
                     if n > np { self.st.truncate(base + np) }
@@ -119,7 +120,7 @@ impl VM {
                 }
                 r
             }
-            V::Nat(nat) => { let args: Vec<V> = self.st.drain(base..).collect(); self.native(nat, this, &args, nt) }
+            V::Nat(nat) => { super::exec::ps(15, 1); let args: Vec<V> = self.st.drain(base..).collect(); self.native(nat, this, &args, nt) }
             V::O(ref o) if nt && matches!(o.borrow().kind, Kind::NatD(..)) => { self.st.truncate(base); self.throw_err(1, "function is not a constructor") }
             V::O(ref o) => {
                 let k = match &o.borrow().kind { Kind::Fn(n) => Some(Ok(*n)), Kind::Bound(b) => Some(Err(b.clone())), Kind::NatD(b) => { self.cur_data = Some(b.1.clone()); Some(Ok(b.0)) } _ => None };
@@ -193,6 +194,7 @@ impl VM {
         loop {
             let t = code.next(&mut c);
             let Ins { op, a, b } = unsafe { *ins.get_unchecked(t as usize) };
+            unsafe { OPC[op as usize] += 1; }
             match op {
                 Op::Int => push!(V::F(a as f64)),
                 Op::Load => { let v = unsafe { (*slots.add(a as usize)).clone() }; push!(v) }
@@ -514,4 +516,8 @@ fn break_frame_cycle(fr: Rc<Frame>) -> Option<Vec<V>> {
 }
 
 // в конце работы (VM освобождается при нормальном выходе) — строка MISS в stderr
-impl Drop for VM { fn drop(&mut self) { if let Some(l) = self.miss_line() { eprintln!("{}", l); } } }
+pub(super) static mut OPC: [u64; 128] = [0; 128];
+pub(super) static mut PS: [u64; 32] = [0; 32];
+#[inline(always)] pub(super) fn ps(i: usize, n: u64) { unsafe { PS[i] += n; } }
+impl Drop for VM { fn drop(&mut self) { if let Some(l) = self.miss_line() { eprintln!("{}", l); }
+    if std::env::var("JSVM_OPSTAT").is_ok() { unsafe { let o: Vec<String> = OPC.iter().enumerate().filter(|(_, n)| **n > 0).map(|(i, n)| format!("{}:{}", i, n)).collect(); eprintln!("OPSTAT {}", o.join(" ")); let p: Vec<String> = PS.iter().enumerate().filter(|(_, n)| **n > 0).map(|(i, n)| format!("{}:{}", i, n)).collect(); eprintln!("PSTAT {}", p.join(" ")); } } } }

@@ -20,6 +20,7 @@ impl VM {
     }
     pub(super) fn get_prop(&mut self, o: &V, k: u32) -> V {
         let prev = std::mem::replace(&mut self.dbg_key, k);
+        match o { V::O(_) => super::exec::ps(6, 1), V::A(_) => super::exec::ps(7, 1), V::S(_) => super::exec::ps(8, 1), V::C(_) => super::exec::ps(9, 1), _ => super::exec::ps(10, 1) }
         match o {
             V::O(m) => {
                 let r = { let mb = m.borrow(); mb.props.at(k).map(|(_, v)| v.clone()) };
@@ -77,7 +78,9 @@ impl VM {
         }
     }
     pub(super) fn lookup(&mut self, mut p: V, k: u32, recv: &V) -> V {
+        super::exec::ps(11, 1);
         for _ in 0..10000 {
+            super::exec::ps(12, 1);
             let nx = match &p {
                 V::O(m) => {
                     let mb = m.borrow();

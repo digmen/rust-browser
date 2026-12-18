@@ -14,7 +14,7 @@ impl Props {
     pub(super) const BIG: usize = 24;
     pub(super) fn from_vec(v: Vec<(u32, V)>) -> Props { let mut p = Props { v, idx: None }; p.reindex(); p }
     pub(super) fn reindex(&mut self) { self.idx = if self.v.len() >= Self::BIG { Some(Box::new(self.v.iter().enumerate().map(|(i, x)| (x.0, i as u32)).collect())) } else { None }; }
-    #[inline] pub(super) fn pos(&self, k: u32) -> Option<usize> { match &self.idx { Some(m) => m.get(&k).map(|&i| i as usize), None => self.v.iter().position(|x| x.0 == k) } }
+    #[inline] pub(super) fn pos(&self, k: u32) -> Option<usize> { super::exec::ps(0, 1); match &self.idx { Some(m) => { super::exec::ps(1, 1); m.get(&k).map(|&i| i as usize) }, None => { let r = self.v.iter().position(|x| x.0 == k); match r { Some(i) => { super::exec::ps(2, 1); super::exec::ps(3, i as u64 + 1) } None => { super::exec::ps(4, 1); super::exec::ps(5, self.v.len() as u64) } } r } } }
     #[inline] pub(super) fn at(&self, k: u32) -> Option<&(u32, V)> { self.pos(k).map(|i| &self.v[i]) }
     #[inline] pub(super) fn at_mut(&mut self, k: u32) -> Option<&mut (u32, V)> { match self.pos(k) { Some(i) => Some(&mut self.v[i]), None => None } }
     // значение по номеру места (ключ менять нельзя)
