@@ -84,13 +84,13 @@ impl<'s> Serializer for &'s mut TS {
     type SequenceSerializer = TSeq<'s>;
     fn include_ts_fields(&self) -> bool { false }
     fn ranges(&self) -> bool { false }
-    fn serialize_struct(self) -> TStruct<'s> { TStruct { ts: self, e: Vec::with_capacity(6), ty: None, dec: false } }
+    fn serialize_struct(self) -> TStruct<'s> { TStruct { ts: self, e: Vec::with_capacity(6), ty: None, dec: false, sp: None } }
     fn serialize_sequence(self) -> TSeq<'s> { let defer = std::mem::take(&mut self.defer_next) && self.holder.is_some() && self.no_defer == 0; TSeq { ts: self, v: Vec::new(), defer } }
     fn record_fix_path(&mut self) {}
     fn buffer_mut(&mut self) -> &mut CodeBuffer { &mut self.buf }
     fn buffer_and_formatter_mut(&mut self) -> (&mut CodeBuffer, &mut CompactFormatter) { (&mut self.buf, &mut self.fmt) }
 }
-pub(super) struct TStruct<'s> { ts: &'s mut TS, e: Vec<(jtree::Key, Value)>, ty: Option<jtree::Str>, dec: bool }
+pub(super) struct TStruct<'s> { ts: &'s mut TS, e: Vec<(jtree::Key, Value)>, ty: Option<jtree::Str>, dec: bool, sp: Option<([u32; 2], usize)> }
 impl StructSerializer for TStruct<'_> {
     type Config = ConfigNoFixes;
     type Formatter = CompactFormatter;
@@ -110,23 +110,30 @@ impl StructSerializer for TStruct<'_> {
         // внутри классов и именованных функциональных выражений не откладываем (их разбирает самоссылка/класс по всему дереву)
         if key == "type" { if let Value::String(t) = &v { self.ty = Some(t.clone()); if matches!(&**t, "ClassDeclaration" | "ClassExpression") { self.ts.no_defer += 1; self.dec = true; } } }
         else if key == "id" && !v.is_null() && self.ty.as_deref() == Some("FunctionExpression") { self.ts.no_defer += 1; self.dec = true; }
-        self.e.push((jtree::intern(key), v));
+        self.e.push((jtree::intern_static(key), v));
     }
     fn serialize_js_field<T: ESTree + ?Sized>(&mut self, key: &'static str, value: &T) { self.serialize_field(key, value) }
     fn serialize_ts_field<T: ESTree + ?Sized>(&mut self, _: &'static str, _: &T) {}
     fn serialize_span<S: ESTreeSpan>(&mut self, span: S) {
-        let r = span.range();
-        self.e.push((jtree::intern("start"), Value::Number(r[0].into())));
-        self.e.push((jtree::intern("end"), Value::Number(r[1].into())));
+        // позиции нужны не каждому узлу: решаем в end(), когда известен тип; место в списке полей запоминаем
+        self.sp = Some((span.range(), self.e.len()));
     }
     fn end(mut self) {
-        // позиции у классов нужны для Function.prototype.toString; общие start/end у них отбрасываются, поэтому копия под другими ключами
-        if self.e.iter().any(|e| *e.0 == "type" && matches!(&e.1, Value::String(t) if &**t == "ClassDeclaration" || &**t == "ClassExpression")) {
-            let g = |k: &str| self.e.iter().find(|e| *e.0 == k).map(|e| e.1.clone());
-            if let (Some(s), Some(e)) = (g("start"), g("end")) { self.e.push((jtree::intern("cstart"), s)); self.e.push((jtree::intern("cend"), e)); }
+        let is_class = matches!(self.ty.as_deref(), Some("ClassDeclaration" | "ClassExpression"));
+        let keep = self.ty.as_deref().map_or(true, jtree::keeps_span);
+        if let Some((r, at)) = self.sp {
+            if keep {
+                self.e.insert(at, (jtree::intern_static("start"), Value::Number(r[0].into())));
+                self.e.insert(at + 1, (jtree::intern_static("end"), Value::Number(r[1].into())));
+            }
+            // позиции у классов нужны для Function.prototype.toString; общие start/end у них отбрасываются, поэтому копия под другими ключами
+            if is_class {
+                self.e.push((jtree::intern_static("cstart"), Value::Number(r[0].into())));
+                self.e.push((jtree::intern_static("cend"), Value::Number(r[1].into())));
+            }
         }
         let dec = self.dec;
-        let ts = self.ts; if dec { ts.no_defer -= 1; } ts.res = Some(jtree::Value::object_from(self.e));
+        let ts = self.ts; if dec { ts.no_defer -= 1; } ts.res = Some(jtree::Value::object_nospan(self.e));
     }
     fn include_ts_fields(&self) -> bool { false }
     fn ranges(&self) -> bool { false }

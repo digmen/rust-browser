@@ -82,6 +82,17 @@ pub fn intern(s: &str) -> Key {
         k.insert(s.into(), r); r
     })
 }
+// то же для имён из исходника программы (&'static str): повторные обращения идут по адресу строки, без хеширования текста
+thread_local! { static KC: [std::cell::Cell<(usize, usize, Option<Key>)>; 128] = const { [const { std::cell::Cell::new((0, 0, None)) }; 128] }; }
+pub fn intern_static(s: &'static str) -> Key {
+    let p = s.as_ptr() as usize;
+    let i = (p ^ (p >> 7) ^ s.len()) & 127;
+    KC.with(|c| {
+        let e = c[i].get();
+        if e.0 == p && e.1 == s.len() { if let Some(k) = e.2 { return k; } }
+        let k = intern(s); c[i].set((p, s.len(), Some(k))); k
+    })
+}
 // общая строка для значений, которые сильно повторяются (имена идентификаторов, типы узлов)
 pub fn intern_str(s: &str) -> Str {
     STRS.with(|t| {
@@ -91,7 +102,7 @@ pub fn intern_str(s: &str) -> Str {
     })
 }
 // таблицу общих строк очищают после разбора скрипта: живые узлы держат свои ссылки сами
-pub fn clear_interned() { STRS.with(|t| *t.borrow_mut() = Default::default()); }
+pub fn clear_interned() { STRS.with(|t| { let mut t = t.borrow_mut(); t.clear(); t.shrink_to(1 << 12); }); }
 impl Value {
     pub fn str(s: &str) -> Value { Value::String(Str::from(s)) }
 }
@@ -121,6 +132,8 @@ static NULL: Value = Value::Null;
 
 impl Value {
     // объект из готовых пар: у узлов, которым позиции не нужны, start/end выбрасываются
+    // объект из пар, где start/end уже расставлены по правилу keeps_span (или их нет)
+    pub fn object_nospan(v: Vec<(Key, Value)>) -> Value { Value::Object(Map(v.into_boxed_slice())) }
     pub fn object_from(mut v: Vec<(Key, Value)>) -> Value {
         let keep = match v.iter().find(|e| *e.0 == "type") { Some((_, Value::String(t))) => keeps_span(t), _ => true };
         if !keep { v.retain(|e| *e.0 != "start" && *e.0 != "end"); }
@@ -236,7 +249,7 @@ impl<'de> Visitor<'de> for KeySeed {
 }
 
 // позиции start/end нужны только функциям и телу функции (см. ленивую компиляцию); остальным узлам они не нужны
-fn keeps_span(t: &str) -> bool { matches!(t, "FunctionExpression" | "FunctionDeclaration" | "ArrowFunctionExpression" | "BlockStatement") }
+pub fn keeps_span(t: &str) -> bool { matches!(t, "FunctionExpression" | "FunctionDeclaration" | "ArrowFunctionExpression" | "BlockStatement") }
 
 struct V;
 impl<'de> Visitor<'de> for V {

@@ -29,6 +29,7 @@ pub struct Regex {
     pub names: Vec<(String, usize)>,
     pub icase: bool, pub multiline: bool, pub dotall: bool, pub unicode: bool, pub global: bool, pub sticky: bool,
     first: Option<Vec<(u32, u32)>>, // каким может быть первый знак совпадения (для быстрого пропуска)
+    fbm: u128, // то же для знаков 0..127 одним битовым полем: пропуск без обхода диапазонов
 }
 
 const SPACE: &[(u32, u32)] = &[(9, 13), (32, 32), (0xa0, 0xa0), (0x1680, 0x1680), (0x2000, 0x200a), (0x2028, 0x2029), (0x202f, 0x202f), (0x205f, 0x205f), (0x3000, 0x3000), (0xfeff, 0xfeff)];
@@ -561,7 +562,7 @@ impl Regex {
         }
         fix(&mut root, &names)?;
         let first = if f[5] { None } else { first_set(&root, f[1]) };
-        Ok(Regex { root, ncap: p.cap + 1, names, icase: f[1], multiline: f[2], dotall: f[3], unicode: u, global: f[0], sticky: f[5], first })
+        Ok(Regex { root, ncap: p.cap + 1, names, icase: f[1], multiline: f[2], dotall: f[3], unicode: u, global: f[0], sticky: f[5], fbm: first.as_ref().map_or(0, |fs| (0..128u32).filter(|&c| in_ranges(fs, c)).fold(0u128, |a, c| a | (1u128 << c))), first })
     }
 
     // поиск с позиции start; результат — пары (начало, конец) для каждой группы
@@ -571,7 +572,12 @@ impl Regex {
         while st <= s.len() {
             if let Some(fs) = &self.first {
                 if !self.sticky {
-                    while st < s.len() && !in_ranges(fs, s[st].u()) && !(self.unicode && (0xd800..0xdc00).contains(&s[st].u())) { st += 1; }
+                    let bm = self.fbm;
+                    while st < s.len() {
+                        let u = s[st].u();
+                        if u < 128 { if (bm >> u) & 1 != 0 { break; } } else if in_ranges(fs, u) || (self.unicode && (0xd800..0xdc00).contains(&u)) { break; }
+                        st += 1;
+                    }
                     if st >= s.len() { return None; }
                 }
             }
