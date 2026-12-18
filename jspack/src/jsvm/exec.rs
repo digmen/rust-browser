@@ -96,7 +96,10 @@ impl VM {
                 if fr.leaf {
                     // функция без вложенных функций: её ячейки живут прямо на общем стеке, без выделения памяти
                     if n > np { self.st.truncate(base + np) }
-                    self.st.resize(base + ns, V::U);
+                    // место на стеке проверено выше (len + ns + 65536 <= capacity): дописываем V::U без клонирования и проверок роста
+                    let len = self.st.len();
+                    if base + ns > len { unsafe { let p = self.st.as_mut_ptr(); for i in len..base + ns { p.add(i).write(V::U); } self.st.set_len(base + ns); } }
+                    else { self.st.truncate(base + ns); }
                     if let Some(av) = argsv { self.st[base + asl as usize] = av; }
                     if let Some(rv) = restv { self.st[base + np] = rv; }
                     let slots = unsafe { self.st.as_mut_ptr().add(base) };

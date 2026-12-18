@@ -96,7 +96,9 @@ impl VM {
         self.prune_clos();
         let mut ptrs: Vec<usize> = Vec::with_capacity(self.clos.len() * 2);
         let mut tab = Tab::new(self.clos.len() * 2);
-        for w in &self.clos { if let Some(c) = w.upgrade() { let p = Rc::as_ptr(&c) as *const u8 as usize; if tab.find(&ptrs, p).is_none() { tab.put(&ptrs, p, ptrs.len() as u32); ptrs.push(Rc::into_raw(c) as usize | 1); } } }
+        // rc[i] — число сильных ссылок на узел снаружи набора; свою ссылку (одну на узел) не считаем, ссылки внутри набора вычитаем прямо при обходе
+        let mut rc: Vec<i32> = Vec::with_capacity(self.clos.len() * 2);
+        for w in &self.clos { if let Some(c) = w.upgrade() { let p = Rc::as_ptr(&c) as *const u8 as usize; if tab.find(&ptrs, p).is_none() { tab.put(&ptrs, p, ptrs.len() as u32); rc.push(Rc::strong_count(&c) as i32 - 1); ptrs.push(Rc::into_raw(c) as usize | 1); } } }
         // обход вширь: кандидаты — всё достижимое
         let mut i = 0usize; let mut busy: Vec<u8> = Vec::new();
         let mut tmp: Vec<(usize, usize)> = Vec::new();
@@ -106,24 +108,24 @@ impl VM {
             let ok = edges(&n, &mut |e| tmp.push((eptr(&e), tagged(&e))));
             if !ok { if busy.len() <= i { busy.resize(i + 1, 0); } busy[i] = 1; }
             for &(p, t) in tmp.iter() {
-                if tab.find(&ptrs, p).is_none() {
-                    let id = ptrs.len() as u32;
-                    if (ptrs.len() + 1) * 2 > tab.t.len() { tab.grow(&ptrs); }
-                    tab.put(&ptrs, p, id);
-                    // владение: сильная ссылка на узел
-                    unsafe { match t & TAG { 0 => Rc::increment_strong_count(p as *const RefCell<Obj>), 1 => Rc::increment_strong_count(p as *const Clo), _ => Rc::increment_strong_count(p as *const Frame) } }
-                    ptrs.push(t);
-                }
+                let j = match tab.find(&ptrs, p) {
+                    Some(j) => j,
+                    None => {
+                        let id = ptrs.len() as u32;
+                        if (ptrs.len() + 1) * 2 > tab.t.len() { tab.grow(&ptrs); }
+                        tab.put(&ptrs, p, id);
+                        // владение: сильная ссылка на узел
+                        unsafe { match t & TAG { 0 => Rc::increment_strong_count(p as *const RefCell<Obj>), 1 => Rc::increment_strong_count(p as *const Clo), _ => Rc::increment_strong_count(p as *const Frame) } }
+                        ptrs.push(t);
+                        rc.push(nstrong(&view(t)) as i32 - 1);
+                        id
+                    }
+                };
+                rc[j as usize] -= 1;
             }
             i += 1;
         }
         let total = ptrs.len(); busy.resize(total, 0);
-        // остаток ссылок снаружи набора: свою ссылку (одну на узел) не считаем
-        let mut rc: Vec<i32> = ptrs.iter().map(|&t| { let n = view(t); nstrong(&n) as i32 - 1 }).collect();
-        for i in 0..total {
-            let n = view(ptrs[i]);
-            edges(&n, &mut |e| { if let Some(j) = tab.find(&ptrs, eptr(&e)) { rc[j as usize] -= 1; } });
-        }
         let mut live = vec![false; total]; let mut stack: Vec<u32> = Vec::new();
         for i in 0..total { if rc[i] > 0 || busy[i] != 0 { live[i] = true; stack.push(i as u32); } }
         while let Some(i) = stack.pop() {
