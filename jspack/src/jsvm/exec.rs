@@ -213,6 +213,12 @@ impl VM {
                 Op::LLSetElemP => { let o = pop!(); let (k, v) = unsafe { (&*slots.add(a as usize), &*slots.add(b as usize)) }; let v = v.clone(); sync!(); self.set_elem_fast(&o, k, v); check_set!() }
                 Op::SetPropP => { let v = pop!(); let o = pop!(); sync!(); self.set_prop(&o, a, v); check_set!() }
                 Op::LLGetElem => { let (o, k) = unsafe { (&*slots.add(a as usize), &*slots.add(b as usize)) }; sync!(); let v = self.get_elem_fast(o, k); check!(); push!(v) }
+                Op::UGetProp => {
+                    let (p,) = Self::up(env, a); let o = unsafe { &*p };
+                    if let V::O(m) = o { if let Ok(mb) = unsafe { m.try_borrow_unguarded() } { if let Some((_, v)) = mb.props.at(b) { if !matches!(v, V::Acc(_) | V::U) { let r = v.clone(); push!(r); continue; } } } }
+                    // общий путь как у GetProp: объект копируем, потому что геттер может изменить ячейку
+                    let o = o.clone(); sync!(); let v = self.get_prop(&o, b); check!(); if matches!(v, V::U) { self.priv_brand(&o, b); check!(); } push!(v)
+                }
                 Op::LGetProp => { let o = unsafe { &*slots.add(a as usize) };
                     // быстрый путь: собственное свойство-данные обычного объекта
                     if let V::O(m) = o { if let Ok(mb) = unsafe { m.try_borrow_unguarded() } { if let Some((_, v)) = mb.props.at(b) { if !matches!(v, V::Acc(_) | V::U) { let r = v.clone(); push!(r); continue; } } } }

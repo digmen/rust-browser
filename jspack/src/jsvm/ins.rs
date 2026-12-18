@@ -9,7 +9,7 @@ pub(super) enum Op {
     MethodGet, MethodGetE, Regex, Call, CallM, New, Ret, RetU, Closure, MkArr, NewObj, InitProp, InitElem, InitAcc, InitAccE, This, Unsup, ProtoOf, SGetP, SGetE, SSetP, SSetE, ArrPush, ArrSpread, ObjSpread, InitMeth, InitMethE, ClsExt, SuperCall, Yield, GenStart, YieldStar, ChkRet, TplObj, ObjRest, ArrRest, IterRest, NewTarget, SetNT, EvalCall,
     OptJ, DefJ, GGet, GSet, IterKeys, IterVals, IterNext, IterEnd, TryPush, TryPop, Throw, DelProp, DelElem, Nip, ToKey, PrivChk, ImpGet,
     // склеенные пары
-    LL, LBin, IBin, BinJF, IncL, DecL, LBinJF, IBinJF, SetElemP, SetPropP, LLGetElem, LGetProp, LLSetElemP,
+    LL, LBin, IBin, BinJF, IncL, DecL, LBinJF, IBinJF, SetElemP, SetPropP, LLGetElem, LGetProp, LLSetElemP, UGetProp,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct Ins { pub(super) op: Op, pub(super) a: u32, pub(super) b: u32 }
@@ -39,6 +39,7 @@ pub(super) fn fuse(f: &mut FnOut) {
             (Op::LL, Some(Ins { op: Op::GetElem, .. }), _) => Some((ins2(Op::LLGetElem, x.a >> 16, x.a & 0xffff), 2)),
             (Op::LL, Some(Ins { op: Op::SetElemP, .. }), _) => Some((ins2(Op::LLSetElemP, x.a >> 16, x.a & 0xffff), 2)),
             (Op::Load, Some(Ins { op: Op::GetProp, a, .. }), _) => Some((ins2(Op::LGetProp, x.a, a), 2)),
+            (Op::LoadUp, Some(Ins { op: Op::GetProp, a, .. }), _) => Some((ins2(Op::UGetProp, x.a, a), 2)),
             (Op::Load, Some(Ins { op: Op::Inc, .. }), Some(Ins { op: Op::Store, a, .. })) if a == x.a => Some((ins(Op::IncL, a), 3)),
             (Op::Load, Some(Ins { op: Op::Dec, .. }), Some(Ins { op: Op::Store, a, .. })) if a == x.a => Some((ins(Op::DecL, a), 3)),
             (Op::Load, Some(Ins { op: Op::Bin, a , .. }), _) if x.a < 1 << 24 => Some((ins(Op::LBin, x.a << 8 | a), 2)),
