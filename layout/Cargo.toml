@@ -1,6 +1,6 @@
 [package]
 name = "layout"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 edition = "2021"
 description = "Каскад CSS и раскладка (block, inline, flex) по дереву страницы, которое построил jsvm"
 
