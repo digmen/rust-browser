@@ -142,7 +142,12 @@ impl<'a> L<'a> {
             && s.border[2] == 0.0
             && Self::zero_px(&s.padding[0])
             && Self::zero_px(&s.padding[2])
-            && self.kids(k).iter().all(|&c| self.blank(c) || (self.st[c].out_of_flow() && !self.is_text(c)))
+            && self.kids(k).iter().all(|&c| {
+                self.blank(c)
+                    || (self.st[c].out_of_flow() && !self.is_text(c))
+                    // пустой блок внутри тоже «проходит насквозь»: поля слипаются через всю цепочку
+                    || (!self.is_text(c) && !self.inline_level(c) && self.st[c].float == 0 && self.self_collapsing(c))
+            })
     }
 
     /// Итоговое верхнее поле блока вместе с полем первого ребёнка, которое «вышло» наружу.
