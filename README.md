@@ -2,7 +2,7 @@
 
 Свой браузер на Rust: свой JS-движок, свой разбор CSS и раскладка, своё окно. Без V8 и без Blink.
 
-Версия `0.1.0-alpha.4`, этап **alpha** (исследование: внутри всё может меняться). Лицензия [PolyForm Noncommercial](LICENSE.md). [Версии](VERSIONING.md) · [журнал изменений](CHANGELOG.md) · [English](#english)
+Версия `0.1.0-alpha.4`, этап **alpha** (исследование: внутри всё может меняться). Лицензия [Apache-2.0](LICENSE.md). [Версии](VERSIONING.md) · [журнал изменений](CHANGELOG.md) · [English](#english)
 
 ## Зачем
 
@@ -70,7 +70,7 @@ cd layout && cargo test --release --bin browser              # окно: про�
 
 ## Лицензия
 
-[PolyForm Noncommercial 1.0.0](LICENSE.md): изучать, запускать, менять и делиться можно для **некоммерческих** целей. Коммерческое использование без отдельного разрешения запрещено. Проект не связан с YouTube, Google, Chromium или V8.
+[Apache License 2.0](LICENSE.md): использовать, менять и распространять можно свободно, в том числе в коммерческих целях, с сохранением уведомлений об авторстве и с патентной лицензией от авторов. Версии до 0.1.0-alpha.4 включительно выпущены под PolyForm Noncommercial 1.0.0. Проект не связан с YouTube, Google, Chromium или V8.
 
 ---
 
@@ -92,4 +92,4 @@ cd layout && cargo test --release --bin browser              # окно: про�
 
 Every correctness check is a line-by-line comparison with Node.js output.
 
-**License:** [PolyForm Noncommercial 1.0.0](LICENSE.md). Free for personal, research, educational and other non-commercial use. Commercial use requires separate permission. Not affiliated with YouTube, Google, Chromium or V8.
+**License:** [Apache License 2.0](LICENSE.md). Free to use, modify and distribute, including commercially, with attribution and a patent grant. Releases up to and including 0.1.0-alpha.4 were published under PolyForm Noncommercial 1.0.0. Not affiliated with YouTube, Google, Chromium or V8.
