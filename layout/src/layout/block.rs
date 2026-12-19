@@ -181,7 +181,8 @@ impl<'a> L<'a> {
         let mut first_out = self.collapses_top(n);
         let bottom_out = self.collapses_bottom(n) && self.edge_block(n, true).is_some();
         // плавающие этого контекста: свои и вышедшие из вложенных блоков без своего контекста
-        let mut fl: Vec<Flo> = vec![];
+        let mut fl: Vec<Flo> = std::mem::take(&mut self.inh);
+        let inherited = fl.len();
         for k in kids {
             if !self.is_text(k) && st[k].out_of_flow() {
                 self.push_abs(k, cx, y + pend.max(0.0));
@@ -226,11 +227,19 @@ impl<'a> L<'a> {
             if clr > top {
                 top = clr;
             }
-            let (l, r) = float_span(&fl, top, cx, cw);
-            let ew = (r - l).max(20.0);
-            let (w, ml) = self.block_w(k, ew);
-            self.esc.clear();
-            let h = self.layout(k, l + ml, top, w, None, ew, ch);
+            let h = if !fl.is_empty() && !self.bfc(k) {
+                // обычный блок рядом с плавающим не сужается: вокруг плавающего обтекают только его строки
+                let (w, ml) = self.block_w(k, cw);
+                self.esc.clear();
+                self.inh = fl.iter().filter(|f| f.bot > top).copied().collect();
+                self.layout(k, cx + ml, top, w, None, cw, ch)
+            } else {
+                let (l, r) = float_span(&fl, top, cx, cw);
+                let ew = (r - l).max(20.0);
+                let (w, ml) = self.block_w(k, ew);
+                self.esc.clear();
+                self.layout(k, l + ml, top, w, None, ew, ch)
+            };
             fl.extend(self.esc.drain(..));
             if self.self_collapsing(k) {
                 // пустой блок: его поля слились в одно и слились с соседними, в потоке места он не занимает
@@ -257,7 +266,7 @@ impl<'a> L<'a> {
                 end = end.max(f.bot);
             }
         }
-        self.esc = if bfc { vec![] } else { fl };
+        self.esc = if bfc { vec![] } else { fl.split_off(inherited) };
         (end - cy).max(0.0)
     }
 }

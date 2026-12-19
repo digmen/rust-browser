@@ -408,6 +408,8 @@ pub struct L<'a> {
     run_ch: Option<f32>,
     // плавающие, вышедшие из последнего разложенного блока без собственного контекста
     esc: Vec<block::Flo>,
+    // плавающие родителя, которые обходят строки внутри обычного блока (сам блок не сужается)
+    inh: Vec<block::Flo>,
 }
 
 enum Pc {
@@ -454,6 +456,7 @@ impl<'a> L<'a> {
             last_lh: 0.0,
             run_ch: None,
             esc: vec![],
+            inh: vec![],
         }
     }
 
@@ -572,7 +575,9 @@ impl<'a> L<'a> {
     pub fn layout(&mut self, n: usize, x: f32, y: f32, w: f32, hf: Option<f32>, cbw: f32, cbh: Option<f32>) -> f32 {
         let key =
             (n, w.to_bits(), hf.map_or(u32::MAX, f32::to_bits), cbw.to_bits(), cbh.map_or(u32::MAX, f32::to_bits));
-        if self.measure {
+        let inh = std::mem::take(&mut self.inh);
+        let cacheable = inh.is_empty();
+        if self.measure && cacheable {
             if let Some(&h) = self.mcache.get(&key) {
                 return h;
             }
@@ -613,7 +618,10 @@ impl<'a> L<'a> {
                 Disp::Flex | Disp::InlineFlex => self.flex(n, cx, cy, cw, ch),
                 Disp::Grid | Disp::InlineGrid => self.grid(n, cx, cy, cw, ch),
                 Disp::Table => self.table(n, cx, cy, cw, ch),
-                _ => self.flow(n, cx, cy, cw, ch),
+                _ => {
+                    self.inh = inh;
+                    self.flow(n, cx, cy, cw, ch)
+                }
             }
         };
         let mut h = sh.unwrap_or(content_h + pbv);
@@ -645,7 +653,7 @@ impl<'a> L<'a> {
             let dy = s.inset[0].resolve(cbh).or_else(|| s.inset[2].resolve(cbh).map(|r| -r)).unwrap_or(0.0);
             self.shift(rs, ts, dx, dy);
         }
-        if self.measure {
+        if self.measure && cacheable {
             self.mcache.insert(key, h);
         }
         h
