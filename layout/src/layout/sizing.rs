@@ -227,10 +227,13 @@ impl<'a> L<'a> {
         let st = self.st;
         let s = &st[n];
         let r = if let (Val::Px(w), false) = (&s.width, self.is_text(n)) {
-            self.clamp_w(n, self.bw(n, *w, 0.0), None)
+            let shrink = !maxc && matches!(s.max_w, Val::Pct(_)) && self.replaced(n);
+            self.clamp_w(n, self.bw(n, *w, 0.0), if shrink { Some(0.0) } else { None })
         } else if self.replaced(n) {
             let (w, _) = self.replaced_size(n, None);
-            self.clamp_w(n, self.bw(n, w, 0.0), None)
+            // картинка с max-width в процентах сжимаема: её минимальный вклад в ширину нулевой
+            let shrink = !maxc && matches!(s.max_w, Val::Pct(_));
+            self.clamp_w(n, self.bw(n, w, 0.0), if shrink { Some(0.0) } else { None })
         } else {
             let kids = self.kids(n);
             let mut best = 0.0f32;

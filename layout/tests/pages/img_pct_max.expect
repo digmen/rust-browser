@@ -1,0 +1,5 @@
+# картинка с max-width:100% в figure(display:table) внутри flex-колонки сжимается до колонки; box = Chrome (окно 800x600)
+box #c1 0 0 200 100
+box #c2 200 0 200 100
+box #fg 0 0 200 100
+box #im 0 0 200 100
