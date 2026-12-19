@@ -31,8 +31,13 @@ struct TSpan {
 }
 
 impl<'a> L<'a> {
+    /// display: table у не-<table> без строк и ячеек (figure, div): ведёт себя как блок по ширине содержимого.
+    pub(super) fn anon_table(&self, n: usize) -> bool {
+        self.dom[n].tag != "table" && self.table_grid(n).0.is_empty()
+    }
+
     /// Строки таблицы: строки прямо в таблице и внутри thead/tbody/tfoot.
-    fn table_grid(&self, n: usize) -> TGrid {
+    pub(super) fn table_grid(&self, n: usize) -> TGrid {
         let mut trs = vec![];
         let mut groups = vec![];
         for k in self.kids(n) {

@@ -234,7 +234,7 @@ impl<'a> L<'a> {
         } else {
             let kids = self.kids(n);
             let mut best = 0.0f32;
-            if s.display == Disp::Table {
+            if s.display == Disp::Table && !self.anon_table(n) {
                 best = self.table_intrinsic(n, maxc);
             } else if matches!(s.display, Disp::Flex | Disp::InlineFlex) && !s.column {
                 let gap = s.gap_col.resolve(None).unwrap_or(0.0);

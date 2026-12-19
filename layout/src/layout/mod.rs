@@ -617,6 +617,11 @@ impl<'a> L<'a> {
             match s.display {
                 Disp::Flex | Disp::InlineFlex => self.flex(n, cx, cy, cw, ch),
                 Disp::Grid | Disp::InlineGrid => self.grid(n, cx, cy, cw, ch),
+                Disp::Table if self.anon_table(n) => {
+                    // display: table без строк и ячеек (figure, div): содержимое лежит в одной безымянной ячейке
+                    self.table_w = cw;
+                    self.flow(n, cx, cy, cw, ch)
+                }
                 Disp::Table => self.table(n, cx, cy, cw, ch),
                 _ => {
                     self.inh = inh;
