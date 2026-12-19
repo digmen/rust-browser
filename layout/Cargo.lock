@@ -916,7 +916,7 @@ dependencies = [
 
 [[package]]
 name = "layout"
-version = "0.1.0-alpha.4"
+version = "0.1.0-alpha.5"
 dependencies = [
  "ab_glyph",
  "image",

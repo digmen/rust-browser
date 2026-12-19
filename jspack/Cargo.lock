@@ -518,7 +518,7 @@ dependencies = [
 
 [[package]]
 name = "jspack"
-version = "0.1.0-alpha.4"
+version = "0.1.0-alpha.5"
 dependencies = [
  "corosensei",
  "icu_normalizer",

@@ -2,7 +2,7 @@
 
 Свой браузер на Rust: свой JS-движок, свой разбор CSS и раскладка, своё окно. Без V8 и без Blink.
 
-Версия `0.1.0-alpha.4`, этап **alpha** (исследование: внутри всё может меняться). Лицензия [Apache-2.0](LICENSE.md). [Версии](VERSIONING.md) · [журнал изменений](CHANGELOG.md) · [English](#english)
+Версия `0.1.0-alpha.5`, этап **alpha** (исследование: внутри всё может меняться). Лицензия [Apache-2.0](LICENSE.md). [Версии](VERSIONING.md) · [журнал изменений](CHANGELOG.md) · [English](#english)
 
 ## Зачем
 
@@ -38,7 +38,7 @@
 ## Тесты
 
 ```bash
-cd layout && cargo build --release && bash tests/run_all.sh   # 15 микро-страниц отрисовки, ожидается «не прошло: 0»
+cd layout && cargo build --release && bash tests/run_all.sh   # 29 микро-страниц отрисовки (числа из Chrome), ожидается «не прошло: 0»
 cd jspack && cargo build --release && bash tests/run.sh      # сверка движка с Node.js (нужен node для --update)
 cd net && cargo test                                         # сеть на локальном сервере
 cd layout && cargo test --release --bin browser              # окно: протокол, адреса, перенос текста
@@ -61,12 +61,12 @@ cd layout && cargo test --release --bin browser              # окно: про�
 ## Чего нет (честно)
 
 - Воспроизведения видео: страница видео открывается, плеер пуст.
-- Быстрого первого кадра: YouTube появляется за 15–20 с.
+- Быстрого первого кадра: YouTube появляется за ≈3–10 с (разброс большой), повторная загрузка Википедии однажды заняла ≈40 с.
 - Входа в аккаунт: анонимному посетителю лента не показывается.
 - Эмодзи и значков-шрифтов: такие символы не рисуются.
 - `eval`, `Intl`, `Proxy`, JIT-компилятора.
 - Других систем: окно и шрифты проверены только на macOS (Apple Silicon).
-- Другие сайты кроме YouTube почти не проверялись.
+- Сверка с Chrome на других сайтах только начата: 73 тестовые страницы (совпадают 32) и главная русской Википедии (колонки, обтекание и заголовки совпадают, колонки текста `column-count` пока нет). Плавность прокрутки и память на живых сайтах в окне не измерены.
 
 ## Лицензия
 
@@ -80,7 +80,7 @@ cd layout && cargo test --release --bin browser              # окно: про�
 
 **The idea.** A browser receives a site's real JS, HTML and CSS, translates the JS on the fly into its own compact stack-machine bytecode, compresses that bytecode with a grammar-based dictionary (Re-Pair), and **executes it directly from the compressed stream**, never decompressing it ahead of time. YouTube's real 86 page scripts (about 17 MB of source) are the benchmark.
 
-**Version:** `0.1.0-alpha.4`, stage **alpha** (early research). Stages: alpha → beta (stable variants) → 1.0.0 (working browser); see [VERSIONING.md](VERSIONING.md) and [CHANGELOG.md](CHANGELOG.md).
+**Version:** `0.1.0-alpha.5`, stage **alpha** (early research). Stages: alpha → beta (stable variants) → 1.0.0 (working browser); see [VERSIONING.md](VERSIONING.md) and [CHANGELOG.md](CHANGELOG.md).
 
 **Status, December 2026:**
 - All of YouTube's JS translates. The compressed form is 9.2 MB, against 16.9 MB of source text that V8 keeps alongside its own bytecode.
