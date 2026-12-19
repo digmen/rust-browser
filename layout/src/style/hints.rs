@@ -34,6 +34,17 @@ pub(super) fn presentation_hints(nd: &Node, dom: &[Node], e: usize) -> Vec<crate
             }
         }
     }
+    if tag == "img" {
+        // width/height картинки — подсказки: высота из атрибута не пересчитывается по пропорции, когда ширину сжимает max-width
+        for a in ["width", "height"] {
+            if let Some(v) = nd.attr(a).map(str::trim).filter(|v| !v.is_empty()) {
+                let num = v.trim_end_matches("px").trim_end_matches('%');
+                if num.parse::<f32>().map_or(false, |n| n >= 0.0) {
+                    add(a, px(v));
+                }
+            }
+        }
+    }
     if tag == "table" {
         if let Some(b) = nd.attr("border").and_then(|b| b.trim().parse::<f32>().ok()).filter(|b| *b > 0.0) {
             add("border", format!("{b}px solid #808080"));
