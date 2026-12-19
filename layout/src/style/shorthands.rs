@@ -260,6 +260,12 @@ pub fn expand(name: &str, v: &str, out: &mut Vec<(String, String)>) {
             }
         }
         "border-radius" => put("border-radius".into(), v.split('/').next().unwrap_or("0").trim().into()),
+        "font" if matches!(v.trim(), "inherit" | "initial" | "unset" | "revert") => {
+            // ключевое слово на всё сокращение: font: inherit берёт у родителя и размер, и вес, и семейство, и интерлиньяж
+            for n in ["font-style", "font-weight", "font-size", "line-height", "font-family"] {
+                put(n.into(), v.trim().into());
+            }
+        }
         "font" => {
             let p: Vec<&str> = v.split_ascii_whitespace().collect();
             for (i, t) in p.iter().enumerate() {
