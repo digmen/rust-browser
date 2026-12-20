@@ -1,0 +1,73 @@
+a_box_margin_collapse FAIL M1=0.03 строки=100.00 прямоуг=88.89 не прошло: iou_ok
+a_box_sizing PASS M1=0.44 строки=100.00 прямоуг=100.00 не прошло: 
+a_flex_align PASS M1=0.08 строки=100.00 прямоуг=100.00 не прошло: 
+a_flex_column PASS M1=0.03 строки=100.00 прямоуг=100.00 не прошло: 
+a_flex_direction_reverse PASS M1=0.03 строки=100.00 прямоуг=100.00 не прошло: 
+a_flex_gap PASS M1=0.04 строки=100.00 прямоуг=100.00 не прошло: 
+a_flex_grow PASS M1=0.02 строки=100.00 прямоуг=100.00 не прошло: 
+a_flex_justify PASS M1=0.10 строки=100.00 прямоуг=100.00 не прошло: 
+a_flex_row PASS M1=0.02 строки=100.00 прямоуг=100.00 не прошло: 
+a_flex_shrink PASS M1=0.03 строки=100.00 прямоуг=100.00 не прошло: 
+a_flex_wrap PASS M1=0.24 строки=100.00 прямоуг=100.00 не прошло: 
+a_float_clear PASS M1=0.01 строки=100.00 прямоуг=100.00 не прошло: 
+a_float_wrap FAIL M1=2.11 строки=100.00 прямоуг=100.00 не прошло: m1,m3,de95
+a_grid_areas PASS M1=0.02 строки=100.00 прямоуг=100.00 не прошло: 
+a_grid_auto_fill PASS M1=0.19 строки=100.00 прямоуг=100.00 не прошло: 
+a_grid_columns PASS M1=0.09 строки=100.00 прямоуг=100.00 не прошло: 
+a_grid_gap_span PASS M1=0.21 строки=100.00 прямоуг=100.00 не прошло: 
+a_grid_rows_fr PASS M1=0.03 строки=100.00 прямоуг=100.00 не прошло: 
+a_inline_block_baseline FAIL M1=13.20 строки=0.00 прямоуг=33.33 не прошло: iou_ok,m2_lines,ink,m1,m3,de95
+a_min_max_width PASS M1=0.03 строки=100.00 прямоуг=100.00 не прошло: 
+a_overflow FAIL M1=0.45 строки=100.00 прямоуг=100.00 не прошло: m3,de95
+a_percent_sizes PASS M1=0.02 строки=100.00 прямоуг=100.00 не прошло: 
+a_pos_absolute PASS M1=0.02 строки=100.00 прямоуг=100.00 не прошло: 
+a_pos_fixed PASS M1=0.02 строки=100.00 прямоуг=100.00 не прошло: 
+a_pos_relative FAIL M1=0.37 строки=100.00 прямоуг=100.00 не прошло: jaccard,m2_count,de95
+a_pos_sticky FAIL M1=0.10 строки=100.00 прямоуг=100.00 не прошло: doc_h
+a_table_border_collapse FAIL M1=1.73 строки=33.33 прямоуг=100.00 не прошло: m2_lines,m1,m3,de95
+a_table_colspan PASS M1=0.04 строки=100.00 прямоуг=100.00 не прошло: 
+a_table_widths PASS M1=0.03 строки=100.00 прямоуг=100.00 не прошло: 
+a_vertical_align FAIL M1=0.62 строки=33.33 прямоуг=100.00 не прошло: m2_lines,m1,m3,de95
+article-typography FAIL M1=3.48 строки=81.71 прямоуг=57.90 не прошло: iou_ok,m2_lines,m2_count,m1,m3,de95
+b_bg_repeat FAIL M1=1.72 строки=100.00 прямоуг=100.00 не прошло: m1,m3,de95
+b_bg_size_position PASS M1=0.07 строки=100.00 прямоуг=100.00 не прошло: 
+b_border_radius FAIL M1=0.40 строки=100.00 прямоуг=100.00 не прошло: m3,de95
+b_box_shadow PASS M1=0.05 строки=100.00 прямоуг=100.00 не прошло: 
+b_clip_path PASS M1=0.09 строки=100.00 прямоуг=100.00 не прошло: 
+b_cyrillic FAIL M1=2.01 строки=100.00 прямоуг=100.00 не прошло: m1,m3,de95
+b_dpr2_mixed FAIL M1=0.32 строки=100.00 прямоуг=100.00 не прошло: de95
+b_filter FAIL M1=0.67 строки=100.00 прямоуг=100.00 не прошло: m1,de95
+b_font_size FAIL M1=1.69 строки=100.00 прямоуг=100.00 не прошло: m1,m3,de95
+b_font_weight FAIL M1=4.48 строки=27.27 прямоуг=100.00 не прошло: m2_lines,m1,m3,de95
+b_img_data_png PASS M1=0.09 строки=100.00 прямоуг=100.00 не прошло: 
+b_letter_spacing FAIL M1=0.78 строки=100.00 прямоуг=100.00 не прошло: m1,m3,de95
+b_line_height FAIL M1=3.68 строки=100.00 прямоуг=100.00 не прошло: m1,m3,de95
+b_line_wrap FAIL M1=4.26 строки=100.00 прямоуг=100.00 не прошло: m1,m3,de95
+b_linear_gradient PASS M1=0.00 строки=100.00 прямоуг=100.00 не прошло: 
+b_opacity PASS M1=0.19 строки=100.00 прямоуг=100.00 не прошло: 
+b_outline FAIL M1=0.39 строки=100.00 прямоуг=100.00 не прошло: m3,de95
+b_overflow_radius PASS M1=0.47 строки=100.00 прямоуг=100.00 не прошло: 
+b_radial_gradient PASS M1=0.00 строки=100.00 прямоуг=100.00 не прошло: 
+b_svg_path FAIL M1=0.73 строки=100.00 прямоуг=100.00 не прошло: m1
+b_svg_shapes PASS M1=0.32 строки=100.00 прямоуг=100.00 не прошло: 
+b_svg_text FAIL M1=2.02 строки=0.00 прямоуг=100.00 не прошло: jaccard,m2_lines,m2_count,m1,m3,de95
+b_text_align FAIL M1=4.76 строки=100.00 прямоуг=100.00 не прошло: m1,m3,de95
+b_text_decoration FAIL M1=2.68 строки=90.91 прямоуг=100.00 не прошло: m2_lines,m1,m3,de95
+b_text_overflow FAIL M1=0.60 строки=4.00 прямоуг=100.00 не прошло: jaccard,m2_lines,m2_count,m1
+b_text_transform FAIL M1=1.74 строки=100.00 прямоуг=100.00 не прошло: m1,m3,de95
+b_transform FAIL M1=0.91 строки=42.86 прямоуг=37.50 не прошло: iou_ok,m2_lines,m1,m3,de95
+b_white_space FAIL M1=5.26 строки=22.41 прямоуг=66.67 не прошло: iou_ok,m2_lines,m2_count,m1,m3,de95
+b_word_break FAIL M1=1.34 строки=83.33 прямоуг=100.00 не прошло: jaccard,m2_lines,m2_count,m1,de95
+b_z_index PASS M1=0.18 строки=100.00 прямоуг=100.00 не прошло: 
+cyrillic FAIL M1=3.60 строки=99.35 прямоуг=100.00 не прошло: m1,m3,de95
+feed-list FAIL M1=2.39 строки=100.00 прямоуг=100.00 не прошло: m1,m3,de95
+font-face FAIL M1=3.19 строки=74.11 прямоуг=100.00 не прошло: m2_lines,m1,m3,de95
+footer FAIL M1=1.34 строки=100.00 прямоуг=100.00 не прошло: m1,m3,de95
+forms FAIL M1=2.53 строки=61.29 прямоуг=70.00 не прошло: iou_ok,jaccard,m2_lines,m2_count,m1,m3,de95
+responsive-grid FAIL M1=1.58 строки=100.00 прямоуг=100.00 не прошло: m1,m3,de95
+sample_article FAIL M1=2.95 строки=92.12 прямоуг=85.71 не прошло: iou_ok,jaccard,m2_lines,m2_count,m1,m3,de95
+sample_cards FAIL M1=1.24 строки=100.00 прямоуг=100.00 не прошло: m1
+sample_form_table FAIL M1=2.64 строки=10.53 прямоуг=62.50 не прошло: iou_ok,jaccard,m2_lines,m2_count,m1,m3,de95
+sticky-cards FAIL M1=1.55 строки=100.00 прямоуг=94.03 не прошло: iou_ok,m1,m3
+svg-icons FAIL M1=1.50 строки=66.67 прямоуг=100.00 не прошло: jaccard,m2_lines,m2_count,m1,m3,de95
+table FAIL M1=3.08 строки=84.38 прямоуг=96.61 не прошло: m2_lines,m1,m3,de95
