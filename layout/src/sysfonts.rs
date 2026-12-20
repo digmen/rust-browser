@@ -35,7 +35,16 @@ fn names_of(face: &ttf_parser::Face) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for n in face.names() {
         if n.name_id == 1 || n.name_id == 16 {
-            if let Some(s) = n.to_string() {
+            // Unicode-имя; у старых шрифтов Apple (Helvetica, Times, Menlo) имя только в таблице Mac (MacRoman):
+            // для ASCII-имён MacRoman совпадает с ASCII, остальные пропускаем
+            let s = if n.is_unicode() {
+                n.to_string()
+            } else if n.platform_id == ttf_parser::PlatformId::Macintosh && n.encoding_id == 0 && n.name.is_ascii() {
+                Some(String::from_utf8_lossy(n.name).into_owned())
+            } else {
+                None
+            };
+            if let Some(s) = s {
                 let s = s.trim().to_lowercase();
                 if !s.is_empty() && !out.contains(&s) {
                     out.push(s);
