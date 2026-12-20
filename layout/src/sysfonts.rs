@@ -1,7 +1,7 @@
 //! Каталог системных шрифтов: все файлы шрифтов macOS, найденные по имени семейства из таблицы `name`.
 //! Так `font-family: Helvetica` или `"Avenir Next"` находит шрифт сам, без списка «семейство → файл».
 //! Файлы читаются через mmap: при обходе читаются только заголовки, а не сами шрифты (их сотни мегабайт).
-//! Переменные шрифты (SF, `SFNS.ttf`) пропускаются: растеризатор не умеет выбирать жирность из оси.
+//! Переменные шрифты (SF, `SFNS.ttf`) берутся целиком: жирность выбирается значением оси `wght` при загрузке лица.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -14,10 +14,13 @@ pub struct Entry {
     pub index: u32,
     pub weight: u16,
     pub italic: bool,
+    /// переменный шрифт с осью жирности: подходит под любую жирность
+    pub var: bool,
 }
 
 /// Файлы четырёх начертаний семейства: обычный, полужирный, курсив, полужирный курсив.
-pub type Slots = [Option<(PathBuf, u32)>; 4];
+/// Третье поле — жирность, которую нужно выставить на оси `wght` (только у переменных шрифтов).
+pub type Slots = [Option<(PathBuf, u32, Option<f32>)>; 4];
 
 fn dirs() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = ["/System/Library/Fonts", "/System/Library/Fonts/Supplemental", "/Library/Fonts"]
@@ -72,10 +75,8 @@ fn scan() -> HashMap<String, Vec<Entry>> {
             let n = ttf_parser::fonts_in_collection(&m).unwrap_or(1);
             for i in 0..n {
                 let Ok(face) = ttf_parser::Face::parse(&m, i) else { continue };
-                if face.is_variable() {
-                    continue;
-                }
-                let e = Entry { path: p.clone(), index: i, weight: face.weight().to_number(), italic: face.is_italic() };
+                let var = face.variation_axes().into_iter().any(|a| a.tag == ttf_parser::Tag::from_bytes(b"wght"));
+                let e = Entry { path: p.clone(), index: i, weight: face.weight().to_number(), italic: face.is_italic(), var };
                 for name in names_of(&face) {
                     map.entry(name).or_default().push(e.clone());
                 }
@@ -97,7 +98,7 @@ pub fn available() -> bool {
 
 /// Ближайшее по жирности начертание нужного наклона.
 fn nearest(es: &[Entry], italic: bool, want: u16) -> Option<&Entry> {
-    es.iter().filter(|e| e.italic == italic).min_by_key(|e| (e.weight as i32 - want as i32).abs())
+    es.iter().filter(|e| e.italic == italic).min_by_key(|e| if e.var { 0 } else { (e.weight as i32 - want as i32).abs() })
 }
 
 /// Файлы начертаний семейства `name` (нижний регистр). None — такого семейства в системе нет.
@@ -105,13 +106,14 @@ fn nearest(es: &[Entry], italic: bool, want: u16) -> Option<&Entry> {
 pub fn pick(name: &str) -> Option<Slots> {
     let es = catalog().get(name)?;
     let reg = nearest(es, false, 400).or_else(|| nearest(es, true, 400))?;
-    let bold = nearest(es, false, 700).filter(|e| e.weight >= 600);
-    let ital = nearest(es, true, 400).filter(|e| e.weight < 600);
-    let bi = nearest(es, true, 700).filter(|e| e.weight >= 600);
-    let at = |e: Option<&Entry>, d: &Entry| {
+    let bold = nearest(es, false, 700).filter(|e| e.var || e.weight >= 600);
+    let ital = nearest(es, true, 400).filter(|e| e.var || e.weight < 600);
+    let bi = nearest(es, true, 700).filter(|e| e.var || e.weight >= 600);
+    // жирность по оси: 400 для обычного, 700 для полужирного
+    let at = |e: Option<&Entry>, d: &Entry, w: f32| {
         let e = e.unwrap_or(d);
-        Some((e.path.clone(), e.index))
+        Some((e.path.clone(), e.index, e.var.then_some(w)))
     };
     let b = bold.unwrap_or(reg);
-    Some([at(Some(reg), reg), at(Some(b), reg), at(ital, reg), at(bi.or(bold), b)])
+    Some([at(Some(reg), reg, 400.0), at(Some(b), reg, 700.0), at(ital, reg, 400.0), at(bi.or(bold), b, 700.0)])
 }

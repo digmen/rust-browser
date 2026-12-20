@@ -2,7 +2,7 @@
 //! Лица живут до конца работы программы: каждый файл загружается один раз, поэтому их не освобождаем.
 //! Адреса, которые ещё не скачаны, стоят в очереди `take_pending`; скачивает их окно в фоне.
 //! Пока лица нет, семейство пропускается и текст рисуется следующим в `font-family` (как в браузере).
-use ab_glyph::{Font, FontVec};
+use ab_glyph::{Font, FontVec, VariableFont};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -103,9 +103,17 @@ fn store(r: &mut Reg, fam: u8, k: usize, font: FontVec) -> &'static FontVec {
 
 /// Читает лицо системного семейства с диска. Не вышло — начертание убираем, чтобы не читать файл снова и снова.
 fn load_system(r: &mut Reg, fam: u8, k: usize) -> Option<&'static FontVec> {
-    let (path, index) = r.sys.get(&fam)?.get(k)?.clone()?;
+    let (path, index, wght) = r.sys.get(&fam)?.get(k)?.clone()?;
     match std::fs::read(&path).ok().and_then(|b| FontVec::try_from_vec_and_index(b, index).ok()) {
-        Some(font) => Some(store(r, fam, k, font)),
+        Some(mut font) => {
+            if let Some(w) = wght {
+                font.set_variation(b"wght", w);
+                // оптический размер SF (ось opsz): для калибровки можно задать RB_SF_OPSZ
+                let o = std::env::var("RB_SF_OPSZ").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(17.0);
+                font.set_variation(b"opsz", o);
+            }
+            Some(store(r, fam, k, font))
+        }
         None => {
             if let Some(slots) = r.sys.get_mut(&fam) {
                 slots[k] = None;

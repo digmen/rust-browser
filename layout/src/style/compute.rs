@@ -61,8 +61,12 @@ fn family_of(name: &str) -> Option<u8> {
     // sans-serif = Helvetica, serif = Times, monospace = Menlo. Нет такого шрифта — семейство пропускается, как в браузере.
     if crate::sysfonts::available() {
         let real = match n.as_str() {
-            // шрифт окна (Roboto) и системный шрифт Apple (переменный, пока не поддержан) остаются вшитым основным
-            "roboto" | "system-ui" | "-apple-system" | "blinkmacsystemfont" | "ui-sans-serif" => return Some(FAM_DEFAULT),
+            // шрифт окна (Roboto) остаётся вшитым основным; системный шрифт Apple (SF) берётся из системы,
+            // нет его — вшитый основной
+            "roboto" => return Some(FAM_DEFAULT),
+            "system-ui" | "-apple-system" | "blinkmacsystemfont" | "ui-sans-serif" => {
+                return crate::fontreg::system(".sf ns").or(Some(FAM_DEFAULT));
+            }
             "sans-serif" => "helvetica",
             "serif" | "ui-serif" => "times",
             "monospace" | "ui-monospace" => "menlo",
