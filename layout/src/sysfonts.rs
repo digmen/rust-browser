@@ -34,7 +34,7 @@ fn dirs() -> Vec<PathBuf> {
 fn names_of(face: &ttf_parser::Face) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for n in face.names() {
-        if (n.name_id == 1 || n.name_id == 16) && n.is_unicode() {
+        if n.name_id == 1 || n.name_id == 16 {
             if let Some(s) = n.to_string() {
                 let s = s.trim().to_lowercase();
                 if !s.is_empty() && !out.contains(&s) {
