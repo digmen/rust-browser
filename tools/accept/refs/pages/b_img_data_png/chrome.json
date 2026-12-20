@@ -1,0 +1,145 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/159.0.8154.59",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1184,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///repo/tests/px/L1/b_img_data_png.html",
+ "title": "img-data-png",
+ "nodes": 32,
+ "nodes_elements": 14,
+ "nodes_text": 17,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 12,
+ "selectors": {
+  "a": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 6,
+   "rects": [
+    {
+     "tag": "img",
+     "x": 20,
+     "y": 20,
+     "w": 32,
+     "h": 32
+    },
+    {
+     "tag": "img",
+     "x": 100,
+     "y": 20,
+     "w": 64,
+     "h": 64
+    },
+    {
+     "tag": "img",
+     "x": 200,
+     "y": 20,
+     "w": 128,
+     "h": 96
+    },
+    {
+     "tag": "img",
+     "x": 360,
+     "y": 20,
+     "w": 40,
+     "h": 40
+    },
+    {
+     "tag": "img",
+     "x": 20,
+     "y": 160,
+     "w": 200,
+     "h": 200
+    },
+    {
+     "tag": "img",
+     "x": 260,
+     "y": 160,
+     "w": 32,
+     "h": 32
+    }
+   ]
+  },
+  "h1,h2,h3,h4,h5,h6": {
+   "count": 0,
+   "rects": []
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "li": {
+   "count": 0,
+   "rects": []
+  },
+  "button": {
+   "count": 0,
+   "rects": []
+  },
+  "input": {
+   "count": 0,
+   "rects": []
+  },
+  "div": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    }
+   ]
+  },
+  "table": {
+   "count": 0,
+   "rects": []
+  },
+  "form": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "",
+ "text_rects": [],
+ "text_rects_truncated": false,
+ "text_words_first_viewport": [],
+ "img": {
+  "total": 6,
+  "decoded": 6,
+  "failed": 0
+ },
+ "js_errors": [],
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 1869
+ },
+ "png": {
+  "file": "b_img_data_png.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "0ada9f4cebc7ff55c0aa6210dccf3cdadc41baf38079de75616e9bbb09c3813e"
+ }
+}

@@ -1,0 +1,144 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/159.0.8154.59",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1132,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///repo/tests/px/L1/b_outline.html",
+ "title": "outline",
+ "nodes": 27,
+ "nodes_elements": 14,
+ "nodes_text": 12,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 13,
+ "selectors": {
+  "a": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "h1,h2,h3,h4,h5,h6": {
+   "count": 0,
+   "rects": []
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "li": {
+   "count": 0,
+   "rects": []
+  },
+  "button": {
+   "count": 0,
+   "rects": []
+  },
+  "input": {
+   "count": 0,
+   "rects": []
+  },
+  "div": {
+   "count": 7,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "tag": "div",
+     "x": 40,
+     "y": 40,
+     "w": 140,
+     "h": 90
+    },
+    {
+     "tag": "div",
+     "x": 260,
+     "y": 40,
+     "w": 140,
+     "h": 90
+    },
+    {
+     "tag": "div",
+     "x": 480,
+     "y": 40,
+     "w": 140,
+     "h": 90
+    },
+    {
+     "tag": "div",
+     "x": 40,
+     "y": 220,
+     "w": 140,
+     "h": 90
+    },
+    {
+     "tag": "div",
+     "x": 260,
+     "y": 220,
+     "w": 140,
+     "h": 90
+    },
+    {
+     "tag": "div",
+     "x": 480,
+     "y": 220,
+     "w": 140,
+     "h": 90
+    }
+   ]
+  },
+  "table": {
+   "count": 0,
+   "rects": []
+  },
+  "form": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "",
+ "text_rects": [],
+ "text_rects_truncated": false,
+ "text_words_first_viewport": [],
+ "img": {
+  "total": 0,
+  "decoded": 0,
+  "failed": 0
+ },
+ "js_errors": [],
+ "net": {
+  "requests": 1,
+  "failed": 0,
+  "bytes": 960
+ },
+ "png": {
+  "file": "b_outline.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "991ff917aad4c201ab31851ff4fca186f1df44a59f12102029ca637db6276a77"
+ }
+}

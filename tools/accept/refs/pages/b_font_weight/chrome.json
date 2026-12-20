@@ -1,0 +1,408 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/159.0.8154.59",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1186,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///repo/tests/px/L1/b_font_weight.html",
+ "title": "font-weight",
+ "nodes": 29,
+ "nodes_elements": 11,
+ "nodes_text": 17,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 25,
+ "selectors": {
+  "a": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "h1,h2,h3,h4,h5,h6": {
+   "count": 0,
+   "rects": []
+  },
+  "p": {
+   "count": 3,
+   "rects": [
+    {
+     "tag": "p",
+     "x": 20,
+     "y": 0,
+     "w": 780,
+     "h": 76
+    },
+    {
+     "tag": "p",
+     "x": 20,
+     "y": 94,
+     "w": 780,
+     "h": 76
+    },
+    {
+     "tag": "p",
+     "x": 20,
+     "y": 188,
+     "w": 780,
+     "h": 76
+    }
+   ]
+  },
+  "li": {
+   "count": 0,
+   "rects": []
+  },
+  "button": {
+   "count": 0,
+   "rects": []
+  },
+  "input": {
+   "count": 0,
+   "rects": []
+  },
+  "div": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    }
+   ]
+  },
+  "table": {
+   "count": 0,
+   "rects": []
+  },
+  "form": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "Weight 400 The quick brown fox jumps over the lazy dog Weight 500 The quick brown fox jumps over the lazy dog Weight 700 The quick brown fox jumps over the lazy dog",
+ "text_rects": [
+  {
+   "text": "Weight 400 The quick brown fox jumps over the lazy dog",
+   "rects": [
+    {
+     "x": 20,
+     "y": 0,
+     "w": 737.38,
+     "h": 38
+    },
+    {
+     "x": 20,
+     "y": 38,
+     "w": 54.27,
+     "h": 38
+    }
+   ]
+  },
+  {
+   "text": "Weight 500 The quick brown fox jumps over the lazy dog",
+   "rects": [
+    {
+     "x": 20,
+     "y": 94,
+     "w": 743.63,
+     "h": 38
+    },
+    {
+     "x": 20,
+     "y": 132,
+     "w": 54.33,
+     "h": 38
+    }
+   ]
+  },
+  {
+   "text": "Weight 700 The quick brown fox jumps over the lazy dog",
+   "rects": [
+    {
+     "x": 20,
+     "y": 188,
+     "w": 743.63,
+     "h": 38
+    },
+    {
+     "x": 20,
+     "y": 226,
+     "w": 54.33,
+     "h": 38
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "text_words_first_viewport": [
+  {
+   "t": "Weight",
+   "x": 20,
+   "y": 0,
+   "w": 98.72,
+   "h": 38
+  },
+  {
+   "t": "400",
+   "x": 126.66,
+   "y": 0,
+   "w": 53.95,
+   "h": 38
+  },
+  {
+   "t": "The",
+   "x": 187.92,
+   "y": 0,
+   "w": 53.69,
+   "h": 38
+  },
+  {
+   "t": "quick",
+   "x": 249.55,
+   "y": 0,
+   "w": 76.58,
+   "h": 38
+  },
+  {
+   "t": "brown",
+   "x": 334.06,
+   "y": 0,
+   "w": 88.47,
+   "h": 38
+  },
+  {
+   "t": "fox",
+   "x": 430.47,
+   "y": 0,
+   "w": 44.92,
+   "h": 38
+  },
+  {
+   "t": "jumps",
+   "x": 483.33,
+   "y": 0,
+   "w": 87.84,
+   "h": 38
+  },
+  {
+   "t": "over",
+   "x": 579.11,
+   "y": 0,
+   "w": 61.13,
+   "h": 38
+  },
+  {
+   "t": "the",
+   "x": 648.17,
+   "y": 0,
+   "w": 45.06,
+   "h": 38
+  },
+  {
+   "t": "lazy",
+   "x": 701.17,
+   "y": 0,
+   "w": 56.2,
+   "h": 38
+  },
+  {
+   "t": "dog",
+   "x": 20,
+   "y": 38,
+   "w": 54.27,
+   "h": 38
+  },
+  {
+   "t": "Weight",
+   "x": 20,
+   "y": 94,
+   "w": 99.56,
+   "h": 38
+  },
+  {
+   "t": "500",
+   "x": 127.52,
+   "y": 94,
+   "w": 54.56,
+   "h": 38
+  },
+  {
+   "t": "The",
+   "x": 189.3,
+   "y": 94,
+   "w": 54.42,
+   "h": 38
+  },
+  {
+   "t": "quick",
+   "x": 251.67,
+   "y": 94,
+   "w": 77.45,
+   "h": 38
+  },
+  {
+   "t": "brown",
+   "x": 337.08,
+   "y": 94,
+   "w": 88.61,
+   "h": 38
+  },
+  {
+   "t": "fox",
+   "x": 433.64,
+   "y": 94,
+   "w": 45.22,
+   "h": 38
+  },
+  {
+   "t": "jumps",
+   "x": 486.81,
+   "y": 94,
+   "w": 88.16,
+   "h": 38
+  },
+  {
+   "t": "over",
+   "x": 582.92,
+   "y": 94,
+   "w": 62.05,
+   "h": 38
+  },
+  {
+   "t": "the",
+   "x": 652.92,
+   "y": 94,
+   "w": 45.58,
+   "h": 38
+  },
+  {
+   "t": "lazy",
+   "x": 706.45,
+   "y": 94,
+   "w": 57.17,
+   "h": 38
+  },
+  {
+   "t": "dog",
+   "x": 20,
+   "y": 132,
+   "w": 54.33,
+   "h": 38
+  },
+  {
+   "t": "Weight",
+   "x": 20,
+   "y": 188,
+   "w": 99.56,
+   "h": 38
+  },
+  {
+   "t": "700",
+   "x": 127.52,
+   "y": 188,
+   "w": 54.56,
+   "h": 38
+  },
+  {
+   "t": "The",
+   "x": 189.3,
+   "y": 188,
+   "w": 54.42,
+   "h": 38
+  },
+  {
+   "t": "quick",
+   "x": 251.67,
+   "y": 188,
+   "w": 77.45,
+   "h": 38
+  },
+  {
+   "t": "brown",
+   "x": 337.08,
+   "y": 188,
+   "w": 88.61,
+   "h": 38
+  },
+  {
+   "t": "fox",
+   "x": 433.64,
+   "y": 188,
+   "w": 45.22,
+   "h": 38
+  },
+  {
+   "t": "jumps",
+   "x": 486.81,
+   "y": 188,
+   "w": 88.16,
+   "h": 38
+  },
+  {
+   "t": "over",
+   "x": 582.92,
+   "y": 188,
+   "w": 62.05,
+   "h": 38
+  },
+  {
+   "t": "the",
+   "x": 652.92,
+   "y": 188,
+   "w": 45.58,
+   "h": 38
+  },
+  {
+   "t": "lazy",
+   "x": 706.45,
+   "y": 188,
+   "w": 57.17,
+   "h": 38
+  },
+  {
+   "t": "dog",
+   "x": 20,
+   "y": 226,
+   "w": 54.33,
+   "h": 38
+  }
+ ],
+ "img": {
+  "total": 0,
+  "decoded": 0,
+  "failed": 0
+ },
+ "js_errors": [],
+ "net": {
+  "requests": 3,
+  "failed": 0,
+  "bytes": 248320
+ },
+ "png": {
+  "file": "b_font_weight.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "36ef03490224c822e8e8c73a28f86be1a56d122318f8854c79614463ea2d1e54"
+ }
+}

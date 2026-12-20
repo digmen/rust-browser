@@ -1,0 +1,335 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/159.0.8154.59",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1181,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///repo/tests/px/L1/a_vertical_align.html",
+ "title": "a_vertical_align",
+ "nodes": 54,
+ "nodes_elements": 28,
+ "nodes_text": 25,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 14,
+ "selectors": {
+  "a": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "h1,h2,h3,h4,h5,h6": {
+   "count": 0,
+   "rects": []
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "li": {
+   "count": 0,
+   "rects": []
+  },
+  "button": {
+   "count": 0,
+   "rects": []
+  },
+  "input": {
+   "count": 0,
+   "rects": []
+  },
+  "div": {
+   "count": 2,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 11,
+     "w": 700,
+     "h": 60
+    }
+   ]
+  },
+  "table": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "table",
+     "x": 20,
+     "y": 81,
+     "w": 400,
+     "h": 100
+    }
+   ]
+  },
+  "form": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "x x x x x x x x 1 2 3 4",
+ "text_rects": [
+  {
+   "text": "x",
+   "rects": [
+    {
+     "x": 20,
+     "y": 22.33,
+     "w": 7.94,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "x",
+   "rects": [
+    {
+     "x": 63.94,
+     "y": 22.33,
+     "w": 7.94,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "x",
+   "rects": [
+    {
+     "x": 107.88,
+     "y": 22.33,
+     "w": 7.94,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "x",
+   "rects": [
+    {
+     "x": 151.81,
+     "y": 22.33,
+     "w": 7.94,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "x",
+   "rects": [
+    {
+     "x": 195.75,
+     "y": 22.33,
+     "w": 7.94,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "x",
+   "rects": [
+    {
+     "x": 239.69,
+     "y": 22.33,
+     "w": 7.94,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "x",
+   "rects": [
+    {
+     "x": 283.63,
+     "y": 22.33,
+     "w": 7.94,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "x",
+   "rects": [
+    {
+     "x": 327.56,
+     "y": 22.33,
+     "w": 7.94,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "1",
+   "rects": [
+    {
+     "x": 20,
+     "y": 121,
+     "w": 9,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "2",
+   "rects": [
+    {
+     "x": 120,
+     "y": 121,
+     "w": 9,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "3",
+   "rects": [
+    {
+     "x": 220,
+     "y": 161,
+     "w": 9,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "4",
+   "rects": [
+    {
+     "x": 320,
+     "y": 81,
+     "w": 9,
+     "h": 19
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "text_words_first_viewport": [
+  {
+   "t": "x",
+   "x": 20,
+   "y": 22.33,
+   "w": 7.94,
+   "h": 19
+  },
+  {
+   "t": "x",
+   "x": 63.94,
+   "y": 22.33,
+   "w": 7.94,
+   "h": 19
+  },
+  {
+   "t": "x",
+   "x": 107.88,
+   "y": 22.33,
+   "w": 7.94,
+   "h": 19
+  },
+  {
+   "t": "x",
+   "x": 151.81,
+   "y": 22.33,
+   "w": 7.94,
+   "h": 19
+  },
+  {
+   "t": "x",
+   "x": 195.75,
+   "y": 22.33,
+   "w": 7.94,
+   "h": 19
+  },
+  {
+   "t": "x",
+   "x": 239.69,
+   "y": 22.33,
+   "w": 7.94,
+   "h": 19
+  },
+  {
+   "t": "x",
+   "x": 283.63,
+   "y": 22.33,
+   "w": 7.94,
+   "h": 19
+  },
+  {
+   "t": "x",
+   "x": 327.56,
+   "y": 22.33,
+   "w": 7.94,
+   "h": 19
+  },
+  {
+   "t": "1",
+   "x": 20,
+   "y": 121,
+   "w": 9,
+   "h": 19
+  },
+  {
+   "t": "2",
+   "x": 120,
+   "y": 121,
+   "w": 9,
+   "h": 19
+  },
+  {
+   "t": "3",
+   "x": 220,
+   "y": 161,
+   "w": 9,
+   "h": 19
+  },
+  {
+   "t": "4",
+   "x": 320,
+   "y": 81,
+   "w": 9,
+   "h": 19
+  }
+ ],
+ "img": {
+  "total": 0,
+  "decoded": 0,
+  "failed": 0
+ },
+ "js_errors": [],
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 125252
+ },
+ "png": {
+  "file": "a_vertical_align.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "7fe1aba3abf93b08f0cf148d9deed5bb4bf3652bfdb5118a41c3a16b5ef53d94"
+ }
+}

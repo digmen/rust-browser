@@ -1,0 +1,279 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/159.0.8154.59",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1182,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///repo/tests/px/L1/b_transform.html",
+ "title": "transform",
+ "nodes": 35,
+ "nodes_elements": 15,
+ "nodes_text": 19,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 17,
+ "selectors": {
+  "a": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "h1,h2,h3,h4,h5,h6": {
+   "count": 0,
+   "rects": []
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "li": {
+   "count": 0,
+   "rects": []
+  },
+  "button": {
+   "count": 0,
+   "rects": []
+  },
+  "input": {
+   "count": 0,
+   "rects": []
+  },
+  "div": {
+   "count": 8,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "tag": "div",
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80
+    },
+    {
+     "tag": "div",
+     "x": 190,
+     "y": 70,
+     "w": 120,
+     "h": 80
+    },
+    {
+     "tag": "div",
+     "x": 329.94,
+     "y": 41.89,
+     "w": 140.12,
+     "h": 116.22
+    },
+    {
+     "tag": "div",
+     "x": 530,
+     "y": 20,
+     "w": 180,
+     "h": 120
+    },
+    {
+     "tag": "div",
+     "x": 43.43,
+     "y": 223.43,
+     "w": 113.14,
+     "h": 113.14
+    },
+    {
+     "tag": "div",
+     "x": 300,
+     "y": 260,
+     "w": 143.92,
+     "h": 129.28
+    },
+    {
+     "tag": "div",
+     "x": 545.44,
+     "y": 260,
+     "w": 149.12,
+     "h": 80
+    }
+   ]
+  },
+  "table": {
+   "count": 0,
+   "rects": []
+  },
+  "form": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "base translate rotate scale both origin skew",
+ "text_rects": [
+  {
+   "text": "base",
+   "rects": [
+    {
+     "x": 78.47,
+     "y": 68,
+     "w": 43.05,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "translate",
+   "rects": [
+    {
+     "x": 210.95,
+     "y": 98,
+     "w": 78.08,
+     "h": 24
+    }
+   ]
+  },
+  {
+   "text": "rotate",
+   "rects": [
+    {
+     "x": 371.2,
+     "y": 79.73,
+     "w": 57.6,
+     "h": 40.53
+    }
+   ]
+  },
+  {
+   "text": "scale",
+   "rects": [
+    {
+     "x": 584.63,
+     "y": 62,
+     "w": 70.71,
+     "h": 36
+    }
+   ]
+  },
+  {
+   "text": "both",
+   "rects": [
+    {
+     "x": 81.84,
+     "y": 261.85,
+     "w": 36.32,
+     "h": 36.32
+    }
+   ]
+  },
+  {
+   "text": "origin",
+   "rects": [
+    {
+     "x": 344.23,
+     "y": 301.7,
+     "w": 55.46,
+     "h": 45.88
+    }
+   ]
+  },
+  {
+   "text": "skew",
+   "rects": [
+    {
+     "x": 592.68,
+     "y": 288,
+     "w": 54.64,
+     "h": 24
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "text_words_first_viewport": [
+  {
+   "t": "base",
+   "x": 78.47,
+   "y": 68,
+   "w": 43.05,
+   "h": 24
+  },
+  {
+   "t": "translate",
+   "x": 210.95,
+   "y": 98,
+   "w": 78.08,
+   "h": 24
+  },
+  {
+   "t": "rotate",
+   "x": 371.2,
+   "y": 79.73,
+   "w": 57.6,
+   "h": 40.53
+  },
+  {
+   "t": "scale",
+   "x": 584.63,
+   "y": 62,
+   "w": 70.71,
+   "h": 36
+  },
+  {
+   "t": "both",
+   "x": 81.84,
+   "y": 261.85,
+   "w": 36.32,
+   "h": 36.32
+  },
+  {
+   "t": "origin",
+   "x": 344.23,
+   "y": 301.7,
+   "w": 55.46,
+   "h": 45.88
+  },
+  {
+   "t": "skew",
+   "x": 592.68,
+   "y": 288,
+   "w": 54.64,
+   "h": 24
+  }
+ ],
+ "img": {
+  "total": 0,
+  "decoded": 0,
+  "failed": 0
+ },
+ "js_errors": [],
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 124882
+ },
+ "png": {
+  "file": "b_transform.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "a34e7806edc2fd1accb2493841d8b8ad27c139d9b4bde4ae7b7aa474d34677a0"
+ }
+}

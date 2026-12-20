@@ -554,6 +554,45 @@ jobs:
           echo "планка: полностью >= $need_full, строк >= $need_lines"
           [ "$full" -ge "$need_full" ] && [ "$lines" -ge "$need_lines" ]
 
+      # Сверка с Chrome на 73 готовых эталонах (tools/accept/refs): Chrome не запускается, эталоны лежат в репозитории.
+      # Ворота: страница, которая была PASS в ci/sverka-baseline.txt, не должна перестать быть PASS.
+      # Нет файла планки — только печать и артефакт. Планку обновляют из артефакта sverka-result после улучшения.
+      - name: Сверка с Chrome (73 страницы)
+        if: inputs.scope != 'fast'
+        env:
+          RB_REFS: ${{ github.workspace }}/tools/accept/refs
+          RB_RUNS: ${{ runner.temp }}/sverka
+          RB_TMO: 120
+        run: |
+          set +e
+          bash tools/accept/check.sh ci . > "$RUNNER_TEMP/sverka.log" 2>&1
+          cat "$RB_RUNS/ci/result.txt" | sed -E 's/ +/ /g' | sort > "$RUNNER_TEMP/now.txt"
+          tail -1 "$RUNNER_TEMP/sverka.log"
+          { echo "### Сверка с Chrome"; tail -1 "$RUNNER_TEMP/sverka.log"; echo; echo '```'; cat "$RB_RUNS/ci/result.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f ci/sverka-baseline.txt ]; then
+            awk '$2=="PASS"{print $1}' ci/sverka-baseline.txt | sort > "$RUNNER_TEMP/was.txt"
+            awk '$2=="PASS"{print $1}' "$RB_RUNS/ci/result.txt" | sort > "$RUNNER_TEMP/is.txt"
+            comm -23 "$RUNNER_TEMP/was.txt" "$RUNNER_TEMP/is.txt" > "$RUNNER_TEMP/lost.txt"
+            comm -13 "$RUNNER_TEMP/was.txt" "$RUNNER_TEMP/is.txt" > "$RUNNER_TEMP/gained.txt"
+            echo "стали PASS: $(wc -l < "$RUNNER_TEMP/gained.txt")"; cat "$RUNNER_TEMP/gained.txt"
+            echo "перестали быть PASS: $(wc -l < "$RUNNER_TEMP/lost.txt")"; cat "$RUNNER_TEMP/lost.txt"
+            { echo; echo "стали PASS: $(wc -l < "$RUNNER_TEMP/gained.txt"); перестали: $(wc -l < "$RUNNER_TEMP/lost.txt")"; cat "$RUNNER_TEMP/lost.txt"; } >> "$GITHUB_STEP_SUMMARY"
+            [ ! -s "$RUNNER_TEMP/lost.txt" ]
+          else
+            echo "нет ci/sverka-baseline.txt — ворота не включены"
+          fi
+      - name: Сверка с Chrome — результат (артефакт)
+        if: ${{ !cancelled() && inputs.scope != 'fast' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: sverka-result
+          path: |
+            ${{ runner.temp }}/sverka/ci/result.txt
+            ${{ runner.temp }}/sverka/ci/pages/*/pix.md
+            ${{ runner.temp }}/sverka/ci/pages/*/ours.json
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Сохранить собранные программы
         uses: actions/upload-artifact@v4
         with:

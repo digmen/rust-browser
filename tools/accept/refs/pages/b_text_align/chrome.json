@@ -1,0 +1,1112 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/159.0.8154.59",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1180,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///repo/tests/px/L1/b_text_align.html",
+ "title": "text-align",
+ "nodes": 32,
+ "nodes_elements": 12,
+ "nodes_text": 19,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 20,
+ "selectors": {
+  "a": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "h1,h2,h3,h4,h5,h6": {
+   "count": 0,
+   "rects": []
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "li": {
+   "count": 0,
+   "rects": []
+  },
+  "button": {
+   "count": 0,
+   "rects": []
+  },
+  "input": {
+   "count": 0,
+   "rects": []
+  },
+  "div": {
+   "count": 5,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 20,
+     "w": 372,
+     "h": 107
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 150,
+     "w": 372,
+     "h": 107
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 280,
+     "w": 372,
+     "h": 107
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 410,
+     "w": 372,
+     "h": 107
+    }
+   ]
+  },
+  "table": {
+   "count": 0,
+   "rects": []
+  },
+  "form": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "Left Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris. Center Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris. Right Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris. Justify Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.",
+ "text_rects": [
+  {
+   "text": "Left Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.",
+   "rects": [
+    {
+     "x": 26,
+     "y": 26,
+     "w": 319.45,
+     "h": 19
+    },
+    {
+     "x": 26,
+     "y": 45,
+     "w": 347.95,
+     "h": 19
+    },
+    {
+     "x": 26,
+     "y": 64,
+     "w": 314.06,
+     "h": 19
+    },
+    {
+     "x": 26,
+     "y": 83,
+     "w": 344.2,
+     "h": 19
+    },
+    {
+     "x": 26,
+     "y": 102,
+     "w": 52.5,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Center Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.",
+   "rects": [
+    {
+     "x": 36.78,
+     "y": 156,
+     "w": 338.42,
+     "h": 19
+    },
+    {
+     "x": 32.02,
+     "y": 175,
+     "w": 347.95,
+     "h": 19
+    },
+    {
+     "x": 48.97,
+     "y": 194,
+     "w": 314.06,
+     "h": 19
+    },
+    {
+     "x": 33.89,
+     "y": 213,
+     "w": 344.2,
+     "h": 19
+    },
+    {
+     "x": 179.75,
+     "y": 232,
+     "w": 52.5,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Right Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.",
+   "rects": [
+    {
+     "x": 57.67,
+     "y": 286,
+     "w": 328.33,
+     "h": 19
+    },
+    {
+     "x": 38.05,
+     "y": 305,
+     "w": 347.95,
+     "h": 19
+    },
+    {
+     "x": 71.94,
+     "y": 324,
+     "w": 314.06,
+     "h": 19
+    },
+    {
+     "x": 41.8,
+     "y": 343,
+     "w": 344.2,
+     "h": 19
+    },
+    {
+     "x": 333.5,
+     "y": 362,
+     "w": 52.5,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "Justify Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.",
+   "rects": [
+    {
+     "x": 26,
+     "y": 416,
+     "w": 360,
+     "h": 19
+    },
+    {
+     "x": 26,
+     "y": 435,
+     "w": 360,
+     "h": 19
+    },
+    {
+     "x": 26,
+     "y": 454,
+     "w": 360,
+     "h": 19
+    },
+    {
+     "x": 26,
+     "y": 473,
+     "w": 360,
+     "h": 19
+    },
+    {
+     "x": 26,
+     "y": 492,
+     "w": 52.5,
+     "h": 19
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "text_words_first_viewport": [
+  {
+   "t": "Left",
+   "x": 26,
+   "y": 26,
+   "w": 27.91,
+   "h": 19
+  },
+  {
+   "t": "Lorem",
+   "x": 57.86,
+   "y": 26,
+   "w": 45.55,
+   "h": 19
+  },
+  {
+   "t": "ipsum",
+   "x": 107.36,
+   "y": 26,
+   "w": 44,
+   "h": 19
+  },
+  {
+   "t": "dolor",
+   "x": 155.31,
+   "y": 26,
+   "w": 36.59,
+   "h": 19
+  },
+  {
+   "t": "sit",
+   "x": 195.88,
+   "y": 26,
+   "w": 17.39,
+   "h": 19
+  },
+  {
+   "t": "amet,",
+   "x": 217.22,
+   "y": 26,
+   "w": 39.61,
+   "h": 19
+  },
+  {
+   "t": "consectetur",
+   "x": 260.8,
+   "y": 26,
+   "w": 84.66,
+   "h": 19
+  },
+  {
+   "t": "adipiscing",
+   "x": 26,
+   "y": 45,
+   "w": 72.84,
+   "h": 19
+  },
+  {
+   "t": "elit,",
+   "x": 102.8,
+   "y": 45,
+   "w": 24.66,
+   "h": 19
+  },
+  {
+   "t": "sed",
+   "x": 131.42,
+   "y": 45,
+   "w": 25.77,
+   "h": 19
+  },
+  {
+   "t": "do",
+   "x": 161.16,
+   "y": 45,
+   "w": 18.16,
+   "h": 19
+  },
+  {
+   "t": "eiusmod",
+   "x": 183.27,
+   "y": 45,
+   "w": 61.64,
+   "h": 19
+  },
+  {
+   "t": "tempor",
+   "x": 248.88,
+   "y": 45,
+   "w": 51.28,
+   "h": 19
+  },
+  {
+   "t": "incididunt",
+   "x": 304.13,
+   "y": 45,
+   "w": 69.83,
+   "h": 19
+  },
+  {
+   "t": "ut",
+   "x": 26,
+   "y": 64,
+   "w": 14.06,
+   "h": 19
+  },
+  {
+   "t": "labore",
+   "x": 44.02,
+   "y": 64,
+   "w": 44.47,
+   "h": 19
+  },
+  {
+   "t": "et",
+   "x": 92.45,
+   "y": 64,
+   "w": 13.72,
+   "h": 19
+  },
+  {
+   "t": "dolore",
+   "x": 110.14,
+   "y": 64,
+   "w": 44.92,
+   "h": 19
+  },
+  {
+   "t": "magna",
+   "x": 159.03,
+   "y": 64,
+   "w": 49.27,
+   "h": 19
+  },
+  {
+   "t": "aliqua.",
+   "x": 212.25,
+   "y": 64,
+   "w": 47.33,
+   "h": 19
+  },
+  {
+   "t": "Ut",
+   "x": 263.55,
+   "y": 64,
+   "w": 15.61,
+   "h": 19
+  },
+  {
+   "t": "enim",
+   "x": 283.13,
+   "y": 64,
+   "w": 35.25,
+   "h": 19
+  },
+  {
+   "t": "ad",
+   "x": 322.33,
+   "y": 64,
+   "w": 17.73,
+   "h": 19
+  },
+  {
+   "t": "minim",
+   "x": 26,
+   "y": 83,
+   "w": 44.69,
+   "h": 19
+  },
+  {
+   "t": "veniam,",
+   "x": 74.64,
+   "y": 83,
+   "w": 54.75,
+   "h": 19
+  },
+  {
+   "t": "quis",
+   "x": 133.36,
+   "y": 83,
+   "w": 30.06,
+   "h": 19
+  },
+  {
+   "t": "nostrud",
+   "x": 167.39,
+   "y": 83,
+   "w": 54.72,
+   "h": 19
+  },
+  {
+   "t": "exercitation",
+   "x": 226.08,
+   "y": 83,
+   "w": 83.31,
+   "h": 19
+  },
+  {
+   "t": "ullamco",
+   "x": 313.36,
+   "y": 83,
+   "w": 56.84,
+   "h": 19
+  },
+  {
+   "t": "laboris.",
+   "x": 26,
+   "y": 102,
+   "w": 52.5,
+   "h": 19
+  },
+  {
+   "t": "Center",
+   "x": 36.78,
+   "y": 156,
+   "w": 46.88,
+   "h": 19
+  },
+  {
+   "t": "Lorem",
+   "x": 87.63,
+   "y": 156,
+   "w": 45.53,
+   "h": 19
+  },
+  {
+   "t": "ipsum",
+   "x": 137.13,
+   "y": 156,
+   "w": 43.98,
+   "h": 19
+  },
+  {
+   "t": "dolor",
+   "x": 185.08,
+   "y": 156,
+   "w": 36.59,
+   "h": 19
+  },
+  {
+   "t": "sit",
+   "x": 225.63,
+   "y": 156,
+   "w": 17.39,
+   "h": 19
+  },
+  {
+   "t": "amet,",
+   "x": 246.98,
+   "y": 156,
+   "w": 39.61,
+   "h": 19
+  },
+  {
+   "t": "consectetur",
+   "x": 290.55,
+   "y": 156,
+   "w": 84.66,
+   "h": 19
+  },
+  {
+   "t": "adipiscing",
+   "x": 32.02,
+   "y": 175,
+   "w": 72.84,
+   "h": 19
+  },
+  {
+   "t": "elit,",
+   "x": 108.81,
+   "y": 175,
+   "w": 24.66,
+   "h": 19
+  },
+  {
+   "t": "sed",
+   "x": 137.44,
+   "y": 175,
+   "w": 25.77,
+   "h": 19
+  },
+  {
+   "t": "do",
+   "x": 167.17,
+   "y": 175,
+   "w": 18.16,
+   "h": 19
+  },
+  {
+   "t": "eiusmod",
+   "x": 189.28,
+   "y": 175,
+   "w": 61.64,
+   "h": 19
+  },
+  {
+   "t": "tempor",
+   "x": 254.89,
+   "y": 175,
+   "w": 51.28,
+   "h": 19
+  },
+  {
+   "t": "incididunt",
+   "x": 310.14,
+   "y": 175,
+   "w": 69.83,
+   "h": 19
+  },
+  {
+   "t": "ut",
+   "x": 48.97,
+   "y": 194,
+   "w": 14.06,
+   "h": 19
+  },
+  {
+   "t": "labore",
+   "x": 66.98,
+   "y": 194,
+   "w": 44.47,
+   "h": 19
+  },
+  {
+   "t": "et",
+   "x": 115.42,
+   "y": 194,
+   "w": 13.72,
+   "h": 19
+  },
+  {
+   "t": "dolore",
+   "x": 133.11,
+   "y": 194,
+   "w": 44.92,
+   "h": 19
+  },
+  {
+   "t": "magna",
+   "x": 182,
+   "y": 194,
+   "w": 49.27,
+   "h": 19
+  },
+  {
+   "t": "aliqua.",
+   "x": 235.22,
+   "y": 194,
+   "w": 47.33,
+   "h": 19
+  },
+  {
+   "t": "Ut",
+   "x": 286.52,
+   "y": 194,
+   "w": 15.61,
+   "h": 19
+  },
+  {
+   "t": "enim",
+   "x": 306.09,
+   "y": 194,
+   "w": 35.25,
+   "h": 19
+  },
+  {
+   "t": "ad",
+   "x": 345.3,
+   "y": 194,
+   "w": 17.73,
+   "h": 19
+  },
+  {
+   "t": "minim",
+   "x": 33.89,
+   "y": 213,
+   "w": 44.69,
+   "h": 19
+  },
+  {
+   "t": "veniam,",
+   "x": 82.53,
+   "y": 213,
+   "w": 54.75,
+   "h": 19
+  },
+  {
+   "t": "quis",
+   "x": 141.25,
+   "y": 213,
+   "w": 30.06,
+   "h": 19
+  },
+  {
+   "t": "nostrud",
+   "x": 175.28,
+   "y": 213,
+   "w": 54.72,
+   "h": 19
+  },
+  {
+   "t": "exercitation",
+   "x": 233.97,
+   "y": 213,
+   "w": 83.31,
+   "h": 19
+  },
+  {
+   "t": "ullamco",
+   "x": 321.25,
+   "y": 213,
+   "w": 56.84,
+   "h": 19
+  },
+  {
+   "t": "laboris.",
+   "x": 179.75,
+   "y": 232,
+   "w": 52.5,
+   "h": 19
+  },
+  {
+   "t": "Right",
+   "x": 57.67,
+   "y": 286,
+   "w": 36.78,
+   "h": 19
+  },
+  {
+   "t": "Lorem",
+   "x": 98.42,
+   "y": 286,
+   "w": 45.53,
+   "h": 19
+  },
+  {
+   "t": "ipsum",
+   "x": 147.92,
+   "y": 286,
+   "w": 43.98,
+   "h": 19
+  },
+  {
+   "t": "dolor",
+   "x": 195.88,
+   "y": 286,
+   "w": 36.59,
+   "h": 19
+  },
+  {
+   "t": "sit",
+   "x": 236.42,
+   "y": 286,
+   "w": 17.39,
+   "h": 19
+  },
+  {
+   "t": "amet,",
+   "x": 257.78,
+   "y": 286,
+   "w": 39.61,
+   "h": 19
+  },
+  {
+   "t": "consectetur",
+   "x": 301.34,
+   "y": 286,
+   "w": 84.66,
+   "h": 19
+  },
+  {
+   "t": "adipiscing",
+   "x": 38.05,
+   "y": 305,
+   "w": 72.84,
+   "h": 19
+  },
+  {
+   "t": "elit,",
+   "x": 114.84,
+   "y": 305,
+   "w": 24.66,
+   "h": 19
+  },
+  {
+   "t": "sed",
+   "x": 143.47,
+   "y": 305,
+   "w": 25.77,
+   "h": 19
+  },
+  {
+   "t": "do",
+   "x": 173.2,
+   "y": 305,
+   "w": 18.16,
+   "h": 19
+  },
+  {
+   "t": "eiusmod",
+   "x": 195.31,
+   "y": 305,
+   "w": 61.64,
+   "h": 19
+  },
+  {
+   "t": "tempor",
+   "x": 260.92,
+   "y": 305,
+   "w": 51.28,
+   "h": 19
+  },
+  {
+   "t": "incididunt",
+   "x": 316.17,
+   "y": 305,
+   "w": 69.83,
+   "h": 19
+  },
+  {
+   "t": "ut",
+   "x": 71.94,
+   "y": 324,
+   "w": 14.06,
+   "h": 19
+  },
+  {
+   "t": "labore",
+   "x": 89.95,
+   "y": 324,
+   "w": 44.47,
+   "h": 19
+  },
+  {
+   "t": "et",
+   "x": 138.39,
+   "y": 324,
+   "w": 13.72,
+   "h": 19
+  },
+  {
+   "t": "dolore",
+   "x": 156.08,
+   "y": 324,
+   "w": 44.92,
+   "h": 19
+  },
+  {
+   "t": "magna",
+   "x": 204.97,
+   "y": 324,
+   "w": 49.27,
+   "h": 19
+  },
+  {
+   "t": "aliqua.",
+   "x": 258.19,
+   "y": 324,
+   "w": 47.33,
+   "h": 19
+  },
+  {
+   "t": "Ut",
+   "x": 309.48,
+   "y": 324,
+   "w": 15.61,
+   "h": 19
+  },
+  {
+   "t": "enim",
+   "x": 329.06,
+   "y": 324,
+   "w": 35.25,
+   "h": 19
+  },
+  {
+   "t": "ad",
+   "x": 368.27,
+   "y": 324,
+   "w": 17.73,
+   "h": 19
+  },
+  {
+   "t": "minim",
+   "x": 41.8,
+   "y": 343,
+   "w": 44.69,
+   "h": 19
+  },
+  {
+   "t": "veniam,",
+   "x": 90.44,
+   "y": 343,
+   "w": 54.75,
+   "h": 19
+  },
+  {
+   "t": "quis",
+   "x": 149.16,
+   "y": 343,
+   "w": 30.06,
+   "h": 19
+  },
+  {
+   "t": "nostrud",
+   "x": 183.19,
+   "y": 343,
+   "w": 54.72,
+   "h": 19
+  },
+  {
+   "t": "exercitation",
+   "x": 241.88,
+   "y": 343,
+   "w": 83.31,
+   "h": 19
+  },
+  {
+   "t": "ullamco",
+   "x": 329.16,
+   "y": 343,
+   "w": 56.84,
+   "h": 19
+  },
+  {
+   "t": "laboris.",
+   "x": 333.5,
+   "y": 362,
+   "w": 52.5,
+   "h": 19
+  },
+  {
+   "t": "Justify",
+   "x": 26,
+   "y": 416,
+   "w": 48.17,
+   "h": 19
+  },
+  {
+   "t": "Lorem",
+   "x": 81.5,
+   "y": 416,
+   "w": 45.55,
+   "h": 19
+  },
+  {
+   "t": "ipsum",
+   "x": 134.39,
+   "y": 416,
+   "w": 44,
+   "h": 19
+  },
+  {
+   "t": "dolor",
+   "x": 185.72,
+   "y": 416,
+   "w": 36.59,
+   "h": 19
+  },
+  {
+   "t": "sit",
+   "x": 229.66,
+   "y": 416,
+   "w": 17.39,
+   "h": 19
+  },
+  {
+   "t": "amet,",
+   "x": 254.39,
+   "y": 416,
+   "w": 39.61,
+   "h": 19
+  },
+  {
+   "t": "consectetur",
+   "x": 301.34,
+   "y": 416,
+   "w": 84.66,
+   "h": 19
+  },
+  {
+   "t": "adipiscing",
+   "x": 26,
+   "y": 435,
+   "w": 72.84,
+   "h": 19
+  },
+  {
+   "t": "elit,",
+   "x": 104.81,
+   "y": 435,
+   "w": 24.66,
+   "h": 19
+  },
+  {
+   "t": "sed",
+   "x": 135.44,
+   "y": 435,
+   "w": 25.77,
+   "h": 19
+  },
+  {
+   "t": "do",
+   "x": 167.17,
+   "y": 435,
+   "w": 18.16,
+   "h": 19
+  },
+  {
+   "t": "eiusmod",
+   "x": 191.3,
+   "y": 435,
+   "w": 61.64,
+   "h": 19
+  },
+  {
+   "t": "tempor",
+   "x": 258.91,
+   "y": 435,
+   "w": 51.3,
+   "h": 19
+  },
+  {
+   "t": "incididunt",
+   "x": 316.17,
+   "y": 435,
+   "w": 69.83,
+   "h": 19
+  },
+  {
+   "t": "ut",
+   "x": 26,
+   "y": 454,
+   "w": 14.06,
+   "h": 19
+  },
+  {
+   "t": "labore",
+   "x": 49.77,
+   "y": 454,
+   "w": 44.47,
+   "h": 19
+  },
+  {
+   "t": "et",
+   "x": 103.94,
+   "y": 454,
+   "w": 13.72,
+   "h": 19
+  },
+  {
+   "t": "dolore",
+   "x": 127.36,
+   "y": 454,
+   "w": 44.94,
+   "h": 19
+  },
+  {
+   "t": "magna",
+   "x": 182,
+   "y": 454,
+   "w": 49.27,
+   "h": 19
+  },
+  {
+   "t": "aliqua.",
+   "x": 240.97,
+   "y": 454,
+   "w": 47.33,
+   "h": 19
+  },
+  {
+   "t": "Ut",
+   "x": 298,
+   "y": 454,
+   "w": 15.61,
+   "h": 19
+  },
+  {
+   "t": "enim",
+   "x": 323.31,
+   "y": 454,
+   "w": 35.25,
+   "h": 19
+  },
+  {
+   "t": "ad",
+   "x": 368.27,
+   "y": 454,
+   "w": 17.73,
+   "h": 19
+  },
+  {
+   "t": "minim",
+   "x": 26,
+   "y": 473,
+   "w": 44.69,
+   "h": 19
+  },
+  {
+   "t": "veniam,",
+   "x": 77.8,
+   "y": 473,
+   "w": 54.77,
+   "h": 19
+  },
+  {
+   "t": "quis",
+   "x": 139.67,
+   "y": 473,
+   "w": 30.08,
+   "h": 19
+  },
+  {
+   "t": "nostrud",
+   "x": 176.86,
+   "y": 473,
+   "w": 54.73,
+   "h": 19
+  },
+  {
+   "t": "exercitation",
+   "x": 238.7,
+   "y": 473,
+   "w": 83.33,
+   "h": 19
+  },
+  {
+   "t": "ullamco",
+   "x": 329.16,
+   "y": 473,
+   "w": 56.84,
+   "h": 19
+  },
+  {
+   "t": "laboris.",
+   "x": 26,
+   "y": 492,
+   "w": 52.5,
+   "h": 19
+  }
+ ],
+ "img": {
+  "total": 0,
+  "decoded": 0,
+  "failed": 0
+ },
+ "js_errors": [],
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 125218
+ },
+ "png": {
+  "file": "b_text_align.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "d343a3d2f54f6c9b2403389c43e10d5a5255b7a73dc16a0dcafed362644f75a0"
+ }
+}

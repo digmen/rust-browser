@@ -1,0 +1,185 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/159.0.8154.59",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1189,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///repo/tests/px/L1/b_opacity.html",
+ "title": "opacity",
+ "nodes": 34,
+ "nodes_elements": 17,
+ "nodes_text": 16,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 20,
+ "selectors": {
+  "a": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "h1,h2,h3,h4,h5,h6": {
+   "count": 0,
+   "rects": []
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "li": {
+   "count": 0,
+   "rects": []
+  },
+  "button": {
+   "count": 0,
+   "rects": []
+  },
+  "input": {
+   "count": 0,
+   "rects": []
+  },
+  "div": {
+   "count": 9,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 200
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 40,
+     "w": 100,
+     "h": 100
+    },
+    {
+     "tag": "div",
+     "x": 170,
+     "y": 40,
+     "w": 100,
+     "h": 100
+    },
+    {
+     "tag": "div",
+     "x": 320,
+     "y": 40,
+     "w": 100,
+     "h": 100
+    },
+    {
+     "tag": "div",
+     "x": 470,
+     "y": 40,
+     "w": 100,
+     "h": 100
+    },
+    {
+     "tag": "div",
+     "x": 620,
+     "y": 40,
+     "w": 100,
+     "h": 100
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 260,
+     "w": 200,
+     "h": 120
+    },
+    {
+     "tag": "div",
+     "x": 300,
+     "y": 280,
+     "w": 211.56,
+     "h": 47
+    }
+   ]
+  },
+  "table": {
+   "count": 0,
+   "rects": []
+  },
+  "form": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "Opacity text",
+ "text_rects": [
+  {
+   "text": "Opacity text",
+   "rects": [
+    {
+     "x": 300,
+     "y": 280,
+     "w": 211.56,
+     "h": 47
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "text_words_first_viewport": [
+  {
+   "t": "Opacity",
+   "x": 300,
+   "y": 280,
+   "w": 134.42,
+   "h": 47
+  },
+  {
+   "t": "text",
+   "x": 444.33,
+   "y": 280,
+   "w": 67.23,
+   "h": 47
+  }
+ ],
+ "img": {
+  "total": 0,
+  "decoded": 0,
+  "failed": 0
+ },
+ "js_errors": [],
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 124912
+ },
+ "png": {
+  "file": "b_opacity.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "c1e7104881ed25a8ea0c720985a674ea67b31e72d2125a97c0ad9cfee80c3033"
+ }
+}

@@ -1,0 +1,289 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/159.0.8154.59",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1180,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///repo/tests/px/L1/b_z_index.html",
+ "title": "z-index",
+ "nodes": 33,
+ "nodes_elements": 14,
+ "nodes_text": 18,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 46,
+ "selectors": {
+  "a": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "h1,h2,h3,h4,h5,h6": {
+   "count": 0,
+   "rects": []
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "li": {
+   "count": 0,
+   "rects": []
+  },
+  "button": {
+   "count": 0,
+   "rects": []
+  },
+  "input": {
+   "count": 0,
+   "rects": []
+  },
+  "div": {
+   "count": 7,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "tag": "div",
+     "x": 40,
+     "y": 40,
+     "w": 200,
+     "h": 140
+    },
+    {
+     "tag": "div",
+     "x": 120,
+     "y": 90,
+     "w": 200,
+     "h": 140
+    },
+    {
+     "tag": "div",
+     "x": 200,
+     "y": 140,
+     "w": 200,
+     "h": 140
+    },
+    {
+     "tag": "div",
+     "x": 460,
+     "y": 40,
+     "w": 200,
+     "h": 140
+    },
+    {
+     "tag": "div",
+     "x": 540,
+     "y": 90,
+     "w": 200,
+     "h": 140
+    },
+    {
+     "tag": "div",
+     "x": 500,
+     "y": 160,
+     "w": 200,
+     "h": 140
+    }
+   ]
+  },
+  "table": {
+   "count": 0,
+   "rects": []
+  },
+  "form": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "z 1 z 3 z 2 auto z -1 z 0",
+ "text_rects": [
+  {
+   "text": "z 1",
+   "rects": [
+    {
+     "x": 40,
+     "y": 40,
+     "w": 31.69,
+     "h": 28
+    }
+   ]
+  },
+  {
+   "text": "z 3",
+   "rects": [
+    {
+     "x": 120,
+     "y": 90,
+     "w": 31.69,
+     "h": 28
+    }
+   ]
+  },
+  {
+   "text": "z 2",
+   "rects": [
+    {
+     "x": 200,
+     "y": 140,
+     "w": 31.69,
+     "h": 28
+    }
+   ]
+  },
+  {
+   "text": "auto",
+   "rects": [
+    {
+     "x": 460,
+     "y": 40,
+     "w": 47.63,
+     "h": 28
+    }
+   ]
+  },
+  {
+   "text": "z -1",
+   "rects": [
+    {
+     "x": 540,
+     "y": 90,
+     "w": 39.84,
+     "h": 28
+    }
+   ]
+  },
+  {
+   "text": "z 0",
+   "rects": [
+    {
+     "x": 500,
+     "y": 160,
+     "w": 31.69,
+     "h": 28
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "text_words_first_viewport": [
+  {
+   "t": "z",
+   "x": 40,
+   "y": 40,
+   "w": 12.08,
+   "h": 28
+  },
+  {
+   "t": "1",
+   "x": 58.03,
+   "y": 40,
+   "w": 13.66,
+   "h": 28
+  },
+  {
+   "t": "z",
+   "x": 120,
+   "y": 90,
+   "w": 12.08,
+   "h": 28
+  },
+  {
+   "t": "3",
+   "x": 138.03,
+   "y": 90,
+   "w": 13.66,
+   "h": 28
+  },
+  {
+   "t": "z",
+   "x": 200,
+   "y": 140,
+   "w": 12.08,
+   "h": 28
+  },
+  {
+   "t": "2",
+   "x": 218.03,
+   "y": 140,
+   "w": 13.66,
+   "h": 28
+  },
+  {
+   "t": "auto",
+   "x": 460,
+   "y": 40,
+   "w": 47.63,
+   "h": 28
+  },
+  {
+   "t": "z",
+   "x": 540,
+   "y": 90,
+   "w": 12.08,
+   "h": 28
+  },
+  {
+   "t": "-1",
+   "x": 558.03,
+   "y": 90,
+   "w": 21.81,
+   "h": 28
+  },
+  {
+   "t": "z",
+   "x": 500,
+   "y": 160,
+   "w": 12.08,
+   "h": 28
+  },
+  {
+   "t": "0",
+   "x": 518.03,
+   "y": 160,
+   "w": 13.66,
+   "h": 28
+  }
+ ],
+ "img": {
+  "total": 0,
+  "decoded": 0,
+  "failed": 0
+ },
+ "js_errors": [],
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 124848
+ },
+ "png": {
+  "file": "b_z_index.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "b9babebb75454615b35973680aba04229c3400eb3a151439383616bca4c31999"
+ }
+}

@@ -1,0 +1,73 @@
+b_dpr2_mixed	file:///repo/tests/px/L1/b_dpr2_mixed.html	800x600	2	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+sticky-cards	file:///repo/corpus/fixtures/sticky-cards.html	1280x800	1	header;;.grid;;.card;;.card .pic;;.card button;;h1,h2,h3,h4,h5,h6;;p;;a	fixture	specs/sticky-cards.json
+article-typography	file:///repo/corpus/fixtures/article-typography.html	1280x800	1	article;;h1;;h2;;h3;;blockquote;;pre;;code;;ul,ol;;hr;;sup,sub;;p;;a	fixture	specs/article-typography.json
+forms	file:///repo/corpus/fixtures/forms.html	1280x800	1	form;;label;;input;;select;;textarea;;fieldset;;legend;;button;;.row > div	fixture	specs/forms.json
+table	file:///repo/corpus/fixtures/table.html	1280x800	1	table;;caption;;thead th;;tbody tr;;td;;tfoot td;;h1,h2,h3,h4,h5,h6	fixture	specs/table.json
+svg-icons	file:///repo/corpus/fixtures/svg-icons.html	1280x800	1	svg;;svg path;;svg circle;;svg rect;;.btn;;.big	fixture	specs/svg-icons.json
+font-face	file:///repo/corpus/fixtures/font-face.html	1280x800	1	h1;;p;;.w4;;.w5;;.w7;;.s40	fixture	specs/font-face.json
+feed-list	file:///repo/corpus/fixtures/feed-list.html	1280x800	1	ol;;li.item;;li.item.added;;.rank;;.title a;;.sub;;#inserted-note;;h1,h2,h3,h4,h5,h6	fixture	specs/feed-list.json
+footer	file:///repo/corpus/fixtures/footer.html	1280x800	1	header;;main;;footer;;.cols;;.col;;.col a;;.legal;;h1,h2,h3,h4,h5,h6	fixture	specs/footer.json
+responsive-grid	file:///repo/corpus/fixtures/responsive-grid.html	1280x800	1	.wrap;;.tile;;.tile.wide;;.layout;;.side;;.content;;.flexrow;;.flexrow div	fixture	specs/responsive-grid.json
+cyrillic	file:///repo/corpus/fixtures/cyrillic.html	1280x800	1	article;;h1;;p;;blockquote;;ul;;table;;td	fixture	specs/cyrillic.json
+sample_article	file:///repo/tools/accept/samples/sample_article.html	1280x800	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+sample_cards	file:///repo/tools/accept/samples/sample_cards.html	1280x800	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+sample_form_table	file:///repo/tools/accept/samples/sample_form_table.html	1280x800	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_box_margin_collapse	file:///repo/tests/px/L1/a_box_margin_collapse.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_box_sizing	file:///repo/tests/px/L1/a_box_sizing.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_flex_align	file:///repo/tests/px/L1/a_flex_align.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_flex_column	file:///repo/tests/px/L1/a_flex_column.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_flex_direction_reverse	file:///repo/tests/px/L1/a_flex_direction_reverse.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_flex_gap	file:///repo/tests/px/L1/a_flex_gap.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_flex_grow	file:///repo/tests/px/L1/a_flex_grow.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_flex_justify	file:///repo/tests/px/L1/a_flex_justify.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_flex_row	file:///repo/tests/px/L1/a_flex_row.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_flex_shrink	file:///repo/tests/px/L1/a_flex_shrink.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_flex_wrap	file:///repo/tests/px/L1/a_flex_wrap.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_float_clear	file:///repo/tests/px/L1/a_float_clear.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_float_wrap	file:///repo/tests/px/L1/a_float_wrap.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_grid_areas	file:///repo/tests/px/L1/a_grid_areas.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_grid_auto_fill	file:///repo/tests/px/L1/a_grid_auto_fill.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_grid_columns	file:///repo/tests/px/L1/a_grid_columns.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_grid_gap_span	file:///repo/tests/px/L1/a_grid_gap_span.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_grid_rows_fr	file:///repo/tests/px/L1/a_grid_rows_fr.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_inline_block_baseline	file:///repo/tests/px/L1/a_inline_block_baseline.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_min_max_width	file:///repo/tests/px/L1/a_min_max_width.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_overflow	file:///repo/tests/px/L1/a_overflow.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_percent_sizes	file:///repo/tests/px/L1/a_percent_sizes.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_pos_absolute	file:///repo/tests/px/L1/a_pos_absolute.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_pos_fixed	file:///repo/tests/px/L1/a_pos_fixed.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_pos_relative	file:///repo/tests/px/L1/a_pos_relative.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_pos_sticky	file:///repo/tests/px/L1/a_pos_sticky.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_table_border_collapse	file:///repo/tests/px/L1/a_table_border_collapse.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_table_colspan	file:///repo/tests/px/L1/a_table_colspan.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_table_widths	file:///repo/tests/px/L1/a_table_widths.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+a_vertical_align	file:///repo/tests/px/L1/a_vertical_align.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_bg_repeat	file:///repo/tests/px/L1/b_bg_repeat.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_bg_size_position	file:///repo/tests/px/L1/b_bg_size_position.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_border_radius	file:///repo/tests/px/L1/b_border_radius.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_box_shadow	file:///repo/tests/px/L1/b_box_shadow.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_clip_path	file:///repo/tests/px/L1/b_clip_path.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_cyrillic	file:///repo/tests/px/L1/b_cyrillic.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_filter	file:///repo/tests/px/L1/b_filter.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_font_size	file:///repo/tests/px/L1/b_font_size.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_font_weight	file:///repo/tests/px/L1/b_font_weight.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_img_data_png	file:///repo/tests/px/L1/b_img_data_png.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_letter_spacing	file:///repo/tests/px/L1/b_letter_spacing.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_line_height	file:///repo/tests/px/L1/b_line_height.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_line_wrap	file:///repo/tests/px/L1/b_line_wrap.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_linear_gradient	file:///repo/tests/px/L1/b_linear_gradient.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_opacity	file:///repo/tests/px/L1/b_opacity.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_outline	file:///repo/tests/px/L1/b_outline.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_overflow_radius	file:///repo/tests/px/L1/b_overflow_radius.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_radial_gradient	file:///repo/tests/px/L1/b_radial_gradient.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_svg_path	file:///repo/tests/px/L1/b_svg_path.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_svg_shapes	file:///repo/tests/px/L1/b_svg_shapes.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_svg_text	file:///repo/tests/px/L1/b_svg_text.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_text_align	file:///repo/tests/px/L1/b_text_align.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_text_decoration	file:///repo/tests/px/L1/b_text_decoration.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_text_overflow	file:///repo/tests/px/L1/b_text_overflow.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_text_transform	file:///repo/tests/px/L1/b_text_transform.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_transform	file:///repo/tests/px/L1/b_transform.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_white_space	file:///repo/tests/px/L1/b_white_space.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_word_break	file:///repo/tests/px/L1/b_word_break.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-
+b_z_index	file:///repo/tests/px/L1/b_z_index.html	800x600	1	a;;img;;h1,h2,h3,h4,h5,h6;;p;;li;;button;;input;;div;;table;;form	fixture	-

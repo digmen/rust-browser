@@ -1,0 +1,536 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/159.0.8154.59",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1189,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///repo/tests/px/L1/a_float_wrap.html",
+ "title": "a_float_wrap",
+ "nodes": 25,
+ "nodes_elements": 11,
+ "nodes_text": 13,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 42,
+ "selectors": {
+  "a": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "h1,h2,h3,h4,h5,h6": {
+   "count": 0,
+   "rects": []
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "li": {
+   "count": 0,
+   "rects": []
+  },
+  "button": {
+   "count": 0,
+   "rects": []
+  },
+  "input": {
+   "count": 0,
+   "rects": []
+  },
+  "div": {
+   "count": 4,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 21,
+     "w": 600,
+     "h": 140
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 21,
+     "w": 150,
+     "h": 100
+    },
+    {
+     "tag": "div",
+     "x": 500,
+     "y": 21,
+     "w": 120,
+     "h": 60
+    }
+   ]
+  },
+  "table": {
+   "count": 0,
+   "rects": []
+  },
+  "form": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.",
+ "text_rects": [
+  {
+   "text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.",
+   "rects": [
+    {
+     "x": 180,
+     "y": 21,
+     "w": 287.58,
+     "h": 19
+    },
+    {
+     "x": 180,
+     "y": 41,
+     "w": 274.16,
+     "h": 19
+    },
+    {
+     "x": 180,
+     "y": 61,
+     "w": 307.38,
+     "h": 19
+    },
+    {
+     "x": 180,
+     "y": 81,
+     "w": 276.59,
+     "h": 19
+    },
+    {
+     "x": 180,
+     "y": 101,
+     "w": 412.83,
+     "h": 19
+    },
+    {
+     "x": 180,
+     "y": 121,
+     "w": 428.34,
+     "h": 19
+    },
+    {
+     "x": 20,
+     "y": 141,
+     "w": 329.31,
+     "h": 19
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "text_words_first_viewport": [
+  {
+   "t": "Lorem",
+   "x": 180,
+   "y": 21,
+   "w": 45.53,
+   "h": 19
+  },
+  {
+   "t": "ipsum",
+   "x": 229.5,
+   "y": 21,
+   "w": 43.98,
+   "h": 19
+  },
+  {
+   "t": "dolor",
+   "x": 277.45,
+   "y": 21,
+   "w": 36.59,
+   "h": 19
+  },
+  {
+   "t": "sit",
+   "x": 318,
+   "y": 21,
+   "w": 17.39,
+   "h": 19
+  },
+  {
+   "t": "amet,",
+   "x": 339.36,
+   "y": 21,
+   "w": 39.61,
+   "h": 19
+  },
+  {
+   "t": "consectetur",
+   "x": 382.92,
+   "y": 21,
+   "w": 84.66,
+   "h": 19
+  },
+  {
+   "t": "adipiscing",
+   "x": 180,
+   "y": 41,
+   "w": 72.84,
+   "h": 19
+  },
+  {
+   "t": "elit,",
+   "x": 256.8,
+   "y": 41,
+   "w": 24.66,
+   "h": 19
+  },
+  {
+   "t": "sed",
+   "x": 285.42,
+   "y": 41,
+   "w": 25.77,
+   "h": 19
+  },
+  {
+   "t": "do",
+   "x": 315.16,
+   "y": 41,
+   "w": 18.16,
+   "h": 19
+  },
+  {
+   "t": "eiusmod",
+   "x": 337.27,
+   "y": 41,
+   "w": 61.64,
+   "h": 19
+  },
+  {
+   "t": "tempor",
+   "x": 402.88,
+   "y": 41,
+   "w": 51.28,
+   "h": 19
+  },
+  {
+   "t": "incididunt",
+   "x": 180,
+   "y": 61,
+   "w": 69.83,
+   "h": 19
+  },
+  {
+   "t": "ut",
+   "x": 253.78,
+   "y": 61,
+   "w": 14.06,
+   "h": 19
+  },
+  {
+   "t": "labore",
+   "x": 271.81,
+   "y": 61,
+   "w": 44.47,
+   "h": 19
+  },
+  {
+   "t": "et",
+   "x": 320.23,
+   "y": 61,
+   "w": 13.73,
+   "h": 19
+  },
+  {
+   "t": "dolore",
+   "x": 337.92,
+   "y": 61,
+   "w": 44.94,
+   "h": 19
+  },
+  {
+   "t": "magna",
+   "x": 386.81,
+   "y": 61,
+   "w": 49.27,
+   "h": 19
+  },
+  {
+   "t": "aliqua.",
+   "x": 440.05,
+   "y": 61,
+   "w": 47.33,
+   "h": 19
+  },
+  {
+   "t": "Ut",
+   "x": 180,
+   "y": 81,
+   "w": 15.61,
+   "h": 19
+  },
+  {
+   "t": "enim",
+   "x": 199.58,
+   "y": 81,
+   "w": 35.25,
+   "h": 19
+  },
+  {
+   "t": "ad",
+   "x": 238.78,
+   "y": 81,
+   "w": 17.73,
+   "h": 19
+  },
+  {
+   "t": "minim",
+   "x": 260.48,
+   "y": 81,
+   "w": 44.69,
+   "h": 19
+  },
+  {
+   "t": "veniam,",
+   "x": 309.13,
+   "y": 81,
+   "w": 54.75,
+   "h": 19
+  },
+  {
+   "t": "quis",
+   "x": 367.84,
+   "y": 81,
+   "w": 30.06,
+   "h": 19
+  },
+  {
+   "t": "nostrud",
+   "x": 401.88,
+   "y": 81,
+   "w": 54.72,
+   "h": 19
+  },
+  {
+   "t": "exercitation",
+   "x": 180,
+   "y": 101,
+   "w": 83.31,
+   "h": 19
+  },
+  {
+   "t": "ullamco",
+   "x": 267.28,
+   "y": 101,
+   "w": 56.84,
+   "h": 19
+  },
+  {
+   "t": "laboris",
+   "x": 328.08,
+   "y": 101,
+   "w": 48.28,
+   "h": 19
+  },
+  {
+   "t": "nisi",
+   "x": 380.33,
+   "y": 101,
+   "w": 24.88,
+   "h": 19
+  },
+  {
+   "t": "ut",
+   "x": 409.17,
+   "y": 101,
+   "w": 14.06,
+   "h": 19
+  },
+  {
+   "t": "aliquip",
+   "x": 427.19,
+   "y": 101,
+   "w": 47.28,
+   "h": 19
+  },
+  {
+   "t": "ex",
+   "x": 478.44,
+   "y": 101,
+   "w": 16.42,
+   "h": 19
+  },
+  {
+   "t": "ea",
+   "x": 498.83,
+   "y": 101,
+   "w": 17.19,
+   "h": 19
+  },
+  {
+   "t": "commodo",
+   "x": 519.98,
+   "y": 101,
+   "w": 72.84,
+   "h": 19
+  },
+  {
+   "t": "consequat.",
+   "x": 180,
+   "y": 121,
+   "w": 79.16,
+   "h": 19
+  },
+  {
+   "t": "Duis",
+   "x": 263.11,
+   "y": 121,
+   "w": 31.48,
+   "h": 19
+  },
+  {
+   "t": "aute",
+   "x": 298.55,
+   "y": 121,
+   "w": 31.25,
+   "h": 19
+  },
+  {
+   "t": "irure",
+   "x": 333.77,
+   "y": 121,
+   "w": 31.89,
+   "h": 19
+  },
+  {
+   "t": "dolor",
+   "x": 369.63,
+   "y": 121,
+   "w": 36.59,
+   "h": 19
+  },
+  {
+   "t": "in",
+   "x": 410.17,
+   "y": 121,
+   "w": 12.73,
+   "h": 19
+  },
+  {
+   "t": "reprehenderit",
+   "x": 426.88,
+   "y": 121,
+   "w": 94.69,
+   "h": 19
+  },
+  {
+   "t": "in",
+   "x": 525.53,
+   "y": 121,
+   "w": 12.73,
+   "h": 19
+  },
+  {
+   "t": "voluptate",
+   "x": 542.22,
+   "y": 121,
+   "w": 66.13,
+   "h": 19
+  },
+  {
+   "t": "velit",
+   "x": 20,
+   "y": 141,
+   "w": 29.16,
+   "h": 19
+  },
+  {
+   "t": "esse",
+   "x": 53.11,
+   "y": 141,
+   "w": 33.5,
+   "h": 19
+  },
+  {
+   "t": "cillum",
+   "x": 90.56,
+   "y": 141,
+   "w": 42.91,
+   "h": 19
+  },
+  {
+   "t": "dolore",
+   "x": 137.44,
+   "y": 141,
+   "w": 44.92,
+   "h": 19
+  },
+  {
+   "t": "eu",
+   "x": 186.33,
+   "y": 141,
+   "w": 17.31,
+   "h": 19
+  },
+  {
+   "t": "fugiat",
+   "x": 207.59,
+   "y": 141,
+   "w": 41.2,
+   "h": 19
+  },
+  {
+   "t": "nulla",
+   "x": 252.77,
+   "y": 141,
+   "w": 34.14,
+   "h": 19
+  },
+  {
+   "t": "pariatur.",
+   "x": 290.88,
+   "y": 141,
+   "w": 58.44,
+   "h": 19
+  }
+ ],
+ "img": {
+  "total": 0,
+  "decoded": 0,
+  "failed": 0
+ },
+ "js_errors": [],
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 124723
+ },
+ "png": {
+  "file": "a_float_wrap.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "fae842dc8fc7544c37e7cece5ac8219a338d348613c5b3eb48f7a55c21bb18bf"
+ }
+}

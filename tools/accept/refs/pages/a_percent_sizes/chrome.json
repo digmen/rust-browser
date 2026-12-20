@@ -1,0 +1,193 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/159.0.8154.59",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1184,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///repo/tests/px/L1/a_percent_sizes.html",
+ "title": "a_percent_sizes",
+ "nodes": 30,
+ "nodes_elements": 13,
+ "nodes_text": 16,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 12,
+ "selectors": {
+  "a": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "h1,h2,h3,h4,h5,h6": {
+   "count": 0,
+   "rects": []
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "li": {
+   "count": 0,
+   "rects": []
+  },
+  "button": {
+   "count": 0,
+   "rects": []
+  },
+  "input": {
+   "count": 0,
+   "rects": []
+  },
+  "div": {
+   "count": 6,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 21,
+     "w": 500,
+     "h": 300
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 21,
+     "w": 250,
+     "h": 150
+    },
+    {
+     "tag": "div",
+     "x": 70,
+     "y": 171,
+     "w": 175,
+     "h": 110
+    },
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 341,
+     "w": 400,
+     "h": 20
+    },
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 341,
+     "w": 200,
+     "h": 20
+    }
+   ]
+  },
+  "table": {
+   "count": 0,
+   "rects": []
+  },
+  "form": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "a b in",
+ "text_rects": [
+  {
+   "text": "a",
+   "rects": [
+    {
+     "x": 20,
+     "y": 21,
+     "w": 8.7,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "b",
+   "rects": [
+    {
+     "x": 95,
+     "y": 196,
+     "w": 8.98,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "in",
+   "rects": [
+    {
+     "x": 0,
+     "y": 341,
+     "w": 12.73,
+     "h": 19
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "text_words_first_viewport": [
+  {
+   "t": "a",
+   "x": 20,
+   "y": 21,
+   "w": 8.7,
+   "h": 19
+  },
+  {
+   "t": "b",
+   "x": 95,
+   "y": 196,
+   "w": 8.98,
+   "h": 19
+  },
+  {
+   "t": "in",
+   "x": 0,
+   "y": 341,
+   "w": 12.73,
+   "h": 19
+  }
+ ],
+ "img": {
+  "total": 0,
+  "decoded": 0,
+  "failed": 0
+ },
+ "js_errors": [],
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 124502
+ },
+ "png": {
+  "file": "a_percent_sizes.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "5831d99bc0927193cb4f7f64a2c6b1253589a79368eb4f4b193b6490bb2e8d4d"
+ }
+}

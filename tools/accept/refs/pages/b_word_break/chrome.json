@@ -1,0 +1,302 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/159.0.8154.59",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1209,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///repo/tests/px/L1/b_word_break.html",
+ "title": "word-break",
+ "nodes": 32,
+ "nodes_elements": 12,
+ "nodes_text": 19,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 20,
+ "selectors": {
+  "a": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "h1,h2,h3,h4,h5,h6": {
+   "count": 0,
+   "rects": []
+  },
+  "p": {
+   "count": 0,
+   "rects": []
+  },
+  "li": {
+   "count": 0,
+   "rects": []
+  },
+  "button": {
+   "count": 0,
+   "rects": []
+  },
+  "input": {
+   "count": 0,
+   "rects": []
+  },
+  "div": {
+   "count": 5,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 0,
+     "w": 190,
+     "h": 67
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 79,
+     "w": 190,
+     "h": 67
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 158,
+     "w": 190,
+     "h": 48
+    },
+    {
+     "tag": "div",
+     "x": 20,
+     "y": 218,
+     "w": 190,
+     "h": 67
+    }
+   ]
+  },
+  "table": {
+   "count": 0,
+   "rects": []
+  },
+  "form": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "normal: Supercalifragilisticexpialidocious end break-word: Supercalifragilisticexpialidocious end break-all: Supercalifragilisticexpialidocious end keep-all: Supercalifragilisticexpialidocious end",
+ "text_rects": [
+  {
+   "text": "normal: Supercalifragilisticexpialidocious end",
+   "rects": [
+    {
+     "x": 25,
+     "y": 5,
+     "w": 53.89,
+     "h": 19
+    },
+    {
+     "x": 25,
+     "y": 24,
+     "w": 234.11,
+     "h": 19
+    },
+    {
+     "x": 25,
+     "y": 43,
+     "w": 26.34,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "break-word: Supercalifragilisticexpialidocious end",
+   "rects": [
+    {
+     "x": 25,
+     "y": 84,
+     "w": 83.3,
+     "h": 19
+    },
+    {
+     "x": 25,
+     "y": 103,
+     "w": 177.5,
+     "h": 19
+    },
+    {
+     "x": 25,
+     "y": 122,
+     "w": 86.94,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "break-all: Supercalifragilisticexpialidocious end",
+   "rects": [
+    {
+     "x": 25,
+     "y": 163,
+     "w": 174.27,
+     "h": 19
+    },
+    {
+     "x": 25,
+     "y": 182,
+     "w": 158.47,
+     "h": 19
+    }
+   ]
+  },
+  {
+   "text": "keep-all: Supercalifragilisticexpialidocious end",
+   "rects": [
+    {
+     "x": 25,
+     "y": 223,
+     "w": 58.69,
+     "h": 19
+    },
+    {
+     "x": 25,
+     "y": 242,
+     "w": 234.11,
+     "h": 19
+    },
+    {
+     "x": 25,
+     "y": 261,
+     "w": 26.34,
+     "h": 19
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "text_words_first_viewport": [
+  {
+   "t": "normal:",
+   "x": 25,
+   "y": 5,
+   "w": 53.89,
+   "h": 19
+  },
+  {
+   "t": "Supercalifragilisticexpialidocious",
+   "x": 25,
+   "y": 24,
+   "w": 234.11,
+   "h": 19
+  },
+  {
+   "t": "end",
+   "x": 25,
+   "y": 43,
+   "w": 26.34,
+   "h": 19
+  },
+  {
+   "t": "break-word:",
+   "x": 25,
+   "y": 84,
+   "w": 83.3,
+   "h": 19
+  },
+  {
+   "t": "Supercalifragilisticexpialidocious",
+   "x": 25,
+   "y": 103,
+   "w": 177.5,
+   "h": 19
+  },
+  {
+   "t": "end",
+   "x": 85.58,
+   "y": 122,
+   "w": 26.36,
+   "h": 19
+  },
+  {
+   "t": "break-all:",
+   "x": 25,
+   "y": 163,
+   "w": 64.34,
+   "h": 19
+  },
+  {
+   "t": "Supercalifragilisticexpialidocious",
+   "x": 93.3,
+   "y": 163,
+   "w": 105.97,
+   "h": 19
+  },
+  {
+   "t": "end",
+   "x": 157.13,
+   "y": 182,
+   "w": 26.34,
+   "h": 19
+  },
+  {
+   "t": "keep-all:",
+   "x": 25,
+   "y": 223,
+   "w": 58.69,
+   "h": 19
+  },
+  {
+   "t": "Supercalifragilisticexpialidocious",
+   "x": 25,
+   "y": 242,
+   "w": 234.11,
+   "h": 19
+  },
+  {
+   "t": "end",
+   "x": 25,
+   "y": 261,
+   "w": 26.34,
+   "h": 19
+  }
+ ],
+ "img": {
+  "total": 0,
+  "decoded": 0,
+  "failed": 0
+ },
+ "js_errors": [],
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 124610
+ },
+ "png": {
+  "file": "b_word_break.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "5cc396a63fedbc6446d6d3a4553670d4a4b89081268a90a359b2a4545672a509"
+ }
+}

@@ -1,0 +1,331 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/159.0.8154.59",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1208,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///repo/tests/px/L1/b_text_decoration.html",
+ "title": "text-decoration",
+ "nodes": 32,
+ "nodes_elements": 12,
+ "nodes_text": 19,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 39,
+ "selectors": {
+  "a": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "h1,h2,h3,h4,h5,h6": {
+   "count": 0,
+   "rects": []
+  },
+  "p": {
+   "count": 4,
+   "rects": [
+    {
+     "tag": "p",
+     "x": 20,
+     "y": 0,
+     "w": 780,
+     "h": 38
+    },
+    {
+     "tag": "p",
+     "x": 20,
+     "y": 62,
+     "w": 780,
+     "h": 38
+    },
+    {
+     "tag": "p",
+     "x": 20,
+     "y": 124,
+     "w": 780,
+     "h": 38
+    },
+    {
+     "tag": "p",
+     "x": 20,
+     "y": 186,
+     "w": 780,
+     "h": 38
+    }
+   ]
+  },
+  "li": {
+   "count": 0,
+   "rects": []
+  },
+  "button": {
+   "count": 0,
+   "rects": []
+  },
+  "input": {
+   "count": 0,
+   "rects": []
+  },
+  "div": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    }
+   ]
+  },
+  "table": {
+   "count": 0,
+   "rects": []
+  },
+  "form": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "Underline The quick brown fox Line through The quick brown fox Overline The quick brown fox Red underline The quick brown fox",
+ "text_rects": [
+  {
+   "text": "Underline The quick brown fox",
+   "rects": [
+    {
+     "x": 20,
+     "y": 0,
+     "w": 429.27,
+     "h": 38
+    }
+   ]
+  },
+  {
+   "text": "Line through The quick brown fox",
+   "rects": [
+    {
+     "x": 20,
+     "y": 62,
+     "w": 472.48,
+     "h": 38
+    }
+   ]
+  },
+  {
+   "text": "Overline The quick brown fox",
+   "rects": [
+    {
+     "x": 20,
+     "y": 124,
+     "w": 410.11,
+     "h": 38
+    }
+   ]
+  },
+  {
+   "text": "Red underline The quick brown fox",
+   "rects": [
+    {
+     "x": 20,
+     "y": 186,
+     "w": 488.83,
+     "h": 38
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "text_words_first_viewport": [
+  {
+   "t": "Underline",
+   "x": 20,
+   "y": 0,
+   "w": 134.48,
+   "h": 38
+  },
+  {
+   "t": "The",
+   "x": 161.8,
+   "y": 0,
+   "w": 53.69,
+   "h": 38
+  },
+  {
+   "t": "quick",
+   "x": 223.42,
+   "y": 0,
+   "w": 76.58,
+   "h": 38
+  },
+  {
+   "t": "brown",
+   "x": 307.94,
+   "y": 0,
+   "w": 88.47,
+   "h": 38
+  },
+  {
+   "t": "fox",
+   "x": 404.34,
+   "y": 0,
+   "w": 44.92,
+   "h": 38
+  },
+  {
+   "t": "Line",
+   "x": 20,
+   "y": 62,
+   "w": 59.66,
+   "h": 38
+  },
+  {
+   "t": "through",
+   "x": 87.59,
+   "y": 62,
+   "w": 110.11,
+   "h": 38
+  },
+  {
+   "t": "The",
+   "x": 205.02,
+   "y": 62,
+   "w": 53.69,
+   "h": 38
+  },
+  {
+   "t": "quick",
+   "x": 266.64,
+   "y": 62,
+   "w": 76.58,
+   "h": 38
+  },
+  {
+   "t": "brown",
+   "x": 351.16,
+   "y": 62,
+   "w": 88.47,
+   "h": 38
+  },
+  {
+   "t": "fox",
+   "x": 447.56,
+   "y": 62,
+   "w": 44.92,
+   "h": 38
+  },
+  {
+   "t": "Overline",
+   "x": 20,
+   "y": 124,
+   "w": 115.33,
+   "h": 38
+  },
+  {
+   "t": "The",
+   "x": 142.64,
+   "y": 124,
+   "w": 53.69,
+   "h": 38
+  },
+  {
+   "t": "quick",
+   "x": 204.27,
+   "y": 124,
+   "w": 76.58,
+   "h": 38
+  },
+  {
+   "t": "brown",
+   "x": 288.78,
+   "y": 124,
+   "w": 88.47,
+   "h": 38
+  },
+  {
+   "t": "fox",
+   "x": 385.19,
+   "y": 124,
+   "w": 44.92,
+   "h": 38
+  },
+  {
+   "t": "Red",
+   "x": 20,
+   "y": 186,
+   "w": 54.73,
+   "h": 38
+  },
+  {
+   "t": "underline",
+   "x": 82.67,
+   "y": 186,
+   "w": 131.38,
+   "h": 38
+  },
+  {
+   "t": "The",
+   "x": 221.36,
+   "y": 186,
+   "w": 53.69,
+   "h": 38
+  },
+  {
+   "t": "quick",
+   "x": 282.98,
+   "y": 186,
+   "w": 76.58,
+   "h": 38
+  },
+  {
+   "t": "brown",
+   "x": 367.5,
+   "y": 186,
+   "w": 88.47,
+   "h": 38
+  },
+  {
+   "t": "fox",
+   "x": 463.91,
+   "y": 186,
+   "w": 44.92,
+   "h": 38
+  }
+ ],
+ "img": {
+  "total": 0,
+  "decoded": 0,
+  "failed": 0
+ },
+ "js_errors": [],
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 124467
+ },
+ "png": {
+  "file": "b_text_decoration.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "9b0fec6cc114cce9483f0378824a47e9a5317837514c69f4e0a1a5661234bdfa"
+ }
+}

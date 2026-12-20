@@ -1,0 +1,264 @@
+{
+ "meta": {
+  "tool": "chrome_ref.mjs",
+  "chrome_version": "Chrome/159.0.8154.59",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "flagset": "A",
+  "viewport": {
+   "w": 800,
+   "h": 600
+  },
+  "dpr": 1,
+  "color_scheme": "light",
+  "full_page": false,
+  "platform": "darwin",
+  "ready": {
+   "reason": "ok",
+   "waited_ms": 1185,
+   "net_quiet_ms": 1000,
+   "dom_quiet_ms": 500,
+   "max_wait_ms": 15000
+  }
+ },
+ "url_final": "file:///repo/tests/px/L1/b_text_transform.html",
+ "title": "text-transform",
+ "nodes": 29,
+ "nodes_elements": 11,
+ "nodes_text": 17,
+ "doc_h": 600,
+ "doc_w": 800,
+ "load_ms": 17,
+ "selectors": {
+  "a": {
+   "count": 0,
+   "rects": []
+  },
+  "img": {
+   "count": 0,
+   "rects": []
+  },
+  "h1,h2,h3,h4,h5,h6": {
+   "count": 0,
+   "rects": []
+  },
+  "p": {
+   "count": 3,
+   "rects": [
+    {
+     "tag": "p",
+     "x": 20,
+     "y": 0,
+     "w": 780,
+     "h": 38
+    },
+    {
+     "tag": "p",
+     "x": 20,
+     "y": 62,
+     "w": 780,
+     "h": 38
+    },
+    {
+     "tag": "p",
+     "x": 20,
+     "y": 124,
+     "w": 780,
+     "h": 38
+    }
+   ]
+  },
+  "li": {
+   "count": 0,
+   "rects": []
+  },
+  "button": {
+   "count": 0,
+   "rects": []
+  },
+  "input": {
+   "count": 0,
+   "rects": []
+  },
+  "div": {
+   "count": 1,
+   "rects": [
+    {
+     "tag": "div",
+     "x": 0,
+     "y": 0,
+     "w": 800,
+     "h": 600
+    }
+   ]
+  },
+  "table": {
+   "count": 0,
+   "rects": []
+  },
+  "form": {
+   "count": 0,
+   "rects": []
+  }
+ },
+ "text_first_viewport": "Uppercase the quick brown fox LOWERCASE THE QUICK BROWN FOX capitalize the quick brown fox",
+ "text_rects": [
+  {
+   "text": "Uppercase the quick brown fox",
+   "rects": [
+    {
+     "x": 20,
+     "y": 0,
+     "w": 533.84,
+     "h": 38
+    }
+   ]
+  },
+  {
+   "text": "LOWERCASE THE QUICK BROWN FOX",
+   "rects": [
+    {
+     "x": 20,
+     "y": 62,
+     "w": 432.02,
+     "h": 38
+    }
+   ]
+  },
+  {
+   "text": "capitalize the quick brown fox",
+   "rects": [
+    {
+     "x": 20,
+     "y": 124,
+     "w": 446.83,
+     "h": 38
+    }
+   ]
+  }
+ ],
+ "text_rects_truncated": false,
+ "text_words_first_viewport": [
+  {
+   "t": "Uppercase",
+   "x": 20,
+   "y": 0,
+   "w": 177.92,
+   "h": 38
+  },
+  {
+   "t": "the",
+   "x": 205.23,
+   "y": 0,
+   "w": 60.11,
+   "h": 38
+  },
+  {
+   "t": "quick",
+   "x": 273.28,
+   "y": 0,
+   "w": 92.38,
+   "h": 38
+  },
+  {
+   "t": "brown",
+   "x": 373.59,
+   "y": 0,
+   "w": 112.89,
+   "h": 38
+  },
+  {
+   "t": "fox",
+   "x": 494.42,
+   "y": 0,
+   "w": 59.42,
+   "h": 38
+  },
+  {
+   "t": "LOWERCASE",
+   "x": 20,
+   "y": 62,
+   "w": 145.23,
+   "h": 38
+  },
+  {
+   "t": "THE",
+   "x": 173.17,
+   "y": 62,
+   "w": 45.06,
+   "h": 38
+  },
+  {
+   "t": "QUICK",
+   "x": 226.17,
+   "y": 62,
+   "w": 76.58,
+   "h": 38
+  },
+  {
+   "t": "BROWN",
+   "x": 310.69,
+   "y": 62,
+   "w": 88.47,
+   "h": 38
+  },
+  {
+   "t": "FOX",
+   "x": 407.09,
+   "y": 62,
+   "w": 44.92,
+   "h": 38
+  },
+  {
+   "t": "capitalize",
+   "x": 20,
+   "y": 124,
+   "w": 140.02,
+   "h": 38
+  },
+  {
+   "t": "the",
+   "x": 167.33,
+   "y": 124,
+   "w": 53.69,
+   "h": 38
+  },
+  {
+   "t": "quick",
+   "x": 228.95,
+   "y": 124,
+   "w": 80.41,
+   "h": 38
+  },
+  {
+   "t": "brown",
+   "x": 317.3,
+   "y": 124,
+   "w": 90.44,
+   "h": 38
+  },
+  {
+   "t": "fox",
+   "x": 415.67,
+   "y": 124,
+   "w": 51.16,
+   "h": 38
+  }
+ ],
+ "img": {
+  "total": 0,
+  "decoded": 0,
+  "failed": 0
+ },
+ "js_errors": [],
+ "net": {
+  "requests": 2,
+  "failed": 0,
+  "bytes": 124369
+ },
+ "png": {
+  "file": "b_text_transform.png",
+  "width_px": 800,
+  "height_px": 600,
+  "sha256": "f006864ca6fe2433bf4184f75927193be85970b19dd71f67ccec161b4c0d7594"
+ }
+}
