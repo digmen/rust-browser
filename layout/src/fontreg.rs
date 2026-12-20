@@ -29,6 +29,10 @@ struct Reg {
     missing: HashSet<String>,
     /// трекинг (таблица `trak`, SF): адрес лица → (размеры в px, добавка к каждому глифу в долях кегля)
     trak: HashMap<usize, (Vec<f32>, Vec<f32>)>,
+    /// переменные системные семейства: номер семейства → оптический размер (ось opsz), на который оно настроено
+    opsz: HashMap<u8, f32>,
+    /// имя системного шрифта → номер его основного семейства (ответ `system` без повторного поиска)
+    byname: HashMap<String, u8>,
 }
 
 impl Reg {
@@ -163,9 +167,8 @@ fn load_system(r: &mut Reg, fam: u8, k: usize) -> Option<&'static FontVec> {
         Some(mut font) => {
             if let Some(w) = wght {
                 font.set_variation(b"wght", w);
-                // оптический размер SF (ось opsz): для калибровки можно задать RB_SF_OPSZ
-                let o = std::env::var("RB_SF_OPSZ").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(17.0);
-                font.set_variation(b"opsz", o);
+                // оптический размер SF: у каждого размера свои пропорции (мелкий текст свободнее крупного)
+                font.set_variation(b"opsz", r.opsz.get(&fam).copied().unwrap_or(17.0));
             }
             let f = store(r, fam, k, font);
             if let Some(t) = trak {
@@ -183,12 +186,34 @@ fn load_system(r: &mut Reg, fam: u8, k: usize) -> Option<&'static FontVec> {
     }
 }
 
+/// Заводит системное семейство `key` с файлами `slots`. Обычное лицо читается сразу: из него берутся метрики строки.
+fn register(r: &mut Reg, key: String, slots: crate::sysfonts::Slots, opsz: Option<f32>) -> Option<u8> {
+    r.names.push(key);
+    let fam = FIRST + (r.names.len() - 1) as u8;
+    r.sys.insert(fam, slots);
+    if let Some(o) = opsz {
+        r.opsz.insert(fam, o);
+    }
+    if load_system(r, fam, 0).is_none() {
+        r.sys.remove(&fam);
+        r.opsz.remove(&fam);
+        r.names.pop();
+        return None;
+    }
+    Some(fam)
+}
+
+/// Оптический размер SF для кегля `fs`: от 17 до 28 с шагом 2 (каждый шаг — отдельная копия шрифта в памяти).
+fn opsz_for(fs: f32) -> f32 {
+    (17.0 + 2.0 * ((fs - 17.0) / 2.0).round()).clamp(17.0, 28.0)
+}
+
 /// Номер семейства системного шрифта по имени (нижний регистр), найденного в каталоге системных шрифтов.
 /// Веб-шрифт страницы с тем же именем, который ещё не загрузился, системным не подменяем: проверяется до вызова.
 pub fn system(name: &str) -> Option<u8> {
     let mut r = reg();
-    if let Some(i) = r.find(name, true) {
-        return Some(FIRST + i as u8);
+    if let Some(&f) = r.byname.get(name) {
+        return Some(f);
     }
     if r.missing.contains(name) {
         return None;
@@ -200,17 +225,44 @@ pub fn system(name: &str) -> Option<u8> {
             return None;
         }
     };
-    r.names.push(name.to_string());
-    let fam = FIRST + (r.names.len() - 1) as u8;
-    r.sys.insert(fam, slots);
-    // обычное лицо нужно сразу: из него берутся метрики строки (line-height: normal)
-    if load_system(&mut r, fam, 0).is_none() {
-        r.sys.remove(&fam);
-        r.names.pop();
-        r.missing.insert(name.to_string());
-        return None;
+    let var = slots[0].as_ref().is_some_and(|s| s.2.is_some());
+    let key = if var { format!("{name}@17") } else { name.to_string() };
+    match register(&mut r, key, slots, var.then_some(17.0)) {
+        Some(fam) => {
+            r.byname.insert(name.to_string(), fam);
+            Some(fam)
+        }
+        None => {
+            r.missing.insert(name.to_string());
+            None
+        }
     }
-    Some(fam)
+}
+
+/// Семейство `fam` для кегля `fs`: у переменного системного шрифта (SF) это копия с подходящим оптическим размером,
+/// у остальных — то же семейство.
+pub fn sized(fam: u8, fs: f32) -> u8 {
+    if fam < FIRST {
+        return fam;
+    }
+    let mut r = reg();
+    let Some(&cur) = r.opsz.get(&fam) else { return fam };
+    let want = opsz_for(fs);
+    if cur == want {
+        return fam;
+    }
+    let Some(base) = r.names.get((fam - FIRST) as usize).and_then(|n| n.split('@').next()).map(str::to_string) else {
+        return fam;
+    };
+    let key = format!("{base}@{want}");
+    if let Some(j) = r.names.iter().position(|n| *n == key) {
+        return FIRST + j as u8;
+    }
+    if r.names.len() >= MAX_FAMILIES {
+        return fam;
+    }
+    let Some(slots) = r.sys.get(&fam).cloned() else { return fam };
+    register(&mut r, key, slots, Some(want)).unwrap_or(fam)
 }
 
 /// Имя семейства по номеру (нижний регистр): для правил, которые зависят от конкретного шрифта.

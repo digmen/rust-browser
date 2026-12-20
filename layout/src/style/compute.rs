@@ -338,6 +338,8 @@ fn text_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, env:
         }
         s.mono = s.fam == FAM_MONO;
     }
+    // SF: оптический размер зависит от кегля (в том числе унаследованного семейства при новом font-size)
+    s.fam = crate::fontreg::sized(s.fam, s.font_size);
     if let Some(v) = kw(map, "color") {
         if let Some(col) = parse_color(&v, parent.color) {
             s.color = col;
