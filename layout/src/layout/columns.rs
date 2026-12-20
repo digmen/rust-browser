@@ -83,19 +83,25 @@ impl<'a> L<'a> {
             }
             starts
         };
-        // наименьшая высота колонки, при которой всё помещается в cnt колонок
-        let mut lo = (0..us.len()).map(|i| add(&us, i, true)).fold(0.0f32, f32::max);
-        let mut hi = (0..us.len()).map(|i| add(&us, i, i == 0)).sum::<f32>().max(lo);
-        for _ in 0..48 {
-            let mid = (lo + hi) / 2.0;
-            if pack(mid).len() as u32 <= cnt {
-                hi = mid;
-            } else {
-                lo = mid;
+        // высота колонки, как у Chrome: сначала поровну от всей высоты в одну колонку (вместе с нижним полем последнего),
+        // если так не помещается — наименьшая высота, при которой всё влезает в cnt колонок
+        let single: f32 = (0..us.len()).map(|i| add(&us, i, i == 0)).sum::<f32>() + us[us.len() - 1].mb;
+        let tallest = (0..us.len()).map(|i| add(&us, i, true)).fold(0.0f32, f32::max);
+        let mut lo = (single / cnt as f32).max(tallest);
+        let mut hi = single.max(lo);
+        if pack(lo).len() as u32 <= cnt {
+            hi = lo;
+        } else {
+            for _ in 0..48 {
+                let mid = (lo + hi) / 2.0;
+                if pack(mid).len() as u32 <= cnt {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
             }
         }
         let starts = pack(hi);
-        let mut total = 0.0f32;
         for (c, &s0) in starts.iter().enumerate() {
             let e0 = starts.get(c + 1).copied().unwrap_or(us.len());
             let dx = c as f32 * (colw + gap);
@@ -106,9 +112,8 @@ impl<'a> L<'a> {
                 self.shift_range(u.rs, u.re, u.ts, u.te, dx, y);
                 y += u.h;
             }
-            total = total.max(y);
         }
         self.esc = vec![];
-        total
+        hi
     }
 }
