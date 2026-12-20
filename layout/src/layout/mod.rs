@@ -331,6 +331,8 @@ impl Fonts {
         let face = resolve_face(&self.extra, face);
         let main = face_font(&self.extra, &self.reg, &self.bold, face);
         let upm = main.units_per_em().unwrap_or(2048.0);
+        // трекинг SF добавляется к каждому глифу основного шрифта
+        let trk = crate::fontreg::tracking_em(main, fs);
         let mut c = self.adv.borrow_mut();
         let mut w = 0.0;
         // предыдущая буква в основном шрифте: кернинг между двумя такими буквами (как в рисовании)
@@ -340,6 +342,9 @@ impl Fonts {
             match (it.next(), it.next()) {
                 (Some(ch), None) => {
                     w += *c.entry((ch, face)).or_insert_with(|| self.advance(ch, face));
+                    if trk != 0.0 && !crate::paint::emoji::is_zero_width(ch) && main.glyph_id(ch).0 != 0 {
+                        w += trk;
+                    }
                     let gid = main.glyph_id(ch);
                     if let (Some(p), true) = (prev, gid.0 != 0) {
                         w += kern::kern_units(main, &kern::script_tag(ch), p, gid) as f32 / upm;

@@ -79,6 +79,7 @@ impl Canvas<'_> {
         let mut prev: Option<(bool, GlyphId)> = None;
         let mut drawn = 0;
         let c = rgb(t.c);
+        let trk = crate::fontreg::tracking_em(f, t.fs) * size;
         for u in units(&t.t, f, emoji) {
             let ch = match u {
                 Unit::Ch(ch) => {
@@ -182,7 +183,7 @@ impl Canvas<'_> {
                     }
                 }
             }
-            pen += gsf.h_advance(gid) + t.ls * self.sc;
+            pen += gsf.h_advance(gid) + t.ls * self.sc + if is_fb { 0.0 } else { trk };
             prev = Some((!is_fb, gid));
         }
         drawn

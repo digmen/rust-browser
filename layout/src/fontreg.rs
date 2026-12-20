@@ -4,7 +4,7 @@
 //! Пока лица нет, семейство пропускается и текст рисуется следующим в `font-family` (как в браузере).
 use ab_glyph::{Font, FontVec, VariableFont};
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 /// Первый номер семейства веб-шрифта; системные семейства имеют номера 0…7 (см. `layout::FAM_*`).
@@ -27,6 +27,8 @@ struct Reg {
     sys: HashMap<u8, crate::sysfonts::Slots>,
     /// имена, которых нет в системе: второй раз не ищем
     missing: HashSet<String>,
+    /// трекинг (таблица `trak`, SF): адрес лица → (размеры в px, добавка к каждому глифу в долях кегля)
+    trak: HashMap<usize, (Vec<f32>, Vec<f32>)>,
 }
 
 impl Reg {
@@ -39,6 +41,57 @@ impl Reg {
 fn reg() -> MutexGuard<'static, Reg> {
     static R: OnceLock<Mutex<Reg>> = OnceLock::new();
     R.get_or_init(|| Mutex::new(Reg::default())).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Хотя бы у одного загруженного лица есть трекинг: иначе `tracking_em` сразу возвращает 0 без блокировки.
+static HAS_TRAK: AtomicBool = AtomicBool::new(false);
+
+/// Таблица `trak` лица: трек 0 (обычный), значения в единицах шрифта переводятся в доли кегля.
+fn parse_trak(data: &[u8], index: u32) -> Option<(Vec<f32>, Vec<f32>)> {
+    let raw = ttf_parser::RawFace::parse(data, index).ok()?;
+    let t = raw.table(ttf_parser::Tag::from_bytes(b"trak"))?;
+    let upm = ttf_parser::Face::parse(data, index).ok()?.units_per_em() as f32;
+    let u16_at = |o: usize| t.get(o..o + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
+    let u32_at = |o: usize| t.get(o..o + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+    let horiz = u16_at(6)? as usize;
+    if horiz == 0 {
+        return None;
+    }
+    let (n_tracks, n_sizes, size_off) = (u16_at(horiz)? as usize, u16_at(horiz + 2)? as usize, u32_at(horiz + 4)? as usize);
+    let sizes: Vec<f32> = (0..n_sizes).map(|i| u32_at(size_off + 4 * i).map(|v| v as i32 as f32 / 65536.0)).collect::<Option<_>>()?;
+    for k in 0..n_tracks {
+        let e = horiz + 8 + 8 * k;
+        if u32_at(e)? as i32 == 0 {
+            let off = u16_at(e + 6)? as usize;
+            let vals: Vec<f32> =
+                (0..n_sizes).map(|i| u16_at(off + 2 * i).map(|v| v as i16 as f32 / upm)).collect::<Option<_>>()?;
+            return Some((sizes, vals));
+        }
+    }
+    None
+}
+
+/// Добавка к ширине каждого глифа от трекинга лица `f` при размере `size` px, в долях кегля (SF: плотнее на крупном
+/// тексте, свободнее на мелком). 0, если у лица нет таблицы `trak`.
+pub fn tracking_em(f: &FontVec, size: f32) -> f32 {
+    if !HAS_TRAK.load(Ordering::Relaxed) {
+        return 0.0;
+    }
+    let r = reg();
+    let Some((sizes, vals)) = r.trak.get(&(f as *const FontVec as usize)) else { return 0.0 };
+    if sizes.is_empty() {
+        return 0.0;
+    }
+    if size <= sizes[0] {
+        return vals[0];
+    }
+    for i in 1..sizes.len() {
+        if size <= sizes[i] {
+            let t = (size - sizes[i - 1]) / (sizes[i] - sizes[i - 1]);
+            return vals[i - 1] + (vals[i] - vals[i - 1]) * t;
+        }
+    }
+    vals[vals.len() - 1]
 }
 
 static GEN: AtomicU64 = AtomicU64::new(0);
@@ -104,7 +157,9 @@ fn store(r: &mut Reg, fam: u8, k: usize, font: FontVec) -> &'static FontVec {
 /// Читает лицо системного семейства с диска. Не вышло — начертание убираем, чтобы не читать файл снова и снова.
 fn load_system(r: &mut Reg, fam: u8, k: usize) -> Option<&'static FontVec> {
     let (path, index, wght) = r.sys.get(&fam)?.get(k)?.clone()?;
-    match std::fs::read(&path).ok().and_then(|b| FontVec::try_from_vec_and_index(b, index).ok()) {
+    let bytes = std::fs::read(&path).ok();
+    let trak = bytes.as_deref().and_then(|b| parse_trak(b, index));
+    match bytes.and_then(|b| FontVec::try_from_vec_and_index(b, index).ok()) {
         Some(mut font) => {
             if let Some(w) = wght {
                 font.set_variation(b"wght", w);
@@ -112,7 +167,12 @@ fn load_system(r: &mut Reg, fam: u8, k: usize) -> Option<&'static FontVec> {
                 let o = std::env::var("RB_SF_OPSZ").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(17.0);
                 font.set_variation(b"opsz", o);
             }
-            Some(store(r, fam, k, font))
+            let f = store(r, fam, k, font);
+            if let Some(t) = trak {
+                r.trak.insert(f as *const FontVec as usize, t);
+                HAS_TRAK.store(true, Ordering::Relaxed);
+            }
+            Some(f)
         }
         None => {
             if let Some(slots) = r.sys.get_mut(&fam) {
