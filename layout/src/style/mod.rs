@@ -232,6 +232,10 @@ pub struct Style {
     pub align_self: u8,
     pub gap_row: Val,
     pub gap_col: Val,
+    /// `column-count` (0 — auto), `column-width` в px (0 — auto) и расстояние между колонками (`column-gap: normal` = 1em)
+    pub col_count: u32,
+    pub col_width: f32,
+    pub mc_gap: f32,
     /// vertical-align ячейки: 0 — не задано (в таблице по центру), 1 top, 2 middle, 3 bottom, 4 baseline
     pub valign: u8,
     /// border-spacing таблицы в px; None — по умолчанию 2px
@@ -347,6 +351,9 @@ impl Style {
             align_self: 255,
             gap_row: Val::Px(0.0),
             gap_col: Val::Px(0.0),
+            col_count: 0,
+            col_width: 0.0,
+            mc_gap: 0.0,
             valign: 0,
             spacing: None,
             collapse: false,

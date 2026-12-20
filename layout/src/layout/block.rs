@@ -80,6 +80,7 @@ impl<'a> L<'a> {
             || parent_flex
             || self.dom[k].tag == "html"
             || self.replaced(k)
+            || self.multicol_on(k)
     }
 
     fn zero_px(v: &Val) -> bool {

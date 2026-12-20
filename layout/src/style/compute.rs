@@ -519,6 +519,15 @@ fn layout_props(map: &HashMap<String, String>, parent: &Style, s: &mut Style, c:
         Some("normal") | None => Val::Px(0.0),
         Some(v) => parse_len(v, &c).unwrap_or(Val::Px(0.0)),
     };
+    s.col_count = kw(map, "column-count").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+    s.col_width = match kw(map, "column-width").as_deref() {
+        Some("auto") | None => 0.0,
+        Some(v) => parse_len(v, c).and_then(|l| l.resolve(None)).unwrap_or(0.0).max(0.0),
+    };
+    s.mc_gap = match kw(map, "column-gap").as_deref() {
+        Some("normal") | None => s.font_size,
+        Some(v) => parse_len(v, c).and_then(|l| l.resolve(None)).unwrap_or(0.0).max(0.0),
+    };
     s.valign = match kw(map, "vertical-align").as_deref() {
         Some("top") => 1,
         Some("middle") => 2,

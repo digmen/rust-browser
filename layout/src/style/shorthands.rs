@@ -191,6 +191,16 @@ pub fn expand(name: &str, v: &str, out: &mut Vec<(String, String)>) {
                 }
             }
         }
+        "columns" => {
+            // «columns: 3», «columns: 15em», «columns: 15em 3»: число без единицы — количество, остальное — ширина
+            for t in v.split_ascii_whitespace() {
+                if t.parse::<u32>().is_ok() {
+                    put("column-count".into(), t.into())
+                } else if t != "auto" {
+                    put("column-width".into(), t.into())
+                }
+            }
+        }
         "gap" | "grid-gap" => {
             let p: Vec<&str> = v.split_ascii_whitespace().collect();
             put("row-gap".into(), p.first().unwrap_or(&"0").to_string());

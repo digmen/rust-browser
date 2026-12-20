@@ -6,6 +6,7 @@
 
 mod abs;
 mod block;
+mod columns;
 mod ellipsis;
 /// Кернинг пар букв, как у браузера: таблица GPOS (фича `kern`), если в ней пары нет — старая таблица `kern`.
 /// Без кернинга слова шире, чем в Chrome, и сдвиг копится по строке. Значения кешируются по паре глифов.
@@ -555,17 +556,22 @@ impl<'a> L<'a> {
     }
 
     fn shift(&mut self, rs: usize, ts: usize, dx: f32, dy: f32) {
+        self.shift_range(rs, self.placed.len(), ts, self.texts.len(), dx, dy);
+    }
+
+    /// Сдвигает только узлы `placed[rs..re]` и куски текста `texts[ts..te]` (одна ветка среди соседних).
+    fn shift_range(&mut self, rs: usize, re: usize, ts: usize, te: usize, dx: f32, dy: f32) {
         if dx == 0.0 && dy == 0.0 {
             return;
         }
-        for i in rs..self.placed.len() {
+        for i in rs..re {
             let k = self.placed[i];
             if let Some(r) = &mut self.rects[k] {
                 r.x += dx;
                 r.y += dy;
             }
         }
-        for t in &mut self.texts[ts..] {
+        for t in &mut self.texts[ts..te] {
             t.x += dx;
             t.y += dy;
         }
@@ -623,6 +629,7 @@ impl<'a> L<'a> {
                     self.flow(n, cx, cy, cw, ch)
                 }
                 Disp::Table => self.table(n, cx, cy, cw, ch),
+                Disp::Block if self.multicol_on(n) => self.multicol(n, cx, cy, cw, ch),
                 _ => {
                     self.inh = inh;
                     self.flow(n, cx, cy, cw, ch)
