@@ -410,9 +410,9 @@ impl Style {
         if self.line_height == LH_NORMAL {
             // line-height: normal = ascent + descent + lineGap шрифта семейства, каждое округляется, как в Chrome
             let fs = self.font_size;
-            if self.fam == crate::layout::FAM_DEFAULT && self.helv {
+            if self.core_adjust() {
                 // шрифт по умолчанию и sans-serif Chrome на macOS меряет как Helvetica/Times: +15% к ascent
-                // (правило Blink; сверено с Chrome на 8–64px). Базовая линия от этого не сдвигается.
+                // (правило Blink; сверено с Chrome на 8–64px, тот же результат у Courier). Базовая линия от этого не сдвигается.
                 let h = (fs * 0.770).round() + (fs * 0.230).round();
                 return h + (h * 0.15 + 0.5).floor();
             }
@@ -424,9 +424,19 @@ impl Style {
             self.line_height
         }
     }
+    /// Строки считаются по правилу Chrome для Helvetica/Times/Courier: основной шрифт с `helv` или такой системный шрифт.
+    pub fn core_adjust(&self) -> bool {
+        (self.fam == crate::layout::FAM_DEFAULT && self.helv) || crate::fontreg::old_core(self.fam)
+    }
     /// Целые ascent и descent шрифта, как их округляет Chrome.
     pub fn ascent_descent(&self) -> (f32, f32) {
         let fs = self.font_size;
+        if crate::fontreg::old_core(self.fam) {
+            // настоящий Helvetica/Times/Courier: подъём с поправкой +15%, как в `lh`
+            let d = (fs * 0.230).round();
+            let h = (fs * 0.770).round() + d;
+            return ((fs * 0.770).round() + (h * 0.15 + 0.5).floor(), d);
+        }
         let (a, d, _) = normal_metrics(self.fam);
         ((fs * a).round(), (fs * d).round())
     }

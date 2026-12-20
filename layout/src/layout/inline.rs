@@ -203,7 +203,7 @@ pub(super) fn shape_arabic(t: &str) -> String {
 /// Для шрифта по умолчанию (Helvetica/Times-правило, см. `Style::lh`) подъём берётся с той же поправкой +15%,
 /// что и для line-height: normal, поэтому сумма подъёма и спуска совпадает с нормальной высотой строки.
 fn content_area(s: &Style) -> (f32, f32) {
-    if s.fam == crate::layout::FAM_DEFAULT && s.helv {
+    if s.core_adjust() {
         let fs = s.font_size;
         let d = (fs * 0.230).round();
         let h = (fs * 0.770).round() + d;

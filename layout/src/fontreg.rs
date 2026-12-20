@@ -23,6 +23,17 @@ struct Reg {
     loaded: HashMap<(u8, usize), &'static FontVec>,
     /// метрики обычного лица (ascent, descent, lineGap) в долях кегля: нужны для line-height: normal
     metrics: HashMap<u8, (f32, f32, f32)>,
+    /// системные семейства: файлы четырёх начертаний (читаются при первом обращении), номер семейства → файлы
+    sys: HashMap<u8, crate::sysfonts::Slots>,
+    /// имена, которых нет в системе: второй раз не ищем
+    missing: HashSet<String>,
+}
+
+impl Reg {
+    /// Индекс в `names`: семейство веб-шрифта (`sys == false`) или системное (`sys == true`) с таким именем.
+    fn find(&self, name: &str, sys: bool) -> Option<usize> {
+        self.names.iter().enumerate().position(|(i, n)| n == name && self.sys.contains_key(&(FIRST + i as u8)) == sys)
+    }
 }
 
 fn reg() -> MutexGuard<'static, Reg> {
@@ -40,7 +51,7 @@ pub fn generation() -> u64 {
 /// Номер семейства по имени в нижнем регистре, если хотя бы одно его лицо уже загружено.
 pub fn id_of(name: &str) -> Option<u8> {
     let r = reg();
-    let i = r.names.iter().position(|n| n == name)?;
+    let i = r.find(name, false)?;
     let fam = FIRST + i as u8;
     r.loaded.keys().any(|k| k.0 == fam).then_some(fam)
 }
@@ -49,7 +60,7 @@ pub fn id_of(name: &str) -> Option<u8> {
 /// Начертание, для которого адрес уже поставлен, не заменяется (первое объявление побеждает).
 pub fn declare(family: &str, weight_min: u16, italic: bool, url: &str) {
     let mut r = reg();
-    let i = match r.names.iter().position(|n| n == family) {
+    let i = match r.find(family, false) {
         Some(i) => i,
         None => {
             if r.names.len() >= MAX_FAMILIES {
@@ -74,15 +85,77 @@ pub fn take_pending() -> Vec<(u8, usize, String)> {
 
 /// Положить загруженное лицо. Файл остаётся в памяти навсегда.
 pub fn put(fam: u8, k: usize, font: FontVec) {
+    let mut r = reg();
+    store(&mut r, fam, k, font);
+    GEN.fetch_add(1, Ordering::Relaxed);
+}
+
+fn store(r: &mut Reg, fam: u8, k: usize, font: FontVec) -> &'static FontVec {
     let upm = font.units_per_em().unwrap_or(1000.0).max(1.0);
     let m = (font.ascent_unscaled() / upm, -font.descent_unscaled() / upm, font.line_gap_unscaled() / upm);
     let f: &'static FontVec = Box::leak(Box::new(font));
-    let mut r = reg();
     r.loaded.insert((fam, k), f);
-    GEN.fetch_add(1, Ordering::Relaxed);
     if k == 0 {
         r.metrics.insert(fam, m);
     }
+    f
+}
+
+/// Читает лицо системного семейства с диска. Не вышло — начертание убираем, чтобы не читать файл снова и снова.
+fn load_system(r: &mut Reg, fam: u8, k: usize) -> Option<&'static FontVec> {
+    let (path, index) = r.sys.get(&fam)?.get(k)?.clone()?;
+    match std::fs::read(&path).ok().and_then(|b| FontVec::try_from_vec_and_index(b, index).ok()) {
+        Some(font) => Some(store(r, fam, k, font)),
+        None => {
+            if let Some(slots) = r.sys.get_mut(&fam) {
+                slots[k] = None;
+            }
+            None
+        }
+    }
+}
+
+/// Номер семейства системного шрифта по имени (нижний регистр), найденного в каталоге системных шрифтов.
+/// Веб-шрифт страницы с тем же именем, который ещё не загрузился, системным не подменяем: проверяется до вызова.
+pub fn system(name: &str) -> Option<u8> {
+    let mut r = reg();
+    if let Some(i) = r.find(name, true) {
+        return Some(FIRST + i as u8);
+    }
+    if r.missing.contains(name) {
+        return None;
+    }
+    let slots = match crate::sysfonts::pick(name) {
+        Some(s) if r.names.len() < MAX_FAMILIES => s,
+        _ => {
+            r.missing.insert(name.to_string());
+            return None;
+        }
+    };
+    r.names.push(name.to_string());
+    let fam = FIRST + (r.names.len() - 1) as u8;
+    r.sys.insert(fam, slots);
+    // обычное лицо нужно сразу: из него берутся метрики строки (line-height: normal)
+    if load_system(&mut r, fam, 0).is_none() {
+        r.sys.remove(&fam);
+        r.names.pop();
+        r.missing.insert(name.to_string());
+        return None;
+    }
+    Some(fam)
+}
+
+/// Имя семейства по номеру (нижний регистр): для правил, которые зависят от конкретного шрифта.
+pub fn name_of(fam: u8) -> Option<String> {
+    let i = fam.checked_sub(FIRST)? as usize;
+    reg().names.get(i).cloned()
+}
+
+/// У семейства строки считаются по правилу Chrome для Helvetica, Times и Courier (+15% к подъёму).
+pub fn old_core(fam: u8) -> bool {
+    let r = reg();
+    let Some(i) = fam.checked_sub(FIRST) else { return false };
+    r.sys.contains_key(&fam) && matches!(r.names.get(i as usize).map(|s| s.as_str()), Some("helvetica" | "times" | "courier"))
 }
 
 /// Метрики `line-height: normal` (ascent, descent, lineGap в долях кегля) обычного лица веб-шрифта, если оно загружено.
@@ -92,5 +165,9 @@ pub fn metrics(fam: u8) -> Option<(f32, f32, f32)> {
 
 /// Загруженное лицо семейства веб-шрифта в начертании `k` (0 обычный, 1 полужирный, 2 курсив, 3 полужирный курсив).
 pub fn get(fam: u8, k: usize) -> Option<&'static FontVec> {
-    reg().loaded.get(&(fam, k)).copied()
+    let mut r = reg();
+    if let Some(f) = r.loaded.get(&(fam, k)) {
+        return Some(*f);
+    }
+    load_system(&mut r, fam, k)
 }

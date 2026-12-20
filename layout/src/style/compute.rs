@@ -57,6 +57,19 @@ fn family_of(name: &str) -> Option<u8> {
     if let Some(id) = crate::fontreg::id_of(&n) {
         return Some(id);
     }
+    // системные шрифты ищем по имени в каталоге (macOS); общие имена — как у Chrome на macOS (замер 20.12.2026):
+    // sans-serif = Helvetica, serif = Times, monospace = Menlo. Нет такого шрифта — семейство пропускается, как в браузере.
+    if crate::sysfonts::available() {
+        let real = match n.as_str() {
+            // шрифт окна (Roboto) и системный шрифт Apple (переменный, пока не поддержан) остаются вшитым основным
+            "roboto" | "system-ui" | "-apple-system" | "blinkmacsystemfont" | "ui-sans-serif" => return Some(FAM_DEFAULT),
+            "sans-serif" => "helvetica",
+            "serif" | "ui-serif" => "times",
+            "monospace" | "ui-monospace" => "menlo",
+            x => x,
+        };
+        return crate::fontreg::system(real);
+    }
     Some(match n.as_str() {
         "sans-serif" | "system-ui" | "-apple-system" | "blinkmacsystemfont" | "ui-sans-serif" | "roboto" => FAM_DEFAULT,
         "monospace" | "ui-monospace" | "courier new" | "courier" | "menlo" | "consolas" | "monaco" | "lucida console" => FAM_MONO,
