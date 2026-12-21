@@ -68,9 +68,9 @@ async fn main() {
     let load_ms = t0.elapsed().as_millis();
 
     let doc: &BaseDocument = document.as_ref();
-    let root = doc.root_element().final_layout();
-    let doc_h = root.size.height.max(root.content_size.height);
-    let doc_w = root.size.width.max(root.content_size.width);
+    let rn = doc.root_element();
+    let doc_h = rn.final_layout().size.height.max(rn.scroll_height());
+    let doc_w = rn.final_layout().size.width.max(rn.scroll_width());
 
     let mut j = String::new();
     write!(j, "{{\"url_final\":\"{}\",\"title\":\"\",\"doc_h\":{:.2},\"doc_w\":{:.2},\"nodes\":1,\"load_ms\":{},\"selectors\":{{", esc(&url), doc_h, doc_w, load_ms).unwrap();
