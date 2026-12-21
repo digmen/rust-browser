@@ -1,0 +1,218 @@
+# Разовый замер: Boa (boa-dev/boa, MIT) против нашего движка jsvm — test262 и скорость. Только на ветке boa-test, в сборку не входит.
+name: boa-test
+on:
+  push:
+    branches: [boa-test]
+  workflow_dispatch:
+
+env:
+  BOA_REV: a16783b107ffe5836a7900260995a01d53601271
+
+jobs:
+  build-boa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: boa-dev/boa
+          ref: ${{ env.BOA_REV }}
+          path: boa-src
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: boa-src
+          shared-key: boa-bench
+      - name: Сборка Boa (cli и тестер)
+        working-directory: boa-src
+        run: cargo build --release -p boa_cli -p boa_tester
+      - name: Лицензии зависимостей Boa
+        working-directory: boa-src
+        run: |
+          cargo metadata --format-version 1 > meta.json
+          python3 - <<'P' | tee ../boa-licenses.txt
+          import json, collections
+          m = json.load(open('meta.json'))
+          c = collections.Counter(p.get('license') or 'нет' for p in m['packages'])
+          print('пакетов:', len(m['packages']))
+          for k, v in c.most_common(): print('%4d  %s' % (v, k))
+          P
+      - name: Собрать файлы
+        run: |
+          mkdir -p out
+          cp boa-src/target/release/boa out/boa
+          cp boa-src/target/release/boa_tester out/boa_tester
+          cp boa-src/test262_config.toml out/
+          cp boa-licenses.txt out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boa-bin
+          path: out
+          retention-days: 3
+
+  build-jsvm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: jspack
+          shared-key: rb-jspack-fat
+          save-if: false
+      - name: Сборка jsvm (тот же профиль LTO fat, что на main)
+        working-directory: jspack
+        env:
+          CARGO_PROFILE_RELEASE_LTO: fat
+        run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jsvm-bin
+          path: jspack/target/release/jsvm
+          retention-days: 3
+
+  # test262: наш прогонщик (run.py), закреплённый test262, Boa вместо jsvm через оболочку.
+  t262:
+    needs: build-boa
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: boa-bin
+          path: boa-bin
+      - run: chmod +x boa-bin/boa boa-bin/boa_tester tools/boa-test/boa-wrap.sh
+      - name: test262 шард ${{ matrix.shard }}/8 через Boa
+        env:
+          BOA_BIN: ${{ github.workspace }}/boa-bin/boa
+          JSVM: ${{ github.workspace }}/tools/boa-test/boa-wrap.sh
+          TMO: 10
+          JOBS: 4
+        run: |
+          mkdir -p results
+          bash jspack/tests/t262/run.sh --all --shard "${{ matrix.shard }}/8" --out "$GITHUB_WORKSPACE/results/raw" 2>&1 | tail -15 || true
+          cp "results/raw/results.${{ matrix.shard }}of8.tsv" "results/boa-shard-${{ matrix.shard }}.tsv"
+          wc -l "results/boa-shard-${{ matrix.shard }}.tsv"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: boa-shard-${{ matrix.shard }}
+          path: results/boa-shard-${{ matrix.shard }}.tsv
+          retention-days: 3
+
+  t262-summary:
+    needs: t262
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: boa-shard-*
+          path: shards
+          merge-multiple: true
+      - name: Сравнение Boa и jsvm
+        run: |
+          ls shards | head -20
+          python3 -I tools/boa-test/compare.py shards jspack/tests/t262/baseline | tee compare.md
+          { echo '### test262: Boa против jsvm (один прогонщик, один test262)'; cat compare.md; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boa-t262-compare
+          path: compare.md
+          retention-days: 7
+
+  # Официальный тестер самого Boa (его набор пропусков и его закреплённый test262) — для сверки с их публичной цифрой.
+  boa-official:
+    needs: build-boa
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: boa-dev/boa
+          ref: ${{ env.BOA_REV }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: boa-bin
+          path: boa-bin
+      - run: chmod +x boa-bin/boa_tester
+      - name: Официальный test262-тестер Boa
+        run: |
+          ./boa-bin/boa_tester run -O -o tester-out 2>&1 | tail -40 | tee tester-tail.txt
+          { echo '### Официальный тестер Boa'; echo '```'; tail -25 tester-tail.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: boa-official
+          path: tester-tail.txt
+          retention-days: 7
+
+  speed:
+    needs: [build-boa, build-jsvm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: boa-bin
+          path: boa-bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: jsvm-bin
+          path: jsvm-bin
+      - run: chmod +x boa-bin/boa jsvm-bin/jsvm
+      - name: Замер скорости (3 запуска, медиана; внутреннее время скрипта и время процесса)
+        run: |
+          python3 - <<'P'
+          import subprocess, glob, os, re, statistics, time, textwrap
+          # большой файл на разбор: 20000 функций (~3 МБ), выполняется один раз — проверка скорости разбора и подготовки
+          src = '\n'.join('function f%d(a,b){ var x=a*%d+b; if (x>%d) { return x-%d; } else { return [x, "s%d", {k:x}]; } }' % (i, i%13+1, i, i, i) for i in range(20000))
+          src += '\nvar t=Date.now(); var s=0; for (var i=0;i<20000;i++){ var r=this["f"+i]?0:0; } console.log("bigparse 0 " + f19999(1,2));'
+          os.makedirs('big', exist_ok=True); open('big/b09_bigparse.js','w').write(src)
+          empty = 'big/b00_empty.js'; open(empty,'w').write('console.log("x");')
+          files = [empty] + sorted(glob.glob('tools/boa-test/bench/*.js')) + ['big/b09_bigparse.js']
+          engines = [('node', ['node']), ('jsvm', ['jsvm-bin/jsvm']), ('boa', ['boa-bin/boa'])]
+          rows = []
+          for f in files:
+              row = [os.path.basename(f)]
+              for name, cmd in engines:
+                  walls = []; ins = []; ok = True; first = ''
+                  for k in range(3):
+                      t = time.time()
+                      try:
+                          r = subprocess.run(cmd + [f], capture_output=True, timeout=300)
+                      except subprocess.TimeoutExpired:
+                          ok = False; first = 'таймаут'; break
+                      walls.append((time.time() - t) * 1000)
+                      o = r.stdout.decode('utf-8', 'replace')
+                      if r.returncode != 0: ok = False; first = 'ошибка: ' + (r.stderr.decode('utf-8','replace').strip().splitlines() or ['?'])[-1][:60]; break
+                      m = re.search(r'^\S+ (\d+) ', o, re.M)
+                      if m: ins.append(int(m.group(1)))
+                      first = first or o.strip()[:50]
+                  if ok:
+                      row.append('%d мс (внутри %s)' % (statistics.median(walls), ('%d' % statistics.median(ins)) if ins else '-'))
+                  else:
+                      row.append(first)
+              rows.append(row)
+          out = '| тест | node (для справки) | jsvm | Boa |\n|---|---|---|---|\n' + '\n'.join('| ' + ' | '.join(r) + ' |' for r in rows)
+          print(out); open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write('### Скорость (ubuntu-latest, медиана из 3)\n' + out + '\n')
+          open('speed.md','w').write(out)
+          P
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boa-speed
+          path: speed.md
+          retention-days: 7
