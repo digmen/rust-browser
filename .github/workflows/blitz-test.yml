@@ -1,0 +1,68 @@
+# Разовый замер: как Blitz (готовый движок HTML и CSS на Rust, Apache-2.0/MIT) проходит нашу сверку с Chrome.
+# Запускается пушем в ветку blitz-test. В main не попадает и в сборку браузера не входит.
+# Лицензии всех зависимостей Blitz печатаются в конце (нужно знать, нет ли среди них запрещённых нашими правилами).
+name: blitz-test
+on:
+  push:
+    branches: [blitz-test]
+concurrency:
+  group: blitz-test
+  cancel-in-progress: true
+jobs:
+  blitz:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: DioxusLabs/blitz
+          ref: 7c24d0f33e288fa7ed81a801703a2d868cd6a98f
+          path: blitz
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: blitz
+          shared-key: blitz-probe
+          save-if: ${{ github.ref == 'refs/heads/blitz-test' }}
+      - name: Сборка переходника
+        working-directory: blitz
+        run: |
+          cp ../tools/blitz-probe/probe.rs examples/probe.rs
+          cargo build --release --example probe
+          ls -la target/release/examples/probe
+      - name: Сверка с Chrome (73 страницы)
+        env:
+          RB_REFS: ${{ github.workspace }}/tools/accept/refs
+          RB_RUNS: ${{ runner.temp }}/blitz-sverka
+          RB_TMO: 120
+        run: |
+          set +e
+          bash tools/blitz-probe/check.sh blitz "$GITHUB_WORKSPACE/blitz/target/release/examples/probe" > "$RUNNER_TEMP/blitz.log" 2>&1
+          tail -3 "$RUNNER_TEMP/blitz.log"
+          { echo "### Blitz против Chrome"; tail -1 "$RUNNER_TEMP/blitz.log"; echo '```'; cat "$RB_RUNS/blitz/result.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+      - name: Результат (артефакт)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: blitz-result
+          path: |
+            ${{ runner.temp }}/blitz-sverka/blitz/result.txt
+            ${{ runner.temp }}/blitz-sverka/blitz/pages/*/pix.md
+            ${{ runner.temp }}/blitz-sverka/blitz/pages/*/ours.json
+            ${{ runner.temp }}/blitz.log
+      - name: Лицензии зависимостей Blitz
+        if: ${{ !cancelled() }}
+        working-directory: blitz
+        run: |
+          cargo metadata --format-version 1 --locked 2>/dev/null | node -e '
+            const m=JSON.parse(require("fs").readFileSync(0,"utf8"));
+            const by={};
+            for(const p of m.packages){ if(!p.source) continue; (by[p.license||"НЕТ ЛИЦЕНЗИИ"]??=[]).push(p.name); }
+            for(const [l,n] of Object.entries(by).sort((a,b)=>b[1].length-a[1].length)) console.log(String(n.length).padStart(4), l, n.length<=6? "→ "+n.join(", "):"");
+          ' | tee "$RUNNER_TEMP/licenses.txt"
+          { echo "### Лицензии зависимостей"; echo '```'; cat "$RUNNER_TEMP/licenses.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
